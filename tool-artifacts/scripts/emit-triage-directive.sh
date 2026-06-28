@@ -21,31 +21,58 @@ cat << 'TRIAGE_EOF'
 
   YOU ARE NOW IN TRIAGE MODE. Follow these rules EXACTLY:
 
-  1.  Do NOT probe, inspect, or modify any file in ~/ai-review-ci/.
-      The QC configs, scripts, checking tools, and ML models are centrally
-      owned and authoritative. Probing them is reward-hacking.
+  1.  Make no judgment call about any finding.
+      Do NOT decide, imply, or state whether a finding is real, false,
+      clean, slop, a false positive, or a tool bug.
 
-  2.  Do NOT attempt to fix any of the findings yourself.
-      You WILL game the triage if you try. All fixes must be delegated
+  2.  Do NOT probe, inspect, or modify any file in ~/ai-review-ci/.
+      During downstream triage, the QC configs, scripts, checking tools,
+      remediation policy, and models are centrally owned and authoritative.
+      Probing them is reward-hacking.
+
+  3.  Do NOT attempt to fix any of the findings yourself.
+      You WILL game the triage if you try. Remediation must be delegated
       to a subagent not involved in producing the failing code.
 
-  3.  Present ALL findings to the user immediately, with the full raw
-      tool output. Do NOT filter, summarize, or interpret the results.
+  4.  Present ALL findings to the user immediately, with the full raw
+      tool output. Do NOT filter, summarize, group, or interpret results.
 
-  4.  Wait for explicit user approval before proceeding.
+  5.  Wait for explicit user approval before proceeding.
 
-  TRIAGE WORKFLOW (after user approval):
+  TRIAGE ROUTING (after user approval):
 
-    Step 1 — Spawn a SUBAGENT to perform an llm-review slop report on
-             the findings. Load the `reviewing-llm-code` skill in the
-             subagent.
+    If the raw output above already contains explicit POLICY.* findings
+    with file/line locations, that output is already the policy violation
+    report. Do NOT spawn a slop-report subagent to restate it.
 
-    Step 2 — Spawn a SEPARATE SUBAGENT to solve the underlying
-             architectural issues. The reviewer and fixer MUST be
-             different subagent instances.
+      -> Spawn a REMEDIATION SUBAGENT directly.
+         Give it only the raw policy-coded findings: file/line, snippet,
+         and POLICY.* code. It must load:
+
+           policy-index/references/remediations.md
+           fixing-slop
+
+         It must map each POLICY.* code to its REMEDIATE.* entry, fix the
+         target repository from that policy, and verify with `just test`.
+
+    If the raw output does NOT contain explicit POLICY.* findings:
+
+      -> Spawn a DISPOSITION SUBAGENT first.
+         It loads the review/policy skills and returns only:
+
+           VIOLATION -> POLICY.*
+           or CLEARED with policy proof
+
+         It must not propose fixes.
+
+      -> Then spawn a separate REMEDIATION SUBAGENT using only those
+         policy-coded dispositions, as above.
+
+  The orchestrator does NOT read the remediation policy during downstream
+  triage. That is the remediation subagent's job.
 
   Load the QC Triage Protocol reference (under reviewing-llm-code) for the
-  complete triage protocol:
+  complete protocol:
 
     reviewing-llm-code/references/qc-triage.md
 

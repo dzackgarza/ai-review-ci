@@ -827,7 +827,9 @@ The QC agent owns rule changes, not individual projects.
 ## When QC Fails
 
 When any QC check fails, the triage directive (the banner beginning with "QC FAILURE — TRIAGE REQUIRED") is emitted alongside the tool output.
-This directive tells agents exactly what to do next: enter triage mode, present findings to the user, and delegate review and fix to separate subagents.
+This directive tells agents exactly what to do next: present raw findings, wait for user approval, then route by the raw output shape.
+Policy-coded output is already the report; it goes directly to a remediation subagent.
+Un-coded output goes to a disposition subagent first, then to a separate remediation subagent.
 
 ### Immediate Response
 
@@ -835,8 +837,9 @@ When a QC check fails:
 
 1. **The triage directive is already in the output.** Read it.
    Follow it.
-2. **Load `reviewing-llm-code/references/qc-triage.md`** for the complete triage protocol — the rules about not probing QC configs, not self-fixing, and the subagent workflow.
-3. **Load `reality-grounded-debugging`** only after the triage workflow is underway, if the failure requires deeper diagnostic work.
+2. **Load `reviewing-llm-code/references/qc-triage.md`** for the complete triage protocol — the rules about not probing QC configs, not self-fixing, treating explicit `POLICY.*` output as the disposition artifact, and delegating remediation from the policy index.
+3. **Do not read the remediation policy as the orchestrator.** The remediation subagent loads `policy-index/references/remediations.md` after approval and after routing.
+4. **Load `reality-grounded-debugging`** only after the triage workflow is underway, if the failure requires deeper diagnostic work.
    It provides:
    - Command-output discipline (preserve stdout, stderr, exit code)
    - Surface classification (fixture, boundary log, intermediate dump, schema dump, diagnostic recipe, subprocess capture)
@@ -846,8 +849,8 @@ When a QC check fails:
 
 | Phase | Action | Skill |
 | --- | --- | --- |
-| **Triage** | Present findings to user. Do not self-fix. Delegate to subagents. | `reviewing-llm-code/references/qc-triage.md` |
+| **Triage** | Present findings to user. Do not self-fix. Route policy-coded output directly to remediation; route un-coded output through disposition first. | `reviewing-llm-code/references/qc-triage.md` |
 | **Debugging** | Investigate opaque errors after triage is complete. | `reality-grounded-debugging` |
 
 The triage protocol takes priority over debugging.
-Do not start debugging until the triage workflow (present to user → get approval → spawn subagents) has completed.
+Do not start debugging until the triage workflow (present to user → get approval → route to the required subagent role) has completed.
