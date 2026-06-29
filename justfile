@@ -4,7 +4,7 @@ global_hooks_source_dir := repo / "global-hooks"
 repo_hooks_source_dir := repo / "repo-hooks"
 scaffold_source_dir := repo / "scaffolds"
 policy_index_source := "/home/dzack/gitclones/ai"
-policy_index_ref := "0c1d9cbd79818286fe686795995f99ddb5789652"
+policy_index_ref := "fc9a19b3a5fcb9c5d6f8d853cf93274d684906ff"
 
 # Normalize infrastructure files before parse checks inspect them
 _normalize:
