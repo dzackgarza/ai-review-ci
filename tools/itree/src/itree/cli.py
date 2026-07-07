@@ -35,30 +35,36 @@ from .validate import (
 # Core ontology and help text
 CORE_HELP_TEXT = """itree maintains a deterministic GitHub issue tree.
 
-Desired structure:
+Structure:
 
-  One repository has exactly one root ledger issue.
-  Every open issue that represents planned work must be reachable from that root.
-  The order of GitHub sub-issues is the traversal order.
-  The next work unit is the first open non-ledger issue in preorder whose
+  A root is any issue with no parent (parentless node).  This is a
+  mathematical property of the graph, not a naming convention.
+  When exactly one parentless issue exists, it is the traversal root.
+
+  Every open issue that represents planned work must be reachable
+  from that root via sub-issue edges.  The order of GitHub
+  sub-issues defines traversal order.
+
+  next(root) = first open non-grouping issue in preorder whose
   open child work units are complete.
 
 Issue roles:
 
-  root ledger
-    The single issue anchoring the repository's work tree.
+  root
+    The single parentless issue anchoring the repository's work tree.
     It is a grouping issue, not a work-unit issue.
+    Any issue can serve as root — no special title is required.
 
-  milestone ledger
-    Optional grouping issue under the root.
-    Use it to mirror a GitHub milestone or backlog area.
-    It is not a traversal root.
+  grouping issue
+    A milestone ledger, backlog ledger, or root that organizes
+    work units.  Grouping issues are skipped during traversal.
 
   work unit
     A coherent review/proof boundary that normally deserves a PR.
-    Put implementation checklists, status notes, and proof details in the
-    issue body or issue comments.
-    Create child issues only for separate work units, not for individual tasks.
+    Put implementation checklists, status notes, and proof details in
+    the issue body or issue comments.
+    Create child issues only for separate work units, not for
+    individual tasks.
 """
 
 app = App(
@@ -73,12 +79,12 @@ app.command(help_app)
 
 milestone_app = App(
     name="milestone",
-    help="How milestone ledgers mirror GitHub milestones.",
-    help_prologue="""How milestone ledgers mirror GitHub milestones.
+    help="How milestone grouping issues mirror GitHub milestones.",
+    help_prologue="""How milestone grouping issues mirror GitHub milestones.
 
-Milestone ledgers are grouping issues under the root ledger.
-Use them to mirror GitHub milestones or backlog areas.
-They are release/time groupings, not traversal roots, and they never replace the single root ledger.""",
+Milestone grouping issues are children of the root that mirror GitHub milestones.
+Use them to organize work by release or time period.
+They are not traversal roots and do not replace the single root.""",
 )
 app.command(milestone_app)
 
@@ -95,7 +101,7 @@ When complete, synthesize the PR body from the work-unit issue.""",
 )
 app.command(work_unit_app)
 
-root_app = App(name="root", help="Create or inspect the repository root ledger.")
+root_app = App(name="root", help="Create or inspect the repository root issue.")
 app.command(root_app)
 
 
@@ -110,7 +116,11 @@ def parse_repo(raw: str) -> RepoRef:
 
 
 def get_repo_root(repo: str) -> tuple[RepoRef, int]:
-    """Resolve a repository to its structurally unique root issue."""
+    """Resolve a repository to its structurally unique root issue.
+
+    The root is discovered by graph structure: it is the unique parentless
+    node (in-degree 0) in the issue DAG.  No naming convention is involved.
+    """
     repo_ref = RepoRef.parse(repo)
     try:
         dag = build_dag(repo_ref)
@@ -120,27 +130,25 @@ def get_repo_root(repo: str) -> tuple[RepoRef, int]:
 
     candidates = find_root_ledger_candidates(dag)
     if not candidates:
-        print("ERROR E001: no root ledger exists.\n")
-        print("This repository has no traversal domain because it has no parentless issue.")
+        print("ERROR: no parentless issue found.\n")
+        print("This repository has no traversal domain.")
+        print("Every open planned issue must be reachable from a single root via sub-issue edges.\n")
         print("Repair:")
-        print("  1. Create one ledger issue:")
-        print('       itree root create OWNER/REPO --title "Ledger: OWNER/REPO"\n')
-        print("  2. Attach every open planned issue under that ledger, either directly or")
-        print("     through a milestone/backlog ledger or parent work-unit branch:")
-        print("       itree attach OWNER/REPO#ROOT OWNER/REPO#ISSUE\n")
-        print("Do not create multiple ledger issues. A milestone, project, roadmap, or epic is")
-        print("not a second root.")
+        print("  1. Choose one existing issue as the root, or create a new one:")
+        print('       itree root create OWNER/REPO --title "<title>"\n')
+        print("  2. Attach every other open planned issue under that root:")
+        print("       itree attach OWNER/REPO#ROOT OWNER/REPO#ISSUE")
         sys.exit(2)
     if len(candidates) > 1:
-        print("ERROR E002: multiple parentless issues found.\n")
+        print("ERROR: multiple parentless issues found.\n")
         print("Found:")
         for c in candidates:
             print(f"  #{c}  {dag.issues[c].title}")
-        print("\nThis is a forest, not one ordered tree. A repository-wide traversal requires")
-        print("one root by construction, not an explicit root selection.\n")
+        print("\nThis is a forest, not one ordered tree. A repository-wide traversal")
+        print("requires exactly one root.\n")
         print("Repair:")
-        print("  1. Choose the single repository ledger issue.")
-        print("  2. Attach every other parentless planned issue under that ledger.")
+        print("  1. Choose the single root issue.")
+        print("  2. Attach every other parentless planned issue under that root.")
         print("  3. Put the active/current child first; preorder defines execution order.")
         sys.exit(2)
     return repo_ref, candidates[0]
@@ -156,14 +164,14 @@ def get_repo_and_issue_or_root(target: str) -> tuple[RepoRef, int]:
 
 @help_app.command(name="model")
 def help_model() -> None:
-    """Full explanation of root ledger, grouping issues, work units, preorder
+    """Full explanation of root, grouping issues, work units, preorder
     traversal, and PR policy.
     """
     print("""Mental model:
   Repository issue structure = one rooted ordered tree.
 
-  Root ledger issue
-    Milestone ledger or backlog ledger
+  Root (any parentless issue)
+    Milestone ledger or backlog ledger (optional grouping issues)
       Work-unit issue
       Work-unit branch
         Work-unit issue
@@ -175,15 +183,23 @@ def help_model() -> None:
     Status comments
 
   Individual implementation tasks stay inside the work-unit issue body,
-  or issue comments. Do not create GitHub issues for ordinary implementation tasks.
+  or issue comments. Do not create GitHub issues for ordinary
+  implementation tasks.
+
+Root detection:
+  The root is the unique issue with no parent (in-degree 0 in the
+  issue DAG).  This is a mathematical property of the graph.
+  No naming convention determines which issue is the root.
+  When exactly one parentless issue exists, it IS the root.
 
 Traversal:
   next(root) = first open work-unit issue in preorder whose open child
   work units are complete.
 
 Review policy:
-  PRs correspond to work-unit issues. Child issues are justified only when
-  they are separate work units with independent acceptance/proof boundaries.
+  PRs correspond to work-unit issues. Child issues are justified only
+  when they are separate work units with independent acceptance/proof
+  boundaries.
 """)
 
 
@@ -191,10 +207,10 @@ Review policy:
 def root_create(
     repo: Annotated[str, Parameter(help="Repository as OWNER/REPO")],
     *,
-    title: Annotated[str, Parameter(help="Title for the root ledger issue")],
+    title: Annotated[str, Parameter(help="Title for the root issue")],
     body: Annotated[str, Parameter(help="Issue body in Markdown")] = "",
 ) -> None:
-    """Create a new root ledger issue for a traversal domain."""
+    """Create a new root issue for a traversal domain."""
     repo_ref = parse_repo(repo)
     api = GithubApi.from_repo_ref(repo_ref)
 
@@ -219,10 +235,10 @@ def root_inspect(
         sys.exit(3)
     candidates = find_root_ledger_candidates(dag)
     if not candidates:
-        print("No root ledger found.")
+        print("No parentless issue found — no root exists.")
         sys.exit(2)
     elif len(candidates) > 1:
-        print(f"Multiple root ledger candidates found: {candidates}")
+        print(f"Multiple parentless issues found: {candidates}")
         sys.exit(2)
     else:
         issue = dag.issues[candidates[0]]

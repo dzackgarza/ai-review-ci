@@ -9,16 +9,19 @@ from .models import DoctorReport, Finding, IssueRef, RepoDag, TreeNode
 
 DIAGNOSTIC_CATALOG = {
     "E001": {
-        "title": "no_root_ledger",
+        "title": "no_root_issue",
         "severity": "error",
-        "meaning": "The root of the issue tree is not a ledger (its title does not start with 'Ledger:').",
-        "remediation": ["1. Rename the root issue title so it starts with 'Ledger:', e.g., 'Ledger: OWNER/REPO'"],
+        "meaning": "The repository has no parentless issue, so there is no traversal domain.",
+        "remediation": [
+            "1. Choose one existing issue as the root, or create a new one with `itree root create`.",
+            "2. Attach every other open planned issue under that root.",
+        ],
     },
     "E002": {
-        "title": "multiple_root_ledgers",
+        "title": "multiple_roots",
         "severity": "error",
         "meaning": "This is a forest, not a tree. Multiple parentless issues exist in the repository.",
-        "remediation": ["1. Choose exactly one issue as the root ledger.", "2. Attach all other parentless issues as descendants of that root ledger."],
+        "remediation": ["1. Choose exactly one issue as the root.", "2. Attach all other parentless issues as descendants of that root."],
     },
     "E003": {
         "title": "cycle_detected",
@@ -32,12 +35,12 @@ DIAGNOSTIC_CATALOG = {
         "meaning": "These issues are not in the repository's deterministic traversal path. An agent following `itree next` will never reach them.",
         "remediation": [
             "A. If the issue belongs to existing work:",
-            "     attach it under the root ledger, a milestone/backlog ledger, or its parent work-unit branch.",
+            "     attach it under the root, a milestone/backlog grouping issue, or its parent work-unit branch.",
             "B. If the issue is broad:",
             "     keep it as the work-unit issue and put implementation tasks in its body/comments,",
             "     or split it only into child work-unit issues that are independently reviewable.",
             "C. If the issue is future work:",
-            "     attach it under the Backlog ledger, which must itself be a child of root.",
+            "     attach it under the Backlog grouping issue, which must itself be a child of root.",
             "D. If the issue is stale or not planned:",
             "     close it as not planned.",
             "Do not leave it parentless. Parentless open issues are accidental roots.",
@@ -46,9 +49,9 @@ DIAGNOSTIC_CATALOG = {
     "E011": {
         "title": "parentless_non_root_issues",
         "severity": "error",
-        "meaning": "These are accidental roots. Investigate intended parentage and attach them under the ledger.",
+        "meaning": "These are accidental roots. Investigate intended parentage and attach them under the root.",
         "remediation": [
-            "A. Attach this issue under the root ledger, a milestone/backlog ledger, or its parent work-unit branch.",
+            "A. Attach this issue under the root, a milestone/backlog grouping issue, or its parent work-unit branch.",
             "B. Close the issue if it is no longer planned.",
         ],
     },
@@ -95,17 +98,17 @@ DIAGNOSTIC_CATALOG = {
             "The tree defines traversal. The GitHub milestone defines release/time grouping. They should normally agree so Projects and milestone progress views remain useful."
         ),
         "remediation": [
-            "- Move the issue to the correct milestone ledger, or",
-            "- Set its GitHub milestone to match the ledger, or",
+            "- Move the issue to the correct milestone grouping issue, or",
+            "- Set its GitHub milestone to match the grouping issue, or",
             "- Move it to Backlog if it is not release-scoped.",
         ],
     },
     "W041": {
-        "title": "milestone_without_ledger",
+        "title": "milestone_without_grouping_issue",
         "severity": "warning",
-        "meaning": "Create a milestone ledger under the root, or deliberately keep milestones outside tree policy.",
+        "meaning": "Create a milestone grouping issue under the root, or deliberately keep milestones outside tree policy.",
         "remediation": [
-            "A. Create a milestone ledger issue under the root ledger representing this milestone.",
+            "A. Create a milestone grouping issue under the root representing this milestone.",
             "B. Clear the milestone from the issues if it is not meant to be tracked.",
         ],
     },
@@ -188,7 +191,7 @@ def validate_dag(dag: RepoDag) -> list[TreeViolation]:
         )
 
     # 4. Check connectivity / orphans
-    candidates = find_root_ledger_candidates(dag)
+    candidates = find_root_candidates(dag)
     if candidates:
         primary_root = candidates[0]
         if nx.is_directed_acyclic_graph(G):
@@ -201,7 +204,7 @@ def validate_dag(dag: RepoDag) -> list[TreeViolation]:
                 violations.append(
                     TreeViolation(
                         code="orphaned_issue",
-                        message=f'issue #{num} "{dag.issues[num].title}" is not reachable from the primary root ledger #{primary_root}',
+                        message=f'issue #{num} "{dag.issues[num].title}" is not reachable from the root #{primary_root}',
                         issue_number=num,
                     )
                 )
@@ -259,12 +262,17 @@ def is_backlog_ledger(title: str) -> bool:
     return title.lower().startswith("backlog")
 
 
-def is_root_ledger(title: str) -> bool:
+def is_ledger_issue(title: str) -> bool:
+    """Check if an issue title follows the Ledger: naming convention.
+
+    This is an organizational convention, not a root-detection mechanism.
+    Issues with this prefix are treated as grouping issues during traversal.
+    """
     return title.lower().startswith("ledger:")
 
 
 def is_grouping_issue(title: str) -> bool:
-    return is_root_ledger(title) or parse_milestone_ledger_name(title) is not None or is_backlog_ledger(title)
+    return is_ledger_issue(title) or parse_milestone_ledger_name(title) is not None or is_backlog_ledger(title)
 
 
 def lacks_acceptance_criteria(body: str | None) -> bool:
@@ -275,7 +283,17 @@ def lacks_acceptance_criteria(body: str | None) -> bool:
 
 
 def first_open_work_unit(root: TreeNode) -> TreeNode | None:
+    """Find the next work unit in preorder, skipping the root node.
+
+    The root is always a grouping issue by structural role, regardless
+    of its title.  We skip it explicitly so that a root without a
+    conventional "Ledger:" or "Milestone:" prefix is still treated
+    correctly during traversal.
+    """
     for node in root.preorder():
+        # The root node is always a grouping issue by structural role.
+        if node is root:
+            continue
         if not node.issue.is_open:
             continue
         if is_grouping_issue(node.issue.title):
@@ -286,8 +304,11 @@ def first_open_work_unit(root: TreeNode) -> TreeNode | None:
     return None
 
 
-def find_root_ledger_candidates(dag: RepoDag) -> list[int]:
-    # The root is discovered structurally by finding parentless nodes in the issue DAG
+def find_root_candidates(dag: RepoDag) -> list[int]:
+    """Discover root candidates: parentless nodes in the issue DAG.
+
+    The root is a mathematical property (in-degree 0), not a naming convention.
+    """
     dag = issue_only_dag(dag)
     import networkx as nx
 
@@ -330,7 +351,7 @@ def generate_doctor_report(dag: RepoDag) -> DoctorReport:
         )
 
     # 3. Discover candidates (parentless nodes in the DAG)
-    candidates = find_root_ledger_candidates(dag)
+    candidates = find_root_candidates(dag)
 
     root_ref = None
     next_issue_ref = None
@@ -352,9 +373,9 @@ def generate_doctor_report(dag: RepoDag) -> DoctorReport:
         findings_list.append(
             Finding(
                 code="E001",
-                severity="error",
+                severity=f_details["severity"],
                 title=f_details["title"],
-                evidence=["no root candidate found"],
+                evidence=["no parentless issue found"],
                 meaning=f_details["meaning"],
                 remediation=f_details["remediation"],
             )
@@ -377,22 +398,6 @@ def generate_doctor_report(dag: RepoDag) -> DoctorReport:
         root_ref = IssueRef(repo_ref=dag.repo_ref, number=root_num)
     else:
         root_num = candidates[0]
-        root_issue = dag.issues[root_num]
-
-        # Check if the root issue is a ledger (starts with Ledger:)
-        if not root_issue.title.lower().startswith("ledger:"):
-            f_details = DIAGNOSTIC_CATALOG["E001"]
-            findings_list.append(
-                Finding(
-                    code="E001",
-                    severity="error",
-                    title=f_details["title"],
-                    evidence=[f"Root issue #{root_num} \"{root_issue.title}\" title must start with 'Ledger:'"],
-                    meaning="The unique root of the tree must be a root ledger (title starts with 'Ledger:').",
-                    remediation=[f"Rename issue #{root_num} title to start with 'Ledger:'"],
-                )
-            )
-
         root_ref = IssueRef(repo_ref=dag.repo_ref, number=root_num)
 
     if root_ref is not None:

@@ -39,14 +39,19 @@ GitHub has a native feature called **sub-issues** — you can attach an issue as
 `itree` takes this flat parent-child relationship and builds a full **rooted ordered tree** on top of it:
 
 ```
-#1 Ledger: Project Alpha (open)          ← root of the traversal domain
-├── #2 Milestone: v1 (open)              ← grouping issue
-│   ├── #3 Editor preview sync (open)    ← work-unit issue
-│   └── #4 Export command proof (open)   ← work-unit issue
-├── #5 Backlog (open)                    ← grouping issue
-│   └── #6 PDF import workflow (open)    ← work-unit issue
+#1 Project Alpha (open)                 ← root (parentless issue)
+├── #2 Milestone: v1 (open)             ← grouping issue
+│   ├── #3 Editor preview sync (open)   ← work-unit issue
+│   └── #4 Export command proof (open)  ← work-unit issue
+├── #5 Backlog (open)                   ← grouping issue
+│   └── #6 PDF import workflow (open)   ← work-unit issue
 └── #7 Old experiment (closed)
 ```
+
+**Root detection is structural, not nominal.** The root is any issue with no parent
+(parentless node in the issue DAG). When exactly one parentless issue exists, it
+*is* the root — no special title or naming convention is required. The root's
+purpose is to make every planned issue reachable for deterministic traversal.
 
 Issue #3 can contain its own implementation checklist:
 
@@ -66,8 +71,10 @@ They are not separate GitHub issues, and the PR is not the planning surface.
 
 ### Key Terms
 
-- **Root issue**: The single parentless issue that anchors the repository's work tree.
-- **Grouping issue**: A ledger, milestone, backlog, roadmap, or phase issue used to order work units.
+- **Root**: The single parentless issue that anchors the repository's work tree.
+  This is a mathematical property (in-degree 0), not a naming convention.
+- **Grouping issue**: A milestone, backlog, or root that organizes work units.
+  Grouping issues are skipped during traversal.
 - **Work-unit issue**: A coherent review/proof boundary that can be implemented and reviewed through a PR.
 - **Sub-issue**: An issue attached as a child of another issue.
   Use this only for grouping issues or separate work-unit issues, not for ordinary implementation tasks.
@@ -127,7 +134,7 @@ Close issues:
 
 The typical workflow follows a **work-unit traversal** pattern:
 
-1. **Organize**: Create one root ledger and attach grouping or work-unit issues beneath it.
+1. **Organize**: Ensure exactly one parentless issue exists, and attach all other planned issues beneath it.
 2. **Scope**: Put acceptance criteria, proof obligations, and implementation checklists inside each work-unit issue.
 3. **Traverse**: Use `next` to find the next open work-unit issue in preorder.
 4. **Work**: Implement and prove the work-unit issue through its PR.
@@ -182,22 +189,10 @@ Example output:
 
 ## Installation
 
-### As a standalone script
+Run directly from the repo root:
 
 ```bash
-# Run directly with uv (no install needed)
-uv run tools/itree --help
-
-# Or as a module
-python -m tools.itree --help
-```
-
-### As a package
-
-```bash
-cd tools/itree
-pip install -e .
-itree --help
+uv run --project tools/itree itree --help
 ```
 
 ## Development

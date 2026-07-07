@@ -87,7 +87,6 @@ class GithubApi(BaseModel):
         items: list[dict] = json.loads(proc.stdout)
         return tuple(GithubIssue.model_validate(item) for item in items)
 
-
     def create_issue(self, title: str, body: str = "") -> GithubIssue:
         """Create a new issue in the repository."""
         proc = self._exec(
