@@ -21,3 +21,4 @@ jobs:
     with:
       report_type: general
       scope: repo
+      delivery: {{ delivery }}

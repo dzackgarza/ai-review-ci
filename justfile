@@ -59,8 +59,8 @@ test-gh-boundary:
     uvx --python 3.14 --with pytest --with-editable . pytest -m gh_boundary
 
 # Install the complete QC enforcement surface into a target repo.
-install repo branch profile target=".":
-    uvx --from . ai-review-ci install --target {{target}} --repo {{repo}} --branch {{branch}} --profile {{profile}}
+install repo branch profile delivery="sarif" target=".":
+    uvx --from . ai-review-ci install --target {{target}} --repo {{repo}} --branch {{branch}} --profile {{profile}} --delivery {{delivery}}
 
 # Create/update the canonical label taxonomy on a target repo (idempotent).
 install-labels repo:

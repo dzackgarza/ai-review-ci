@@ -47,6 +47,12 @@ def _validate_profile(profile: str) -> None:
         sys.exit(1)
 
 
+def _validate_delivery(delivery: str) -> None:
+    if delivery not in {"sarif", "issues"}:
+        print(f"FATAL: unsupported review delivery {delivery!r}; expected sarif or issues", file=sys.stderr)
+        sys.exit(1)
+
+
 def _git_repo_root(target: pathlib.Path) -> pathlib.Path:
     target = target.resolve()
     if not (target / ".git").exists():
@@ -55,10 +61,16 @@ def _git_repo_root(target: pathlib.Path) -> pathlib.Path:
     return target
 
 
-def _template_text(name: str, profile: str, ref: str = DEFAULT_INFRA_REF) -> str:
+def _template_text(
+    name: str,
+    profile: str,
+    ref: str = DEFAULT_INFRA_REF,
+    delivery: str = "sarif",
+) -> str:
+    _validate_delivery(delivery)
     source_name = "review-pr-bun-playwright.yml" if name == "review-pr.yml" and profile == "bun-playwright" else name
     text = (files("ai_review_ci") / "templates" / source_name).read_text()
-    return text.replace("{{ profile }}", profile).replace("{{ ref }}", ref)
+    return text.replace("{{ profile }}", profile).replace("{{ ref }}", ref).replace("{{ delivery }}", delivery)
 
 
 def _replace_just_variable(text: str, variable: str, value: str) -> str:
@@ -113,9 +125,15 @@ def _write_scaffold(
         print(f"installed {name}")
 
 
-def _write_trigger_workflows(target: pathlib.Path, profile: str, ref: str = DEFAULT_INFRA_REF) -> None:
+def _write_trigger_workflows(
+    target: pathlib.Path,
+    profile: str,
+    ref: str = DEFAULT_INFRA_REF,
+    delivery: str = "sarif",
+) -> None:
     """Write the repo-owned trigger workflow files."""
     _validate_profile(profile)
+    _validate_delivery(delivery)
     target = _git_repo_root(target)
 
     wf_dir = target / ".github" / "workflows"
@@ -129,7 +147,7 @@ def _write_trigger_workflows(target: pathlib.Path, profile: str, ref: str = DEFA
 
     wf_dir.mkdir(parents=True, exist_ok=True)
     for name in TEMPLATES:
-        (wf_dir / name).write_text(_template_text(name, profile, ref))
+        (wf_dir / name).write_text(_template_text(name, profile, ref, delivery))
         print(f"installed .github/workflows/{name}")
 
 
@@ -236,6 +254,7 @@ def install(
     ref: str = DEFAULT_INFRA_REF,
     release_channel: str = DEFAULT_INFRA_REF,
     skip_scaffold: bool = False,
+    delivery: str = "sarif",
 ) -> None:
     """Install the review trigger workflows and required branch protection.
 
@@ -253,11 +272,15 @@ def install(
             convergence is then left to `doctor` findings. Without it a
             pre-existing scaffold target remains a hard error (the accidental
             unsafe-overwrite case).
+        delivery: Findings ledger delivery: `sarif` for GitHub code scanning
+            (the default for eligible repositories), or `issues` for the
+            fingerprint-tracked GitHub issues ledger.
     """
     target = target.resolve()
+    _validate_delivery(delivery)
     if not skip_scaffold:
         _write_scaffold(target, profile, branch=branch, ref=ref, release_channel=release_channel)
-    _write_trigger_workflows(target, profile, ref)
+    _write_trigger_workflows(target, profile, ref, delivery)
     _write_aislop_config(target)
     # PR template last among local writes: it is the opt-in signal for gate
     # enforcement, so create it only after profile validation and every other
@@ -273,6 +296,7 @@ def install(
     print(
         "\nDone. Commit the installed files; they are now repo-owned "
         "configuration — edit crons, branches, and upstream refs directly.\n"
-        "Requirements: GitHub code scanning enabled and branch protection "
-        f"requiring the ai-review-ci deterministic gates for {profile}."
+        "Requirements: GitHub code scanning enabled for SARIF delivery, or "
+        "issues enabled for issues delivery; branch protection must require "
+        f"the ai-review-ci deterministic gates for {profile}."
     )

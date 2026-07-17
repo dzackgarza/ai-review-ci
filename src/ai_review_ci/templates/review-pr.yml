@@ -63,6 +63,7 @@ jobs:
     with:
       report_type: general
       scope: diff
+      delivery: {{ delivery }}
   slop:
     uses: dzackgarza/ai-review-ci/.github/workflows/_review.yml@{{ ref }}
     permissions:
@@ -74,6 +75,7 @@ jobs:
     with:
       report_type: slop
       scope: diff
+      delivery: {{ delivery }}
   thread-resolution:
     needs:
       - general

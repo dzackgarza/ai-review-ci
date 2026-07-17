@@ -186,6 +186,29 @@ def test_install_writes_trigger_workflows(tmp_path: pathlib.Path) -> None:
     assert "pull_request" in pr
 
 
+@pytest.mark.parametrize("delivery", ["sarif", "issues"])
+def test_install_renders_delivery_for_every_review_workflow(
+    tmp_path: pathlib.Path,
+    delivery: str,
+) -> None:
+    repo = _git_repo(tmp_path)
+
+    _write_trigger_workflows(repo, "python", delivery=delivery)
+
+    review_jobs = {
+        "review-general.yml": ("general",),
+        "review-slop.yml": ("slop",),
+        "review-pr.yml": ("general", "slop"),
+    }
+    for workflow_name, job_names in review_jobs.items():
+        workflow = yaml.safe_load((repo / ".github" / "workflows" / workflow_name).read_text())
+        for job_name in job_names:
+            job = workflow["jobs"][job_name]
+            assert job["with"]["delivery"] == delivery
+            assert job["permissions"]["security-events"] == "write"
+            assert job["permissions"]["issues"] == "write"
+
+
 @pytest.mark.parametrize("profile", ["python", "bun", "bun-playwright", "bun-python", "rust", "sage"])
 def test_repo_and_packaged_scaffolds_are_identical(profile: str) -> None:
     repo_scaffold = (ROOT / "scaffolds" / profile / "justfile").read_text()

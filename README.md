@@ -35,10 +35,12 @@ The recipe refuses to replace a non-symlink (a real directory already at that na
 
 ```bash
 cd /path/to/your/repo
-uvx --from git+https://github.com/dzackgarza/ai-review-ci ai-review-ci install --repo owner/repo --branch main --profile bun-playwright
+uvx --from git+https://github.com/dzackgarza/ai-review-ci ai-review-ci install --repo owner/repo --branch main --profile bun-playwright --delivery sarif
 ```
 
 Pass `--profile <profile>` with one of `python`, `bun`, `bun-playwright`, `bun-python`, `rust`, or `sage`. The profile is the enforced project bin: it selects the required project shape, the central justfile delegation target, the installed PR gates, and the branch-protection checks.
+
+Choose the findings ledger explicitly with `--delivery sarif` or `--delivery issues`. SARIF delivery uses GitHub code scanning, which is available for public repositories and private repositories owned by organizations licensed for GitHub Code Security. Private repositories owned by personal accounts use `--delivery issues`; the generated workflows publish fingerprint-tracked GitHub issues and request no `security-events` permission. The installer never probes repository eligibility or falls back after a failed upload.
 
 This installs the complete QC enforcement surface: it writes the root `justfile` contract, writes the three trigger workflows, and applies branch protection requiring the installed PR gate jobs for the declared profile.
 
@@ -74,6 +76,7 @@ jobs:
     with:
       report_type: general
       scope: repo
+      delivery: sarif
 ```
 
 The canonical templates live in [`src/ai_review_ci/templates/`](src/ai_review_ci/templates/).
@@ -91,7 +94,7 @@ The reusable workflow also accepts three optional repo-owned configuration input
 Report schemas accept an honest empty report: `findings: []` is valid, and the substantive-finding requirement only rejects padding in non-empty reports.
 A reviewer that finds nothing must submit an empty report rather than invent debt.
 
-Requirements in the target repo: GitHub code scanning enabled (free for public repos), GitHub CLI auth with permission to edit branch protection, the target branch named in `--branch`, and a repo shape that satisfies the declared `--profile`. LLM review jobs are signal-only process checks: they upload SARIF and post review threads, but they do not compute or fail on a health score.
+Requirements in the target repo: GitHub code scanning enabled for `--delivery sarif`, or GitHub issues enabled for `--delivery issues`; GitHub CLI auth with permission to edit branch protection; the target branch named in `--branch`; and a repo shape that satisfies the declared `--profile`. LLM review jobs are signal-only process checks: they publish the selected findings ledger and post review threads, but they do not compute or fail on a health score.
 The merge gate is deterministic QC plus evidence-backed resolution of reviewer-authored PR threads.
 
 ### QC justfile contract and doctor
