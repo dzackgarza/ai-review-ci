@@ -37,6 +37,27 @@ def test_diff_gate_blocks_added_mock_and_ignores_context_backlog() -> None:
     assert gates.diff_findings(diff) == ["src/App.test.tsx:3: ts-no-vitest-mock-boundary: POLICY.NO_MOCK_PROOF"]
 
 
+def test_diff_gate_classifies_dict_defaults_without_flagging_cache_keyword_arguments() -> None:
+    diff = """diff --git a/src/cache.py b/src/cache.py
+--- a/src/cache.py
++++ b/src/cache.py
+@@ -0,0 +1,8 @@
++model = config.get("model", "fallback")
++other = config.get(
++    "other",
++    "fallback",
++)
++payload = await events_cache.get(_fetch_events, refresh=refresh)
++payload = await pull_request_cache.get(_fetch_pull_requests, refresh=refresh)
++payload = await models_cache.get(lambda: _fetch_models(refresh), refresh=refresh)
+"""
+
+    assert gates.diff_findings(diff) == [
+        "src/cache.py:1: py-no-dict-get-default: POLICY.RUNTIME_DEFAULT",
+        "src/cache.py:2: py-no-dict-get-default: POLICY.RUNTIME_DEFAULT",
+    ]
+
+
 def test_bypass_diff_rules_block_only_added_bypass_markers() -> None:
     coverage_marker = "# pragma: no cov" + "er"
     diff = f"""diff --git a/src/app.py b/src/app.py

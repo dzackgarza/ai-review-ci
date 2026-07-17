@@ -1,9 +1,11 @@
 """Deterministic gates that do not depend on reviewer judgment."""
 
+import ast
 import json
 import re
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -162,7 +164,7 @@ DIFF_RULES = (
         rule_id="py-no-dict-get-default",
         policy_code="POLICY.RUNTIME_DEFAULT",
         signal_keys=("py-no-dict-get-default",),
-        pattern=re.compile(r"\.get\s*\([^,\n]+,"),
+        pattern=re.compile(r"\.get\s*\("),
         suffixes=_PY_SUFFIXES,
     ),
     DiffRule(
@@ -369,6 +371,23 @@ def _rule_applies(path: str, rule: DiffRule) -> bool:
     return Path(path).name.lower() == "justfile" or path.endswith(rule.suffixes)
 
 
+def _python_dict_get_default_lines(lines: list[tuple[int, str]]) -> set[int]:
+    source = textwrap.dedent("\n".join(text for _, text in lines))
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return set()
+    source_lines = [line_no for line_no, _ in lines]
+    return {
+        source_lines[call.lineno - 1]
+        for call in ast.walk(tree)
+        if isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Attribute)
+        and call.func.attr == "get"
+        and len(call.args) >= 2
+    }
+
+
 def diff_findings(diff_text: str, rules: tuple[DiffRule, ...] = DIFF_RULES) -> list[str]:
     """Return deterministic findings introduced by added lines in a unified diff."""
     findings: list[str] = []
@@ -377,15 +396,29 @@ def diff_findings(diff_text: str, rules: tuple[DiffRule, ...] = DIFF_RULES) -> l
             continue
         file_path = str(patched_file.path)
         for hunk in patched_file:
-            for line in hunk:
-                if not line.is_added:
-                    continue
-                if line.target_line_no is None:
-                    _fail(f"missing target line number in diff for {file_path}")
-                text = line.value.rstrip("\n")
+            added_lines = [
+                (line.target_line_no, line.value.rstrip("\n"))
+                for line in hunk
+                if line.is_added
+            ]
+            if any(line_no is None for line_no, _ in added_lines):
+                _fail(f"missing target line number in diff for {file_path}")
+            numbered_lines = [(line_no, text) for line_no, text in added_lines if line_no is not None]
+            python_dict_get_default_lines = (
+                _python_dict_get_default_lines(numbered_lines)
+                if file_path.endswith(_PY_SUFFIXES)
+                else set()
+            )
+            for line_no, text in numbered_lines:
                 for rule in rules:
-                    if _rule_applies(file_path, rule) and rule.pattern.search(text):
-                        findings.append(f"{file_path}:{line.target_line_no}: {rule.rule_id}: {rule.policy_code}")
+                    if not _rule_applies(file_path, rule):
+                        continue
+                    if rule.rule_id == "py-no-dict-get-default":
+                        if line_no not in python_dict_get_default_lines:
+                            continue
+                    elif not rule.pattern.search(text):
+                        continue
+                    findings.append(f"{file_path}:{line_no}: {rule.rule_id}: {rule.policy_code}")
     return findings
 
 
