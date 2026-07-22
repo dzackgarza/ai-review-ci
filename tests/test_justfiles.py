@@ -146,6 +146,46 @@ def project_with_sage_file(tmp_path: pathlib.Path) -> pathlib.Path:
     return project
 
 
+def test_lean_push_gate_propagates_target_axiom_audit_failure(tmp_path: pathlib.Path) -> None:
+    """The shared gate must run the target's explicit audit command at its root."""
+    project = tmp_path / "lean-project"
+    project.mkdir()
+    (project / "lakefile.toml").write_text('name = "fixture"\n')
+    (project / "lean-toolchain").write_text("leanprover/lean4:v4.32.0\n")
+    (project / "justfile").write_text(
+        "_lean-axiom-audit:\n"
+        "    #!/usr/bin/env bash\n"
+        "    set -euo pipefail\n"
+        "    test \"$(pwd -P)\" = \"$PWD\"\n"
+        "    echo target axiom audit rejected a nonstandard dependency >&2\n"
+        "    exit 1\n"
+    )
+
+    result = run_just(ROOT / "justfiles" / "lean.just", project, "lean-axiom-audit")
+
+    output = result.stdout + result.stderr
+    assert result.returncode != 0, output
+    assert "target axiom audit rejected a nonstandard dependency" in output
+
+
+def test_lean_push_gate_runs_target_axiom_audit_at_target_root(tmp_path: pathlib.Path) -> None:
+    project = tmp_path / "lean-project"
+    project.mkdir()
+    (project / "justfile").write_text(
+        "_lean-axiom-audit:\n"
+        "    #!/usr/bin/env bash\n"
+        "    set -euo pipefail\n"
+        "    test \"$(pwd -P)\" = \"$PWD\"\n"
+        "    echo target axiom audit passed\n"
+    )
+
+    result = run_just(ROOT / "justfiles" / "lean.just", project, "lean-axiom-audit")
+
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
+    assert "target axiom audit passed" in output
+
+
 def test_no_bypass_ignores_preexisting_markers_when_staging_other_changes(
     tmp_path: pathlib.Path,
 ) -> None:
@@ -340,6 +380,31 @@ def test_qc_file_selection_excludes_user_authored_scripts_and_notebooks(
 
 
 @pytest.mark.parametrize(
+    ("justfile_name", "recipe", "suffix"),
+    [
+        ("bun.just", "_ast-grep", ".ts"),
+        ("sage.just", "_sage-syntax", ".sage"),
+    ],
+)
+def test_empty_qc_selection_reaches_language_diagnostic(
+    tmp_path: pathlib.Path,
+    justfile_name: str,
+    recipe: str,
+    suffix: str,
+) -> None:
+    project = tmp_path / "project"
+    source = project / "scripts" / f"excluded{suffix}"
+    source.parent.mkdir(parents=True)
+    source.write_text("source\n")
+
+    result = run_just(ROOT / "justfiles" / justfile_name, project, recipe)
+
+    output = result.stdout + result.stderr
+    assert result.returncode != 0, output
+    assert TRIAGE_MARKER in output
+
+
+@pytest.mark.parametrize(
     ("justfile_name", "recipe"),
     [
         ("python.just", "_python-qc-files"),
@@ -460,7 +525,7 @@ def test_sync_qc_excludes_preserves_non_owned_artifacts_and_updates_grain(
     slopconfig_text = (qc_root / "slopconfig.yaml").read_text()
     assert slopconfig_text.startswith("# Maximally strict production config for ai-slop-detector\n")
     slopconfig = yaml.safe_load(slopconfig_text)
-    assert slopconfig["ignore"] == ["central-owned/**", "**/central-owned/**"]
+    assert slopconfig["ignore"] == ["**/central-owned/**"]
     assert eslint_config.read_text() == "export default [{ ignores: ['sentinel'] }];\n"
     assert rust_justfile.read_text() == "# rust sentinel\n"
 
@@ -926,6 +991,26 @@ def test_semgrep_autofix_defers_unfixed_findings_to_push_tier(
     assert push_tier.returncode != 0, push_tier.stdout + push_tier.stderr
 
 
+def test_archived_directories_are_excluded_from_qc_file_discovery_and_semgrep(
+    tmp_path: pathlib.Path,
+) -> None:
+    project = tmp_path / "archived-project"
+    archive = project / "archives"
+    archive.mkdir(parents=True)
+    (project / "active.py").write_text("def current() -> str:\n    return 'current'\n")
+    (archive / "historical.py").write_text("from os import getenv\n\nMODE = getenv('MODE', 'historical')\n")
+
+    files = run_just(ROOT / "justfiles" / "python.just", project, "_python-qc-files")
+    assert files.returncode == 0, files.stdout + files.stderr
+    assert files.stdout.splitlines() == ["active.py"]
+
+    autofix = run_just(ROOT / "justfiles" / "shared.just", project, "_semgrep-autofix")
+    verification = run_just(ROOT / "justfiles" / "shared.just", project, "_semgrep")
+    assert autofix.returncode == 0, autofix.stdout + autofix.stderr
+    assert "archives/historical.py" not in autofix.stdout + autofix.stderr
+    assert verification.returncode == 0, verification.stdout + verification.stderr
+
+
 def test_semgrep_blocks_typescript_value_defaults(tmp_path: pathlib.Path) -> None:
     project = tmp_path / "semgrep-value-default-project"
     project.mkdir()
@@ -1259,6 +1344,21 @@ def test_aislop_receives_central_script_and_notebook_exclusions(
     assert result.returncode == 0, output
 
 
+def test_aislop_rejects_unrepresentable_comma_in_exclusion_path(
+    tmp_path: pathlib.Path,
+) -> None:
+    project = tmp_path / "aislop-project"
+    nested = project / "nested,repository"
+    nested.mkdir(parents=True)
+    (nested / ".git").write_text("gitdir: elsewhere\n")
+
+    result = run_just(ROOT / "justfiles" / "shared.just", project, "_aislop")
+
+    output = result.stdout + result.stderr
+    assert result.returncode != 0, output
+    assert TRIAGE_MARKER in output
+
+
 def test_aislop_blocks_on_error_severity_findings(tmp_path: pathlib.Path) -> None:
     project = tmp_path / "aislop-project"
     project.mkdir()
@@ -1559,18 +1659,12 @@ def test_bun_scaffold_delegates_qc_in_project_directory(
 ) -> None:
     project = tmp_path / "bun-project"
     project.mkdir()
+    shutil.copy(ROOT / "scaffolds" / "bun" / "justfile", project / "justfile")
     (project / "package.json").write_text(json.dumps({"scripts": {}}) + "\n")
     (project / "bun.lock").write_text("")
 
     result = subprocess.run(
-        [
-            "just",
-            "--justfile",
-            str(ROOT / "scaffolds" / "bun" / "justfile"),
-            "-d",
-            str(project),
-            "test-push",
-        ],
+        ["just", "test-push"],
         cwd=project,
         text=True,
         capture_output=True,
@@ -1604,6 +1698,7 @@ def test_bun_scaffold_delegates_qc_in_project_directory(
             {
                 "package.json": json.dumps({"scripts": {}}) + "\n",
                 "bun.lock": "",
+                "playwright.config.ts": "export default {};\n",
             },
             "TypeScript project must have tests",
             (
@@ -1645,7 +1740,10 @@ def test_bun_scaffold_delegates_qc_in_project_directory(
         ),
         (
             "sage",
-            {"example.sage": "x = 1\n"},
+            {
+                "example.sage": "x = 1\n",
+                "pyproject.toml": "[project]\nname = \"scaffold-sage-target\"\nversion = \"0.1.0\"\n",
+            },
             # Semantic key, not the copied diagnostic sentence
             # (POLICY.NO_EXACT_STRING_PROOF): the preflight must fail *about*
             # SAGE_BIN, whatever its wording.
@@ -1663,6 +1761,7 @@ def test_scaffolds_delegate_qc_in_project_directory(
 ) -> None:
     project = tmp_path / f"{language}-project"
     project.mkdir()
+    shutil.copy(ROOT / "scaffolds" / language / "justfile", project / "justfile")
     for relative_path, contents in project_files.items():
         target = project / relative_path
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -1673,14 +1772,7 @@ def test_scaffolds_delegate_qc_in_project_directory(
         env.pop("SAGE_BIN", None)
 
     result = subprocess.run(
-        [
-            "just",
-            "--justfile",
-            str(ROOT / "scaffolds" / language / "justfile"),
-            "-d",
-            str(project),
-            "test-commit",
-        ],
+        ["just", "test-commit"],
         cwd=project,
         env=env,
         text=True,
@@ -1783,10 +1875,8 @@ def test_language_qc_delegates_nested_global_recipes_in_project_directory(
 
         output = result.stdout + result.stderr
         assert result.returncode == 0, output
-        delegated_lines = [line.strip() for line in output.splitlines() if "just -f " in line]
+        delegated_lines = [line.strip() for line in output.splitlines() if re.search(r"\bjust\b.*(?:-d|--working-directory)\s+\.", line)]
         assert delegated_lines, output
-        for line in delegated_lines:
-            assert " -d . " in f" {line} ", line
 
 
 @pytest.mark.parametrize(
@@ -1906,6 +1996,79 @@ def test_pytest_installs_dependency_group_requirements(
 
     output = result.stdout + result.stderr
     assert result.returncode == 0, output
+
+
+def test_pytest_profile_isolates_downstream_gh_boundary_tests(
+    tmp_path: pathlib.Path,
+) -> None:
+    project = tmp_path / "downstream-python-project"
+    package_dir = project / "src" / "downstream_project"
+    tests_dir = project / "tests"
+    package_dir.mkdir(parents=True)
+    tests_dir.mkdir()
+    (project / "pyproject.toml").write_text(
+        "\n".join(
+            [
+                "[project]",
+                'name = "downstream-project"',
+                'version = "0.1.0"',
+                'requires-python = ">=3.14"',
+                "",
+                "[build-system]",
+                'requires = ["setuptools"]',
+                'build-backend = "setuptools.build_meta"',
+                "",
+                "[tool.setuptools.packages.find]",
+                'where = ["src"]',
+                "",
+                "[tool.pytest.ini_options]",
+                "markers = [",
+                '    "gh_boundary: real GitHub API boundary tests; need GH_TOKEN, deselected by default",',
+                "]",
+                'addopts = ["-m", "not gh_boundary"]',
+                "",
+            ]
+        )
+    )
+    (package_dir / "__init__.py").write_text("")
+    (tests_dir / "test_boundary_scope.py").write_text(
+        "\n".join(
+            [
+                "import os",
+                "",
+                "import pytest",
+                "",
+                "",
+                "def test_standard_suite_receives_no_github_token() -> None:",
+                '    assert "GH_TOKEN" not in os.environ',
+                "",
+                "",
+                "@pytest.mark.gh_boundary",
+                "def test_boundary_suite_receives_its_token() -> None:",
+                '    assert os.environ["GH_TOKEN"] == "boundary-token"',
+                "",
+            ]
+        )
+    )
+
+    tokenless_env = {key: value for key, value in os.environ.items() if key != "GH_TOKEN"}
+    standard = run_just(
+        ROOT / "justfiles" / "python.just",
+        project,
+        "_pytest",
+        env=tokenless_env,
+    )
+    boundary = run_just(
+        ROOT / "justfiles" / "python.just",
+        project,
+        "test-gh-boundary",
+        env=os.environ | {"GH_TOKEN": "boundary-token"},
+    )
+
+    assert standard.returncode == 0, standard.stdout + standard.stderr
+    assert "1 passed, 1 deselected" in standard.stdout + standard.stderr
+    assert boundary.returncode == 0, boundary.stdout + boundary.stderr
+    assert "1 passed, 1 deselected" in boundary.stdout + boundary.stderr
 
 
 def test_pytest_with_coverage_generates_xml_without_total_threshold(

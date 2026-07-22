@@ -18,6 +18,11 @@ on:
         required: false
         type: string
         default: main
+      run_gh_boundary:
+        description: "Run this repository's real GitHub API tests marked pytest.mark.gh_boundary in an isolated token-scoped step"
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   qc:
@@ -73,11 +78,11 @@ jobs:
         with:
           github-token: ${{ github.token }}
 
-      - name: Install ripgrep
+      - name: Install QC system packages
         # The QC file-discovery recipes (_python-qc-files etc.) shell out to `rg`.
         # Dev machines have it on PATH; a bare runner does not, so install it
         # explicitly — same contract for downstream consumers of this workflow.
-        run: sudo apt-get update && sudo apt-get install -y ripgrep
+        run: sudo apt-get update && sudo apt-get install -y pandoc ripgrep
 
       - name: Install bun
         # Some QC profiles (and ai-review-ci's own suite) drive JS tooling
@@ -90,14 +95,27 @@ jobs:
         # with the token in their environment. The gh-dependent label tests are
         # deselected from this run (gh_boundary marker) and run in the isolated
         # token-scoped step below.
-        run: just "$QC_TIER"
+        #
+        # Environment config (#300): every repo's .envrc is the declared config
+        # surface for constants factored out of code, inheriting the global
+        # ~/.envrc (which sets DIRENV_CONFIGURED_CORRECTLY on dev machines).
+        # Runners have no direnv, so reproduce the same chain for real:
+        # provision the global stub, then source the repo's .envrc into the QC
+        # environment so its constants are actually present — never just stamp
+        # the marker. A missing .envrc is reported by _check-envrc itself.
+        run: |
+          printf 'export DIRENV_CONFIGURED_CORRECTLY=1\n' > "$HOME/.envrc"
+          source_up() { . "$HOME/.envrc"; }  # direnv builtin, mapped for bash
+          set -a
+          [ -f .envrc ] && . .envrc
+          set +a
+          just "$QC_TIER"
 
-      - name: Run gh-boundary label tests
-        # Least privilege (#218): only the label suite's real-boundary gh tests
-        # need the token, so it is scoped to this step alone. `test-gh-boundary`
-        # runs exactly the gh_boundary-marked tests that `just "$QC_TIER"`
-        # deselects — Actions does not wire the token into gh automatically.
+      - name: Run gh-boundary tests
+        # Least privilege (#218): an explicit downstream opt-in scopes the
+        # token to this step alone. The canonical Python profile recipe runs
+        # exactly the gh_boundary-marked tests the standard tier deselects.
         env:
           GH_TOKEN: ${{ github.token }}
-        run: just test-gh-boundary
-        if: github.repository == 'dzackgarza/ai-review-ci'
+        run: just -f "$HOME/ai-review-ci/justfiles/python.just" -d . test-gh-boundary
+        if: inputs.run_gh_boundary
