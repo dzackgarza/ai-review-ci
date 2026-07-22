@@ -1,6 +1,7 @@
 # try/catch That Swallows or Hedges
 
-> **Style card `SWALLOW-CATCH`.** Load this before designing the relevant boundary. After a policy finding, use the same card to replace the bad shape and prove the preferred construction.
+> **Style card `SWALLOW-CATCH`.** Load this before designing the relevant boundary.
+> After a policy finding, use the same card to replace the bad shape and prove the preferred construction.
 
 ## Bad pattern: A try/catch around an operation that is expected to succeed, converting a useful diagnostic into a silent continuation or a weak log line.
 
@@ -23,6 +24,7 @@ except Exception as e:
 ```
 
 ## Preferred construction: Let the error propagate.
+
 If the caller cannot handle the error, it should not catch it.
 At an external boundary, a specific observed exception may be caught once only to translate it into a typed domain outcome; ordinary callers dispatch that outcome explicitly.
 
@@ -39,6 +41,7 @@ match load_config(path):
 ```
 
 ## Use this pattern when:
+
 - The try block wraps a single operation (not a sequence where partial failure is meaningful).
 - The catch clause is broad (`Exception`, bare `except`, or a type that does not match the recoverable error).
 - Recovery produces a sentinel value (`None`, `[]`, `""`, `False`) distinct from real results.

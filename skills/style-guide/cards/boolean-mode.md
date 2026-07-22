@@ -1,6 +1,7 @@
 # Boolean Mode Parameters
 
-> **Style card `BOOLEAN-MODE`.** Load this before designing the relevant boundary. After a policy finding, use the same card to replace the bad shape and prove the preferred construction.
+> **Style card `BOOLEAN-MODE`.** Load this before designing the relevant boundary.
+> After a policy finding, use the same card to replace the bad shape and prove the preferred construction.
 
 ## Bad pattern: A function takes a boolean parameter that changes its behavior between two modes, forcing callers to read the function body to understand what each value means.
 
@@ -23,8 +24,10 @@ send_notification(user, NotificationPriority.URGENT)
 ```
 
 ## Use this pattern when:
+
 - The boolean controls which code path is taken (not just a simple toggle of a single behavior like `verbose`).
 - The meaning of `True` vs `False` is not obvious from the function name alone.
 
 ## Choose a different pattern when:
+
 - The flag is a simple pass-through to a well-known standard library or external API that uses the same convention.

@@ -41,29 +41,13 @@
       "path": "/example/python-target/.github/workflows/review-pr.yml",
       "required_ref": "main",
       "observed_ref": "main",
-      "required_gates": [
-        "qc-ci",
-        "deterministic-diff",
-        "delegation-conformance",
-        "qc-doctor",
-        "pr-description-checklist",
-        "thread-resolution"
-      ],
-      "observed_gates": [
-        "qc-ci",
-        "delegation-conformance",
-        "deterministic-diff",
-        "qc-doctor",
-        "pr-description-checklist",
-        "thread-resolution"
-      ]
+      "required_gates": ["qc-ci", "deterministic-diff", "delegation-conformance", "qc-doctor", "pr-description-checklist", "thread-resolution"],
+      "observed_gates": ["qc-ci", "delegation-conformance", "deterministic-diff", "qc-doctor", "pr-description-checklist", "thread-resolution"]
     }
   },
   "justfile_delegation": {
     "test-commit": {
-      "required_justfiles": [
-        "python.just"
-      ],
+      "required_justfiles": ["python.just"],
       "observed": {
         "present": true,
         "command": "just -f ~/ai-review-ci/justfiles/python.just -d . test-commit\n",
@@ -72,9 +56,7 @@
       }
     },
     "test-push": {
-      "required_justfiles": [
-        "python.just"
-      ],
+      "required_justfiles": ["python.just"],
       "observed": {
         "present": true,
         "command": "just -f ~/ai-review-ci/justfiles/python.just -d . test-push\n",
@@ -83,9 +65,7 @@
       }
     },
     "test-ci": {
-      "required_justfiles": [
-        "python.just"
-      ],
+      "required_justfiles": ["python.just"],
       "observed": {
         "present": true,
         "command": "just -f ~/ai-review-ci/justfiles/python.just -d . test-ci\n",
@@ -105,9 +85,7 @@
       "slop / review",
       "thread-resolution / thread-resolution"
     ],
-    "observed_contexts": [
-      "qc-ci / qc"
-    ],
+    "observed_contexts": ["qc-ci / qc"],
     "observed_state": "not_applicable",
     "evidence": "target repository has no origin remote"
   },
@@ -121,48 +99,28 @@
   "profile_proof_requirements": {
     "python": {
       "profile": "python",
-      "required_paths": [
-        "pyproject.toml"
-      ],
+      "required_paths": ["pyproject.toml"],
       "missing_paths": []
     },
     "bun": {
       "profile": "bun",
-      "required_paths": [
-        "package.json"
-      ],
-      "missing_paths": [
-        "package.json",
-        "bun.lock or bun.lockb"
-      ]
+      "required_paths": ["package.json"],
+      "missing_paths": ["package.json", "bun.lock or bun.lockb"]
     },
     "bun-playwright": {
       "profile": "bun-playwright",
-      "required_paths": [
-        "package.json",
-        "playwright.config.ts"
-      ],
-      "missing_paths": [
-        "package.json",
-        "playwright.config.ts",
-        "bun.lock or bun.lockb"
-      ]
+      "required_paths": ["package.json", "playwright.config.ts"],
+      "missing_paths": ["package.json", "playwright.config.ts", "bun.lock or bun.lockb"]
     },
     "rust": {
       "profile": "rust",
-      "required_paths": [
-        "Cargo.toml"
-      ],
-      "missing_paths": [
-        "Cargo.toml"
-      ]
+      "required_paths": ["Cargo.toml"],
+      "missing_paths": ["Cargo.toml"]
     },
     "sage": {
       "profile": "sage",
       "required_paths": [],
-      "missing_paths": [
-        "at least one .sage file"
-      ]
+      "missing_paths": ["at least one .sage file"]
     }
   },
   "findings": [],

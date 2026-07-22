@@ -1,8 +1,10 @@
 # Code Within Code / Embedded Cross-Language Programs
 
-> **Style card `CODE-WITHIN-CODE`.** Load this before designing the relevant boundary. After a policy finding, use the same card to replace the bad shape and prove the preferred construction.
+> **Style card `CODE-WITHIN-CODE`.** Load this before designing the relevant boundary.
+> After a policy finding, use the same card to replace the bad shape and prove the preferred construction.
 
 ## Bad pattern: A program in language A assembles and executes language B as a string — Python calling `subprocess.run("bash -c '...'")`, shell scripts inlining Perl/Python with `$(python -c '...')`, or any template-like generation where one language builds another inline.
+
 The embedded language is invisible to syntax checking, linting, static analysis, and independent debugging.
 
 ```python
@@ -61,11 +63,13 @@ steps:
 ```
 
 ## Use this pattern when:
+
 - Language A constructs language B as a string and executes it (subprocess with shell=True, eval, inline script).
 - The embedded code could be its own file with syntax checking and linting.
 - The embedding destroys debugging, stack traces, or error reporting for the inner language.
 
 ## Choose a different pattern when:
+
 - The inner language is a genuine data query (SQL, XPath, JMESPath) where the query string is data, not control flow.
 - The embedding uses a safe, non-executing template engine (Jinja2, Mustache) that produces static output files, not executed code.
 

@@ -1,6 +1,7 @@
 # Nested / Stacked Conditional Chains
 
-> **Style card `NESTED-CONDITIONAL`.** Load this before designing the relevant boundary. After a policy finding, use the same card to replace the bad shape and prove the preferred construction.
+> **Style card `NESTED-CONDITIONAL`.** Load this before designing the relevant boundary.
+> After a policy finding, use the same card to replace the bad shape and prove the preferred construction.
 
 ## Bad pattern: A cascade of `if`/`elif`/`else` that branches on a single discriminant (type, enum, status, state) with implicit fall-through for unhandled cases.
 
@@ -37,6 +38,7 @@ handler(event)
 ```
 
 ## Use this pattern when:
+
 - The chain is 3+ branches on the same discriminant.
 - The default/else branch is missing, empty, or just logs and continues.
 - The discriminant is a bounded set (enum, string literal union, known type variants).

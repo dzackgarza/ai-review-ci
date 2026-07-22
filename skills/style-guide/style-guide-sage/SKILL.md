@@ -2,6 +2,7 @@
 name: style-guide-sage
 description: Load with the style guide before implementing or repairing SageMath. Requires mathematical domain modeling before algorithms, representations, or backends.
 ---
+
 # SageMath Mathematical Domain Modeling
 
 Read [[style-guide/style-guide-sage/references/mathematical-domain-modeling|the Sage mathematical domain-modeling guide]] before designing Sage-facing public code.

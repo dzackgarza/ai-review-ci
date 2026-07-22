@@ -1,10 +1,13 @@
-Error handling as routine control flow replaces knowledge with collision. The program does not represent what states exist, which transitions are legal, or why an operation should succeed. It blindly performs operations until the runtime rejects enough of them to stumble onto an acceptable path.
+Error handling as routine control flow replaces knowledge with collision.
+The program does not represent what states exist, which transitions are legal, or why an operation should succeed.
+It blindly performs operations until the runtime rejects enough of them to stumble onto an acceptable path.
 
 That is the lemmings-across-a-chasm model: instead of constructing a bridge from known constraints, repeatedly throw attempts into failure and treat the first survivor as the algorithm.
 
 ### Short-term damage
 
-It appears expedient because the programmer avoids modeling the problem. Instead of determining the current state and selecting the valid operation, they write:
+It appears expedient because the programmer avoids modeling the problem.
+Instead of determining the current state and selecting the valid operation, they write:
 
 ```text
 try A
@@ -27,7 +30,9 @@ The runtime becomes an oracle answering questions the program should already kno
 
 ### Long-term damage
 
-The accidental retry tree gradually becomes the de facto domain model—but an implicit, incomplete, and distributed one. Every new case adds another catch, fallback, or retry. Because no authoritative state model exists, later programmers cannot safely remove any branch: each may encode some undocumented production condition.
+The accidental retry tree gradually becomes the de facto domain model—but an implicit, incomplete, and distributed one.
+Every new case adds another catch, fallback, or retry.
+Because no authoritative state model exists, later programmers cannot safely remove any branch: each may encode some undocumented production condition.
 
 Eventually:
 
@@ -64,9 +69,11 @@ catch SuspendedAccount: reject_transfer()
 catch TransferFailed: ...
 ```
 
-The reader must inspect every callee to discover what might be thrown, determine which exceptions are expected, understand catch precedence, track mutations performed before unwinding, and infer which failures represent domain states. The nominal “happy path” is therefore a lie: the catches contain ordinary behavior, while the `try` block pretends the operation was expected to succeed.
+The reader must inspect every callee to discover what might be thrown, determine which exceptions are expected, understand catch precedence, track mutations performed before unwinding, and infer which failures represent domain states.
+The nominal “happy path” is therefore a lie: the catches contain ordinary behavior, while the `try` block pretends the operation was expected to succeed.
 
-Control flow is no longer locally visible. It depends on invisible, non-local exits from arbitrary stack depth.
+Control flow is no longer locally visible.
+It depends on invisible, non-local exits from arbitrary stack depth.
 
 ### Why it belies domain understanding
 
@@ -80,9 +87,13 @@ A competent implementation knows:
 - what may safely be retried;
 - which effects are transactional or idempotent.
 
-Guess-and-check substitutes runtime experimentation for that knowledge. It is “braindead” in the precise control-theoretic sense: it acts without an internal model. Its only intelligence is impact feedback—attempt, collide, recoil, attempt again.
+Guess-and-check substitutes runtime experimentation for that knowledge.
+It is “braindead” in the precise control-theoretic sense: it acts without an internal model.
+Its only intelligence is impact feedback—attempt, collide, recoil, attempt again.
 
-This is physically lazy because it avoids tracing contracts, reading schemas, inspecting state, and writing explicit branches. It is intellectually lazy because it refuses to name the domain concepts and prove that the selected transition is valid. The cost is merely externalized onto machines, logs, operators, users, and future maintainers.
+This is physically lazy because it avoids tracing contracts, reading schemas, inspecting state, and writing explicit branches.
+It is intellectually lazy because it refuses to name the domain concepts and prove that the selected transition is valid.
+The cost is merely externalized onto machines, logs, operators, users, and future maintainers.
 
 ### What it displaces
 
@@ -100,14 +111,21 @@ Routine exceptional control flow crowds out the correct abstractions:
 - Protocol negotiation instead of speculative invocation.
 - Parsers and validators that report structured alternatives instead of repeatedly crashing.
 
-These patterns make states and decisions inspectable. Guess-and-catch keeps them accidental.
+These patterns make states and decisions inspectable.
+Guess-and-catch keeps them accidental.
 
 ### Why it abuses language semantics
 
-Exceptions are an abnormal stack-unwinding mechanism. They exist to interrupt a computation that cannot fulfill its contract at the current level and transfer responsibility to a boundary capable of recovery. They are not intended to serve as hidden `goto`, polymorphic return values, state probes, or general-purpose branching.
+Exceptions are an abnormal stack-unwinding mechanism.
+They exist to interrupt a computation that cannot fulfill its contract at the current level and transfer responsibility to a boundary capable of recovery.
+They are not intended to serve as hidden `goto`, polymorphic return values, state probes, or general-purpose branching.
 
-Using them routinely abuses their defining properties—non-local transfer, automatic unwinding, and failure propagation—to avoid expressing ordinary semantics. It converts “this operation cannot continue” into “this is how we normally decide what to do.”
+Using them routinely abuses their defining properties—non-local transfer, automatic unwinding, and failure propagation—to avoid expressing ordinary semantics.
+It converts “this operation cannot continue” into “this is how we normally decide what to do.”
 
-Retries have a legitimate role only after the program has classified a failure as transient, established that retrying is safe, and imposed a bounded policy with backoff and observability. Likewise, a language may deliberately define narrow exception-based protocols. Those are explicit contracts.
+Retries have a legitimate role only after the program has classified a failure as transient, established that retrying is safe, and imposed a bounded policy with backoff and observability.
+Likewise, a language may deliberately define narrow exception-based protocols.
+Those are explicit contracts.
 
-The anti-pattern is not merely that exceptions appear. It is that failure is deliberately provoked to discover ordinary control flow because the program lacks—or declines to encode—the knowledge required to choose correctly.
+The anti-pattern is not merely that exceptions appear.
+It is that failure is deliberately provoked to discover ordinary control flow because the program lacks—or declines to encode—the knowledge required to choose correctly.

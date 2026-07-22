@@ -11,7 +11,7 @@ Use the right provisioning mechanism for the intended lifetime:
 
 | Scope | Mechanism | Example |
 | --- | --- | --- |
-| Generic tool / QC tool / inspection tool | Ephemeral runner, usually from global QC | `uvx`, `npx -y`, `bunx`; see [[quality-control/SKILL|quality-control]] |
+| Generic tool / QC tool / inspection tool | Ephemeral runner, usually from global QC | `uvx`, `npx -y`, `bunx`; see [[quality-control/SKILL |
 | Python CLI one-off | Ephemeral runner | `uvx`, `uvx --from package` |
 | Project dependency (repo-owned runtime/build/plugin/domain-test only) | Project package manager | `uv add`, `npm install --save-dev`, `bun add --dev` |
 | Agent-authored Python script with deps | PEP 723 + `uv run` | See self-contained scripts policy below |
@@ -107,7 +107,7 @@ chmod +x script.py
 
 | Scenario | Mechanism |
 | --- | --- |
-| Generic QC tool / inspection tool | Ephemeral runner, usually from global QC (`~/ai-review-ci`). See [[quality-control/SKILL|quality-control]]. |
+| Generic QC tool / inspection tool | Ephemeral runner, usually from global QC (`~/ai-review-ci`). See [[quality-control/SKILL |
 | Python CLI tool | `uvx tool ...` |
 | Python CLI where package name differs from command | `uvx --from package command ...` |
 | One-shot Python snippet with dependencies | `uv run --with package python - <<'PY' ... PY` |

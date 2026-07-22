@@ -1,10 +1,12 @@
 # `if/raise` Where an Assertion Belongs
 
-> **Style card `ASSERT-OVER-RAISE`.** Load this before designing the relevant boundary. After a policy finding, use the same card to replace the bad shape and prove the preferred construction.
+> **Style card `ASSERT-OVER-RAISE`.** Load this before designing the relevant boundary.
+> After a policy finding, use the same card to replace the bad shape and prove the preferred construction.
 
 Policy: `POLICY.PREFER_ASSERTION`, `POLICY.NO_HYPOTHETICAL_PATH`
 
 ## Bad pattern: An invariant or precondition is enforced with `if not cond: raise ValueError(...)`/`RuntimeError(...)` instead of `assert cond, "..."`, or an existing assertion is wrapped in `try/except AssertionError`. The most common trigger is a reviewer (often an automated one) recommending "replace `assert` with `if/raise` because assertions are stripped under `python -O`." Accepting that recommendation is the slop.
+
 Catching assertion failure is the same slop in catch-form: it turns a provable claim about state into runtime logic.
 
 ```python
@@ -46,10 +48,12 @@ def global_vault_path() -> Path:
 ```
 
 ## Preferred construction: Reject the suggestion.
+
 Restore (or keep) the `assert`. Then audit the assertion itself: is it the strongest provably-true statement available at that point, does it dump the related data needed to repair the failure, and does it direct the maintainer to the owning config, data file, command, usage surface, or owned tool repository?
 Strengthen it if a more precise invariant or more useful ADDD payload holds.
 Do not add a raise-based escape hatch or a catch-based recovery path.
 
 ## Choose a different pattern when:
+
 - The raise is a genuine domain error on observed external input the app contractually owns (see `[STRINGLY-ERROR]` for using structured error types there) — not an internal invariant.
 - The boundary is an approved error-translation renderer turning a structured internal error into a user-facing protocol (see `test-guidelines` Try/Catch Ban exception).

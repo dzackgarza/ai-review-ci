@@ -17,12 +17,12 @@ A domain skill may narrow these policies for its domain but may not weaken them.
 
 | Rank | Skill | Owns |
 | --- | --- | --- |
-| **1** | `quality-control` | Generic QC invocation, public recipes, tool pins, configs, and [[justfile/SKILL|justfile]] architecture (shared + language-specific). No local reimplementation. |
-| **2** | [[test-guidelines/SKILL|test-guidelines]] | Testing epistemology: what constitutes a proof, no mocks, no exceptions, no masking. |
-| **3** | [[tool-provisioning-and-environment-hygiene/SKILL|tool-provisioning-and-environment-hygiene]] | How tools run: ephemeral by default, uv-only Python, no pipx/pip/global npm. |
-| **4** | [[known-solution-first/SKILL|known-solution-first]] | External tool/compiler/API uncertainty: public contracts before local probing. |
-| **5** | [[reality-grounded-debugging/SKILL|reality-grounded-debugging]] | Diagnostic command discipline: stderr preservation, surface classification before mutation. |
-| **6** | [[writing-scripts-and-cli-interfaces/SKILL|writing-scripts-and-cli-interfaces]] | CLI design patterns, project-owned dependency decisions, standalone script templates. |
+| **1** | `quality-control` | Generic QC invocation, public recipes, tool pins, configs, and [[justfile/SKILL |
+| **2** | [[test-guidelines/SKILL | test-guidelines]] |
+| **3** | [[tool-provisioning-and-environment-hygiene/SKILL | tool-provisioning-and-environment-hygiene]] |
+| **4** | [[known-solution-first/SKILL | known-solution-first]] |
+| **5** | [[reality-grounded-debugging/SKILL | reality-grounded-debugging]] |
+| **6** | [[writing-scripts-and-cli-interfaces/SKILL | writing-scripts-and-cli-interfaces]] |
 | **7** | Domain skills | May narrow higher-ranked policies within their domain but may not weaken them. |
 
 **Policy narrowing rule:** A domain skill may impose stricter requirements than a higher-ranked skill (e.g., [[test-guidelines/SKILL|test-guidelines]] may add prohibitions beyond `quality-control`'s defaults).
@@ -37,19 +37,24 @@ The hierarchy is designed so that no skill below rank 3 can re-introduce mock se
 
 ### Minimal Public API
 
-**Exactly three blocking gate recipes exist:** `test-commit`, `test-push`, and `test-ci`. Scheduled `ambient`, setup/help, and profile-specific boundary entrypoints are separate surfaces; individual generic checks stay private. This prevents cherry-picking while separating feedback by ownership and gaming surface.
+**Exactly three blocking gate recipes exist:** `test-commit`, `test-push`, and `test-ci`. Scheduled `ambient`, setup/help, and profile-specific boundary entrypoints are separate surfaces; individual generic checks stay private.
+This prevents cherry-picking while separating feedback by ownership and gaming surface.
 
 The recipes are tiered:
 
-- **`test-commit` (pre-commit)** — preflight, normalization, syntax/compile checks, type checking, and bypass detection. Failures are direct local repair; do not create a review disposition or delegate an obvious fix.
-- **`test-push` (pre-push)** — includes `test-commit` and runs the full project-owned test suite. Ordinary build and test failures remain direct implementation work.
-- **`test-ci` (required PR context)** — includes `test-push` and adds coverage, dependency/import boundaries, dead-code, duplication, complexity, policy/slop, security, and hosted checks. Policy-sensitive findings retain independent triage because their evaluator surface is gameable.
+- **`test-commit` (pre-commit)** — preflight, normalization, syntax/compile checks, type checking, and bypass detection.
+  Failures are direct local repair; do not create a review disposition or delegate an obvious fix.
+- **`test-push` (pre-push)** — includes `test-commit` and runs the full project-owned test suite.
+  Ordinary build and test failures remain direct implementation work.
+- **`test-ci` (required PR context)** — includes `test-push` and adds coverage, dependency/import boundaries, dead-code, duplication, complexity, policy/slop, security, and hosted checks.
+  Policy-sensitive findings retain independent triage because their evaluator surface is gameable.
 
 General and slop review start on the first coherent push in parallel with `test-ci`. Do not postpone the review loop until the branch has spent hours optimizing around an unreviewed architecture.
 
 ### Auto-Fix Enforcement: Always Apply All Available Fixes
 
-**Rule:** Agents MUST always apply all available auto-fixes when running any public gate. This is not optional, not a "best effort," and not conditional on whether failures are expected.
+**Rule:** Agents MUST always apply all available auto-fixes when running any public gate.
+This is not optional, not a "best effort," and not conditional on whether failures are expected.
 Mutating normalization runs first.
 Verification checks run second against the post-fix tree.
 
@@ -88,8 +93,7 @@ The auto-fixers in the tables above run in `test-commit`; the project suite runs
 
 #### What agents MUST do
 
-- **Run the gate matching the workflow boundary, not individual checks.** `test-commit` runs at commit, `test-push` before publication, and `test-ci` in required PR CI.
-  Do not run `ruff` or `biome` or `eslint` in isolation — the recipe handles all of them in the right order with the right flags.
+- **Run the gate matching the workflow boundary, not individual checks.** `test-commit` runs at commit, `test-push` before publication, and `test-ci` in required PR CI. Do not run `ruff` or `biome` or `eslint` in isolation — the recipe handles all of them in the right order with the right flags.
 
 - **Never skip the auto-fix step.** If `just test-commit` passes without changes, fine.
   If it applies fixes, those fixes are part of the intended output — they are not noise.
@@ -117,7 +121,8 @@ It is an epistemic integrity requirement: the state after each gate must be the 
 
 `just test-ci` runs the complete acceptance pipeline; `just test-push` runs the project suite it builds on; `just test-commit` runs the immediate correctness subset.
 There is no separate `just lint` or `just typecheck` for agents to use.
-Running only typecheck is insufficient. Each workflow boundary owns its named gate, and required PR contexts own final acceptance.
+Running only typecheck is insufficient.
+Each workflow boundary owns its named gate, and required PR contexts own final acceptance.
 
 ### No-Bypass Policy
 
@@ -217,7 +222,7 @@ Global QC owns these tool configs — local overrides are forbidden:
 | `semgrep.yml` | Semgrep | Global QC owns semgrep security rules |
 | `.jscpd.json` | jscpd | Global QC owns copy-paste detection config |
 | `.slopconfig.yaml` | ai-slop-detector | Global QC owns slop detection config |
-| `sgconfig.yml` | [[ast-grep/SKILL|ast-grep]] | Global QC owns AST pattern rules |
+| `sgconfig.yml` | [[ast-grep/SKILL | ast-grep]] |
 
 If any of these files exist in the project root, the check fails with:
 
@@ -342,7 +347,7 @@ No recipe in the TS [[justfile/SKILL|justfile]] may depend on Python files exist
 | `python.just` | Python | Python-specific: `_python-syntax`, `_mypy`, `_normalize`, etc. Calls shared normalization and shared global QC by `just -f shared.just`. |
 | `bun.just` | TypeScript/JS | TypeScript-specific: `_biome`, `_eslint`, `_tsc`, `_knip`, etc. Calls shared normalization and shared global QC by `just -f shared.just`. |
 | `rust.just` | Rust | Rust-specific: `_normalize`, `_clippy`, `_rustfmt`, `_cargo-test`, etc. Calls shared normalization and shared global QC by `just -f shared.just`. |
-| `sage.just` | [[sagemath/SKILL|SageMath]] | Sage-specific: `_sage-syntax`, `_vulture` (Sage-aware). Calls shared normalization and shared QC; calls Python QC via `just -f python.just`. |
+| `sage.just` | [[sagemath/SKILL | SageMath]] |
 
 #### Failure mode this policy exists to prevent
 
@@ -426,8 +431,7 @@ Any exception to these rules must strictly follow the **Policy Exception Protoco
 
 ## Purpose
 
-1. **Enshrine workflows** — Every workflow lives in the [[justfile/SKILL|justfile]].
-   No ad-hoc scripts, no “I’ll just run this command directly”.
+1. **Enshrine workflows** — Every workflow lives in the [[justfile/SKILL|justfile]]. No ad-hoc scripts, no “I’ll just run this command directly”.
    Justfile is the single source of truth for project operations.
 
 2. **Fix opinionated workflows** — Agents cannot cherry-pick checks.
@@ -768,7 +772,8 @@ This preserves "delegate, never reimplement" while letting projects layer on the
 
 ## Hooks
 
-Pre-commit blocks on `just test-commit`; pre-push blocks on `just test-push`. Required pull-request CI runs `just test-ci` in parallel with general and slop review. Install the centralized global hook collection from `~/ai-review-ci/global-hooks/`:
+Pre-commit blocks on `just test-commit`; pre-push blocks on `just test-push`. Required pull-request CI runs `just test-ci` in parallel with general and slop review.
+Install the centralized global hook collection from `~/ai-review-ci/global-hooks/`:
 
 ```bash
 just --justfile ~/ai-review-ci/justfile install-global-hooks
@@ -790,11 +795,11 @@ The QC system uses these configs (all stored in `~/ai-review-ci/tool-configs/`):
 | `semgrep.yml` | Semgrep | Custom security and quality rules |
 | `grain.toml` | Grain | Unused code and low-quality pattern detection |
 | `.jscpd.json` | jscpd | Copy-paste detection |
-| `sgconfig.yml` | [[ast-grep/SKILL|ast-grep]] | Custom AST-based rules |
+| `sgconfig.yml` | [[ast-grep/SKILL | ast-grep]] |
 | `lintstagedrc.mjs` | lint-staged | Pre-commit hook staged file processing |
 | `.slopconfig.yaml` | ai-slop-detector | AI-generated code detection |
 | `.coveragerc` | coverage.py | Coverage configuration |
-| `ast-grep/rules/` | [[ast-grep/SKILL|ast-grep]] | Custom rule definitions |
+| `ast-grep/rules/` | [[ast-grep/SKILL | ast-grep]] |
 
 ## Workflows
 
@@ -808,7 +813,8 @@ just test-ci     # Push checks plus CI acceptance and anti-gaming gates
 
 ### CI Pipeline
 
-Projects run `just test-ci` as a required PR context. Review jobs start on the same push and do not wait for deterministic CI to finish.
+Projects run `just test-ci` as a required PR context.
+Review jobs start on the same push and do not wait for deterministic CI to finish.
 
 ## Assertion Policy vs QC Policy
 
@@ -864,7 +870,8 @@ When a QC check fails:
 | Phase | Action | Skill |
 | --- | --- | --- |
 | **Triage** | Preserve raw findings. Do not self-fix. Route and delegate under existing work authority; ask only for a genuine exception. | `reviewing-llm-code/references/qc-triage.md` |
-| **Debugging** | Investigate opaque errors after triage is complete. | [[reality-grounded-debugging/SKILL|reality-grounded-debugging]] |
+| **Debugging** | Investigate opaque errors after triage is complete. | [[reality-grounded-debugging/SKILL |
 
 The triage protocol takes priority over debugging.
-Do not start debugging until the triage workflow (preserve raw output → route mechanically → delegate) has completed. Ask the user only when an exception requires new authority.
+Do not start debugging until the triage workflow (preserve raw output → route mechanically → delegate) has completed.
+Ask the user only when an exception requires new authority.

@@ -5,8 +5,7 @@ Investigation is an evidence-producing loop, not a terminal disposition.
 
 ## Make the open state visible
 
-Role A posts or repairs the investigation reply owned by [[pr-feedback-triage/references/thread-resolution|the canonical thread-local reply contract]].
-The reply names the exact evidence gap, the observation that would decide it, and the current audit anchor.
+Role A posts or repairs the investigation reply owned by [[pr-feedback-triage/references/thread-resolution|the canonical thread-local reply contract]]. The reply names the exact evidence gap, the observation that would decide it, and the current audit anchor.
 Do not resolve the finding.
 
 ## Collect a factual packet

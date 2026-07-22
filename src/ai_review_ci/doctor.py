@@ -202,7 +202,7 @@ def justfile_contract_variables_text(
     """Render the repo-owned QC justfile contract variables deterministically."""
     ProfileAdapter.validate_python(profile)
     lines = [
-        "ai_review_ci_schema_version := \"1\"",
+        'ai_review_ci_schema_version := "1"',
         f'ai_review_ci_profile := "{profile}"',
         f'ai_review_ci_ref := "{installed_ref}"',
         f'ai_review_ci_release_channel := "{release_channel}"',

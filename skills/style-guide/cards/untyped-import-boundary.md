@@ -1,8 +1,10 @@
 # Untyped Third-Party Imports
 
-> **Style card `UNTYPED-IMPORT-BOUNDARY`.** Load this before designing the relevant boundary. After a policy finding, use the same card to replace the bad shape and prove the preferred construction.
+> **Style card `UNTYPED-IMPORT-BOUNDARY`.** Load this before designing the relevant boundary.
+> After a policy finding, use the same card to replace the bad shape and prove the preferred construction.
 
 ## Bad pattern: A mypy `import-untyped` diagnostic appears because a dependency lacks stubs or a `py.typed` marker.
+
 The agent treats the diagnostic as a reason to change the dependency, hand-roll the feature, suppress mypy, or scatter casts.
 
 ```python
@@ -68,11 +70,13 @@ Canonical exclusion rule: global QC may ignore `import-untyped` only for modules
 Repo-local mypy config, file-level ignore comments, and blanket `ignore_missing_imports` remain validator bypasses.
 
 ## Use this pattern when:
+
 - mypy reports `import-untyped`, `missing library stubs`, or missing `py.typed`;
 - the dependency is otherwise the correct library for the job;
 - owned code would receive `Any` from that import.
 
 ## Choose a different pattern when:
+
 - the library is wrong for product reasons unrelated to type checking;
 - a typed first-party API or official replacement is already the documented successor;
 - the import is unused and can be deleted without changing the intended capability.
