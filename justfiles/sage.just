@@ -46,10 +46,9 @@ setup:
 	@echo "     requires-python = \">=3.14\""
 	@echo ""
 	@echo "4. Install the owned Sage package compiler into Sage's Python:"
-	@echo "     \"\$SAGE_BIN\" -pip install 'tree-sitter-sage @ git+https://github.com/dzackgarza/tree-sitter-sage@<rev>'"
-	@echo "   <rev> = the rev the project pins in [tool.uv.sources].tree-sitter-sage"
-	@echo "   (omit '@<rev>' to track the default branch). Keep Sage's venv and the"
-	@echo "   project pin on the SAME rev."
+	@echo "     \"\$SAGE_BIN\" -pip install 'tree-sitter-sage @ git+https://github.com/dzackgarza/tree-sitter-sage'"
+	@echo "   Tracks the latest default branch (owned projects are never rev-pinned);"
+	@echo "   re-run after upstream changes or a Sage rebuild."
 	@echo ""
 	@echo "5. Write tests as .sage files (test_*.sage / *_test.sage) so the"
 	@echo "   preparser converts integer literals to Sage Integer/Rational."
@@ -173,9 +172,9 @@ _sage-preflight:
 	if [ "${SAGE_BIN+x}" = x ] && [ -x "$SAGE_BIN" ] && ! "$SAGE_BIN" -python "{{artifacts}}/scripts/lower_sage_sources.py" --check; then
 		echo "ERROR: Sage's Python cannot import the sageparse.build module."
 		echo "       FIX: install the owned package compiler into Sage's Python:"
-		echo "         \"\$SAGE_BIN\" -pip install 'tree-sitter-sage @ git+https://github.com/dzackgarza/tree-sitter-sage@<rev>'"
-		echo "       <rev> = the rev the project pins in [tool.uv.sources].tree-sitter-sage"
-		echo "       (omit '@<rev>' to track the default branch); keep venv and pin aligned."
+		echo "         \"\$SAGE_BIN\" -pip install 'tree-sitter-sage @ git+https://github.com/dzackgarza/tree-sitter-sage'"
+		echo "       Tracks the latest default branch (owned projects are never rev-pinned);"
+		echo "       re-run after upstream changes or a Sage rebuild."
 		failed=1
 	fi
 	tracked_generated="$(git ls-files -- '*.sage.py' 2>/dev/null || true)"
