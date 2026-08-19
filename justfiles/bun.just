@@ -610,6 +610,10 @@ test-commit:
 	#!/usr/bin/env bash
 	set -euo pipefail
 	export AI_REVIEW_CI_FAILURE_MODE=direct
+	log_file="$(bash {{artifacts}}/scripts/qc-log-path.sh bun-test-commit)"
+	exec > >(tee "$log_file") 2>&1
+	finish() { s=$?; printf '\n=== QC LOG ===\nDetailed log of this entire run (all errors/warnings/issues): %s\nArtifact dir (timing/coverage reports when produced): %s\nExit status: %s\n' "$log_file" "$(dirname "$log_file")" "$s"; }
+	trap finish EXIT
 	just --justfile {{justfile()}} -d . _doctor-preflight _check-ts-project _normalize-common _normalize _tsc
 	just -f {{justfiles}}/shared.just -d . _no-bypass
 	echo "Commit quality checks completed"
@@ -619,6 +623,10 @@ test-push:
 	#!/usr/bin/env bash
 	set -euo pipefail
 	export AI_REVIEW_CI_FAILURE_MODE=direct
+	log_file="$(bash {{artifacts}}/scripts/qc-log-path.sh bun-test-push)"
+	exec > >(tee "$log_file") 2>&1
+	finish() { s=$?; printf '\n=== QC LOG ===\nDetailed log of this entire run (all errors/warnings/issues): %s\nArtifact dir (timing/coverage reports when produced): %s\nExit status: %s\n' "$log_file" "$(dirname "$log_file")" "$s"; }
+	trap finish EXIT
 	just --justfile {{justfile()}} -d . test-commit _bun-test
 	echo "Push quality checks completed"
 
@@ -627,6 +635,10 @@ test-ci:
 	#!/usr/bin/env bash
 	set -euo pipefail
 	export AI_REVIEW_CI_FAILURE_MODE=triage
+	log_file="$(bash {{artifacts}}/scripts/qc-log-path.sh bun-test-ci)"
+	exec > >(tee "$log_file") 2>&1
+	finish() { s=$?; printf '\n=== QC LOG ===\nDetailed log of this entire run (all errors/warnings/issues): %s\nArtifact dir (timing/coverage reports when produced): %s\nExit status: %s\n' "$log_file" "$(dirname "$log_file")" "$s"; }
+	trap finish EXIT
 	just --justfile {{justfile()}} -d . test-push _coverage _diff-cover _knip _biome _ast-grep _eslint _jscpd-bun _lizard-bun _slop-scan
 	just -f {{justfiles}}/shared.just -d . _global-qc
 	echo "CI quality checks completed"

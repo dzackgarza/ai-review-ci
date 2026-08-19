@@ -444,6 +444,10 @@ _sage-pytest:
 	#
 	# `sage -c` cannot carry the arguments (it reads trailing words as more
 	# code), so do explicitly what a session does on startup.
+	# Detailed per-test outcomes and a full timing report, both in the gate
+	# log and as machine-readable artifacts beside it.
+	qc_artifact_dir="$(bash {{artifacts}}/scripts/qc-log-path.sh --dir)"
+	pytest_args+=(-v --durations=0 --durations-min=0.05 --junitxml="$qc_artifact_dir/sage-pytest-junit.xml")
 	if "$sage_bin" -python -c "import sage.all, sys, pytest; sys.exit(pytest.main(sys.argv[1:]))" "${pytest_args[@]}"; then
 		:
 	else
@@ -537,6 +541,8 @@ _sage-pytest-coverage:
 
 	sys.exit(pytest.main(sys.argv[1:]))
 	DRIVER
+	qc_artifact_dir="$(bash {{artifacts}}/scripts/qc-log-path.sh --dir)"
+	pytest_args+=(-v --durations=0 --durations-min=0.05 --junitxml="$qc_artifact_dir/sage-pytest-coverage-junit.xml")
 	if "$sage_bin" -python -m coverage run "$coverage_driver" "${pytest_args[@]}"; then
 		:
 	else
@@ -672,6 +678,10 @@ test-commit:
 	#!/usr/bin/env bash
 	set -euo pipefail
 	export AI_REVIEW_CI_FAILURE_MODE=direct
+	log_file="$(bash {{artifacts}}/scripts/qc-log-path.sh sage-test-commit)"
+	exec > >(tee "$log_file") 2>&1
+	finish() { s=$?; printf '\n=== QC LOG ===\nDetailed log of this entire run (all errors/warnings/issues): %s\nArtifact dir (timing/coverage reports when produced): %s\nExit status: %s\n' "$log_file" "$(dirname "$log_file")" "$s"; }
+	trap finish EXIT
 	just --justfile {{justfile()}} -d . _doctor-preflight _sage-preflight _normalize-common _sage-syntax _sage-mypy
 	python_qc_repo="{{justfiles}}/python.just"
 	python_qc_recipes=(_normalize _python-syntax)
@@ -684,6 +694,10 @@ test-push:
 	#!/usr/bin/env bash
 	set -euo pipefail
 	export AI_REVIEW_CI_FAILURE_MODE=direct
+	log_file="$(bash {{artifacts}}/scripts/qc-log-path.sh sage-test-push)"
+	exec > >(tee "$log_file") 2>&1
+	finish() { s=$?; printf '\n=== QC LOG ===\nDetailed log of this entire run (all errors/warnings/issues): %s\nArtifact dir (timing/coverage reports when produced): %s\nExit status: %s\n' "$log_file" "$(dirname "$log_file")" "$s"; }
+	trap finish EXIT
 	just --justfile {{justfile()}} -d . test-commit _sage-pytest
 	echo "Sage push quality checks completed"
 
@@ -757,6 +771,10 @@ test-ci:
 	#!/usr/bin/env bash
 	set -euo pipefail
 	export AI_REVIEW_CI_FAILURE_MODE=triage
+	log_file="$(bash {{artifacts}}/scripts/qc-log-path.sh sage-test-ci)"
+	exec > >(tee "$log_file") 2>&1
+	finish() { s=$?; printf '\n=== QC LOG ===\nDetailed log of this entire run (all errors/warnings/issues): %s\nArtifact dir (timing/coverage reports when produced): %s\nExit status: %s\n' "$log_file" "$(dirname "$log_file")" "$s"; }
+	trap finish EXIT
 	just --justfile {{justfile()}} -d . test-push _vulture _sage-ast-grep
 	python_qc_repo="{{justfiles}}/python.just"
 	python_qc_recipes=(_deptry _import-linter _ast-grep _jscpd-python _grain)

@@ -377,7 +377,8 @@ _pytest: _install-tools
 			with_args+=(--with "$requirement")
 		done
 	fi
-	if uvx --python 3.14 --from pytest "${with_args[@]}" pytest; then
+	qc_artifact_dir="$(bash {{artifacts}}/scripts/qc-log-path.sh --dir)"
+	if uvx --python 3.14 --from pytest "${with_args[@]}" pytest -v --durations=0 --durations-min=0.05 --junitxml="$qc_artifact_dir/pytest-junit.xml"; then
 		:
 	else
 		ec=$?
@@ -453,7 +454,8 @@ _pytest_with_coverage: _install-tools
 			with_args+=(--with "$requirement")
 		done
 	fi
-	if uvx --python 3.14 --from coverage "${with_args[@]}" coverage run -m pytest; then
+	qc_artifact_dir="$(bash {{artifacts}}/scripts/qc-log-path.sh --dir)"
+	if uvx --python 3.14 --from coverage "${with_args[@]}" coverage run -m pytest -v --durations=0 --durations-min=0.05 --junitxml="$qc_artifact_dir/pytest-coverage-junit.xml"; then
 		:
 	else
 		ec=$?
@@ -817,6 +819,10 @@ test-commit:
 	#!/usr/bin/env bash
 	set -euo pipefail
 	export AI_REVIEW_CI_FAILURE_MODE=direct
+	log_file="$(bash {{artifacts}}/scripts/qc-log-path.sh python-test-commit)"
+	exec > >(tee "$log_file") 2>&1
+	finish() { s=$?; printf '\n=== QC LOG ===\nDetailed log of this entire run (all errors/warnings/issues): %s\nArtifact dir (timing/coverage reports when produced): %s\nExit status: %s\n' "$log_file" "$(dirname "$log_file")" "$s"; }
+	trap finish EXIT
 	just --justfile {{justfile()}} -d . _doctor-preflight _check-python-project _normalize-common _normalize _python-syntax _mypy
 	just -f {{justfiles}}/shared.just -d . _no-bypass
 	echo "Commit quality checks completed"
@@ -826,6 +832,10 @@ test-push:
 	#!/usr/bin/env bash
 	set -euo pipefail
 	export AI_REVIEW_CI_FAILURE_MODE=direct
+	log_file="$(bash {{artifacts}}/scripts/qc-log-path.sh python-test-push)"
+	exec > >(tee "$log_file") 2>&1
+	finish() { s=$?; printf '\n=== QC LOG ===\nDetailed log of this entire run (all errors/warnings/issues): %s\nArtifact dir (timing/coverage reports when produced): %s\nExit status: %s\n' "$log_file" "$(dirname "$log_file")" "$s"; }
+	trap finish EXIT
 	just --justfile {{justfile()}} -d . test-commit _pytest
 	echo "Push quality checks completed"
 
@@ -837,6 +847,10 @@ test-ci:
 	#!/usr/bin/env bash
 	set -euo pipefail
 	export AI_REVIEW_CI_FAILURE_MODE=triage
+	log_file="$(bash {{artifacts}}/scripts/qc-log-path.sh python-test-ci)"
+	exec > >(tee "$log_file") 2>&1
+	finish() { s=$?; printf '\n=== QC LOG ===\nDetailed log of this entire run (all errors/warnings/issues): %s\nArtifact dir (timing/coverage reports when produced): %s\nExit status: %s\n' "$log_file" "$(dirname "$log_file")" "$s"; }
+	trap finish EXIT
 	just --justfile {{justfile()}} -d . test-push _pytest_with_coverage _diff-cover _deptry _import-linter _ast-grep _jscpd-python
 	just -f {{justfiles}}/shared.just -d . _global-qc
 	echo "CI quality checks completed"
