@@ -149,11 +149,6 @@ _sage-python-test-files:
 _sage-preflight:
 	#!/usr/bin/env bash
 	set -euo pipefail
-	# The interpreter running Sage. Resolved with `sage -c`, which every Sage
-	# CLI has: the modern one (sage.cli) has neither `-python` nor `--preparse`,
-	# so naming those directly leaves the whole tier unrunnable on such a build.
-	# The lowering and the test runner are unchanged; only the spelling is.
-	sage_python="$("${sage_bin:-${SAGE_BIN:-sage}}" -c 'import sys; print(sys.executable)')"
 	echo "============================="
 	echo "=== Running: Sage QC wiring preflight ==="
 	echo "# Validates Sage, sageparse.build, pyproject.toml, and generated-artifact hygiene"
@@ -174,7 +169,7 @@ _sage-preflight:
 		echo "         requires-python = \">=3.14\""
 		failed=1
 	fi
-	if [ "${SAGE_BIN+x}" = x ] && [ -x "$SAGE_BIN" ] && ! "$sage_python" "{{artifacts}}/scripts/lower_sage_sources.py" --check; then
+	if [ "${SAGE_BIN+x}" = x ] && [ -x "$SAGE_BIN" ] && ! "$SAGE_BIN" -python "{{artifacts}}/scripts/lower_sage_sources.py" --check; then
 		echo "ERROR: Sage's Python cannot import the sageparse.build module."
 		echo "       FIX: install the owned package compiler into Sage's Python:"
 		echo "         \"\$SAGE_BIN\" -pip install 'tree-sitter-sage @ git+https://github.com/dzackgarza/tree-sitter-sage'"
@@ -185,7 +180,7 @@ _sage-preflight:
 	tracked_generated="$(git ls-files -- '*.sage.py' 2>/dev/null || true)"
 	if [ -n "$tracked_generated" ]; then
 		echo "ERROR: git-tracked *.sage.py preparse artifacts found. These are generated from"
-		echo "       .sage sources by the Sage lowering; QC preparses into a tempdir itself, so"
+		echo "       .sage sources by 'sage --preparse'; QC preparses into a tempdir itself, so"
 		echo "       committed copies are duplicate state that pollutes Python QC."
 		echo "       FIX: git rm --cached -- '*.sage.py'  and add '*.sage.py' to .gitignore"
 		printf '%s\n' "$tracked_generated" | sed 's/^/         /'
@@ -220,11 +215,6 @@ _sage-bin:
 _sage-syntax:
 	#!/usr/bin/env bash
 	set -euo pipefail
-	# The interpreter running Sage. Resolved with `sage -c`, which every Sage
-	# CLI has: the modern one (sage.cli) has neither `-python` nor `--preparse`,
-	# so naming those directly leaves the whole tier unrunnable on such a build.
-	# The lowering and the test runner are unchanged; only the spelling is.
-	sage_python="$("${sage_bin:-${SAGE_BIN:-sage}}" -c 'import sys; print(sys.executable)')"
 	echo "============================="
 	echo "=== Running: Sage syntax validation ==="
 	echo "# Preparses .sage files and byte-compiles the generated Python to catch syntax errors early"
@@ -258,7 +248,7 @@ _sage-syntax:
 
 	(
 		cd "$sage_preparse_dir"
-		"$sage_python" "{{artifacts}}/scripts/preparse_sage_sources.py" . "${copied_sage_files[@]}"
+		"$SAGE_BIN" --preparse "${copied_sage_files[@]}" >/dev/null
 	)
 
 	for sage_file in "${sage_files[@]}"; do
@@ -273,7 +263,7 @@ _sage-syntax:
 		exit 1
 	fi
 
-	if ! "$sage_python" - "${compile_args[@]}" <<'PY'
+	if ! "$SAGE_BIN" -python - "${compile_args[@]}" <<'PY'
 	import py_compile
 	import sys
 
@@ -304,11 +294,6 @@ _normalize-common:
 _vulture: _sage-qc-files
 	#!/usr/bin/env bash
 	set -euo pipefail
-	# The interpreter running Sage. Resolved with `sage -c`, which every Sage
-	# CLI has: the modern one (sage.cli) has neither `-python` nor `--preparse`,
-	# so naming those directly leaves the whole tier unrunnable on such a build.
-	# The lowering and the test runner are unchanged; only the spelling is.
-	sage_python="$("${sage_bin:-${SAGE_BIN:-sage}}" -c 'import sys; print(sys.executable)')"
 	echo "============================="
 	echo "=== Running: vulture dead code detection (Sage-aware) ==="
 	echo "# Finds unused code in Python and Sage files"
@@ -360,7 +345,7 @@ _vulture: _sage-qc-files
 		done
 		(
 			cd "$sage_preparse_dir"
-			"$sage_python" "{{artifacts}}/scripts/preparse_sage_sources.py" . "${copied_sage_files[@]}"
+			"$SAGE_BIN" --preparse "${copied_sage_files[@]}" >/dev/null
 		)
 		for generated_file in "${generated_sage_python_files[@]}"; do
 			if [ ! -f "$generated_file" ]; then
@@ -380,11 +365,6 @@ _vulture: _sage-qc-files
 _sage-pytest:
 	#!/usr/bin/env bash
 	set -euo pipefail
-	# The interpreter running Sage. Resolved with `sage -c`, which every Sage
-	# CLI has: the modern one (sage.cli) has neither `-python` nor `--preparse`,
-	# so naming those directly leaves the whole tier unrunnable on such a build.
-	# The lowering and the test runner are unchanged; only the spelling is.
-	sage_python="$("${sage_bin:-${SAGE_BIN:-sage}}" -c 'import sys; print(sys.executable)')"
 	echo "============================="
 	echo "=== Running: pytest on Sage test files (preparsed) ==="
 	echo "# Preparses .sage test files so integer literals become Sage Integer/Rational,"
@@ -413,7 +393,7 @@ _sage-pytest:
 	# Sage tests can only run under the Sage interpreter: sage.* is not
 	# pip-installable into a uvx CPython environment. The project must be
 	# importable there (PYTHONPATH via envrc, or installed into Sage's python).
-	if ! "$sage_python" -m pytest --version >/dev/null 2>&1; then
+	if ! "$sage_bin" -python -m pytest --version >/dev/null 2>&1; then
 		echo "ERROR: pytest is not available in the Sage interpreter's Python."
 		echo "       FIX: \"$sage_bin\" -pip install pytest"
 		"{{artifacts}}/scripts/emit-triage-directive.sh"
@@ -434,12 +414,12 @@ _sage-pytest:
 		done
 		(
 			cd "$sage_preparse_dir"
-			"$sage_python" "{{artifacts}}/scripts/preparse_sage_sources.py" . "${sage_test_files[@]}"
+			"$sage_bin" --preparse "${sage_test_files[@]}" >/dev/null
 		)
 		for sage_file in "${sage_test_files[@]}"; do
 			generated="$sage_preparse_dir/${sage_file}.py"
 			if [ ! -f "$generated" ]; then
-				echo "ERROR: the Sage lowering did not produce $generated for $sage_file"
+				echo "ERROR: sage --preparse did not produce $generated for $sage_file"
 				"{{artifacts}}/scripts/emit-triage-directive.sh"
 				exit 1
 			fi
@@ -468,7 +448,7 @@ _sage-pytest:
 	# log and as machine-readable artifacts beside it.
 	qc_artifact_dir="$(bash {{artifacts}}/scripts/qc-log-path.sh --dir)"
 	pytest_args+=(-v --durations=0 --durations-min=0.05 --junitxml="$qc_artifact_dir/sage-pytest-junit.xml")
-	if "$sage_python" -c "import sage.all, sys, pytest; sys.exit(pytest.main(sys.argv[1:]))" "${pytest_args[@]}"; then
+	if "$sage_bin" -python -c "import sage.all, sys, pytest; sys.exit(pytest.main(sys.argv[1:]))" "${pytest_args[@]}"; then
 		:
 	else
 		ec=$?
@@ -480,11 +460,6 @@ _sage-pytest:
 _sage-pytest-coverage:
 	#!/usr/bin/env bash
 	set -euo pipefail
-	# The interpreter running Sage. Resolved with `sage -c`, which every Sage
-	# CLI has: the modern one (sage.cli) has neither `-python` nor `--preparse`,
-	# so naming those directly leaves the whole tier unrunnable on such a build.
-	# The lowering and the test runner are unchanged; only the spelling is.
-	sage_python="$("${sage_bin:-${SAGE_BIN:-sage}}" -c 'import sys; print(sys.executable)')"
 	echo "============================="
 	echo "=== Running: pytest with coverage under the Sage interpreter ==="
 	echo "# Same preparse flow as _sage-pytest, run under coverage.py inside Sage's"
@@ -505,13 +480,13 @@ _sage-pytest-coverage:
 		"{{artifacts}}/scripts/emit-test-writing-directive.sh"
 		exit 1
 	fi
-	if ! "$sage_python" -m pytest --version >/dev/null 2>&1; then
+	if ! "$sage_bin" -python -m pytest --version >/dev/null 2>&1; then
 		echo "ERROR: pytest is not available in the Sage interpreter's Python."
 		echo "       FIX: \"$sage_bin\" -pip install pytest"
 		"{{artifacts}}/scripts/emit-triage-directive.sh"
 		exit 1
 	fi
-	if ! "$sage_python" -m coverage --version >/dev/null 2>&1; then
+	if ! "$sage_bin" -python -m coverage --version >/dev/null 2>&1; then
 		echo "ERROR: coverage is not available in the Sage interpreter's Python."
 		echo "       FIX: \"$sage_bin\" -pip install coverage"
 		"{{artifacts}}/scripts/emit-triage-directive.sh"
@@ -529,12 +504,12 @@ _sage-pytest-coverage:
 		done
 		(
 			cd "$sage_preparse_dir"
-			"$sage_python" "{{artifacts}}/scripts/preparse_sage_sources.py" . "${sage_test_files[@]}"
+			"$sage_bin" --preparse "${sage_test_files[@]}" >/dev/null
 		)
 		for sage_file in "${sage_test_files[@]}"; do
 			generated="$sage_preparse_dir/${sage_file}.py"
 			if [ ! -f "$generated" ]; then
-				echo "ERROR: the Sage lowering did not produce $generated for $sage_file"
+				echo "ERROR: sage --preparse did not produce $generated for $sage_file"
 				"{{artifacts}}/scripts/emit-triage-directive.sh"
 				exit 1
 			fi
@@ -568,7 +543,7 @@ _sage-pytest-coverage:
 	DRIVER
 	qc_artifact_dir="$(bash {{artifacts}}/scripts/qc-log-path.sh --dir)"
 	pytest_args+=(-v --durations=0 --durations-min=0.05 --junitxml="$qc_artifact_dir/sage-pytest-coverage-junit.xml")
-	if "$sage_python" -m coverage run "$coverage_driver" "${pytest_args[@]}"; then
+	if "$sage_bin" -python -m coverage run "$coverage_driver" "${pytest_args[@]}"; then
 		:
 	else
 		ec=$?
@@ -576,7 +551,7 @@ _sage-pytest-coverage:
 		"{{artifacts}}/scripts/emit-triage-directive.sh"
 		exit $ec
 	fi
-	if "$sage_python" -m coverage xml -o "$coverage_root/coverage.xml"; then
+	if "$sage_bin" -python -m coverage xml -o "$coverage_root/coverage.xml"; then
 		:
 	else
 		ec=$?
@@ -612,11 +587,6 @@ _sage-diff-cover: _sage-pytest-coverage
 _sage-mypy: _sage-qc-files
 	#!/usr/bin/env bash
 	set -euo pipefail
-	# The interpreter running Sage. Resolved with `sage -c`, which every Sage
-	# CLI has: the modern one (sage.cli) has neither `-python` nor `--preparse`,
-	# so naming those directly leaves the whole tier unrunnable on such a build.
-	# The lowering and the test runner are unchanged; only the spelling is.
-	sage_python="$("${sage_bin:-${SAGE_BIN:-sage}}" -c 'import sys; print(sys.executable)')"
 	echo "============================="
 	echo "=== Running: mypy static type analysis (Sage-aware) ==="
 	echo "# Type checks Python and preparsed Sage files"
@@ -666,7 +636,7 @@ _sage-mypy: _sage-qc-files
 			copied_sage_files+=("$sage_file")
 		done
 		PYTHONPATH="$project_package_path${PYTHONPATH:+:$PYTHONPATH}" \
-			"$sage_python" "{{artifacts}}/scripts/lower_sage_sources.py" \
+			"$SAGE_BIN" -python "{{artifacts}}/scripts/lower_sage_sources.py" \
 			"$sage_preparse_dir" "${copied_sage_files[@]}"
 		for sage_file in "${copied_sage_files[@]}"; do
 			mypy_targets+=("${sage_file%.sage}.py")
@@ -734,11 +704,6 @@ test-push:
 _sage-ast-grep:
 	#!/usr/bin/env bash
 	set -euo pipefail
-	# The interpreter running Sage. Resolved with `sage -c`, which every Sage
-	# CLI has: the modern one (sage.cli) has neither `-python` nor `--preparse`,
-	# so naming those directly leaves the whole tier unrunnable on such a build.
-	# The lowering and the test runner are unchanged; only the spelling is.
-	sage_python="$("${sage_bin:-${SAGE_BIN:-sage}}" -c 'import sys; print(sys.executable)')"
 	echo "============================="
 	echo "=== Running: ast-grep duck-typing audit (Sage-aware) ==="
 	echo "# Bans runtime type introspection (hasattr/getattr/setattr/delattr, type(x) comparisons,"
@@ -776,7 +741,7 @@ _sage-ast-grep:
 		done
 		(
 			cd "$sage_preparse_dir"
-			"$sage_python" "{{artifacts}}/scripts/preparse_sage_sources.py" . "${copied_sage_files[@]}"
+			"$SAGE_BIN" --preparse "${copied_sage_files[@]}" >/dev/null
 		)
 		for sage_file in "${sage_files[@]}"; do
 			generated_file="$sage_preparse_dir/$sage_file.py"
