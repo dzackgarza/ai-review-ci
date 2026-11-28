@@ -112,3 +112,78 @@ def test_markdown_fenced_code_is_not_source(tmp_path: Path) -> None:
     subprocess.run(["git", "add", "-f", "--", "conversation.md"], cwd=tmp_path, check=True)
     result = subprocess.run([sys.executable, checker], cwd=tmp_path, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+
+
+@pytest.fixture
+def lfs_staged_repo(tmp_path: Path) -> Path:
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "lfs", "install", "--local", "--skip-repo"], cwd=tmp_path, check=True, capture_output=True)
+    subprocess.run(["git", "lfs", "track", "*.jsonl", "*.py", "*.lean"], cwd=tmp_path, check=True, capture_output=True)
+    return tmp_path
+
+
+def stage_lfs_source(repo: Path, filename: str, source: str) -> bytes:
+    path = repo / filename
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(source)
+    subprocess.run(["git", "add", "-f", "--", ".gitattributes", filename], cwd=repo, check=True)
+    pointer = subprocess.check_output(["git", "show", f":{filename}"], cwd=repo)
+    subprocess.run(["git", "lfs", "pointer", "--check", "--strict", "--stdin"], cwd=repo, input=pointer, check=True)
+    return pointer
+
+
+@pytest.mark.parametrize(("filename", "code", "comment"), [
+    ("timing/computations.jsonl", '{"source":"https://example.invalid/source"}\n', "// note\n"),
+    ("module.py", 'value = "#"\n', "# note\n"),
+    ("module.lean", 'def value := "/-"\n', "/- note -/\n"),
+])
+def test_lfs_comments_use_the_staged_payload(lfs_staged_repo: Path, filename: str, code: str, comment: str) -> None:
+    checker = Path(__file__).resolve().parents[1] / "scripts/check_staged_comments.py"
+    for staged, unstaged, expected in [(code, code + comment, 0), (code + comment, code, 1)]:
+        stage_lfs_source(lfs_staged_repo, filename, staged)
+        (lfs_staged_repo / filename).write_text(unstaged)
+        result = subprocess.run([sys.executable, checker], cwd=lfs_staged_repo, capture_output=True, text=True)
+        assert result.returncode == expected, result.stderr
+        if expected:
+            assert f"{filename}:2: remove code comment" in result.stderr
+
+
+@pytest.mark.parametrize("damage", ["missing", "corrupt"])
+def test_lfs_comments_require_the_exact_local_payload(lfs_staged_repo: Path, damage: str) -> None:
+    checker = Path(__file__).resolve().parents[1] / "scripts/check_staged_comments.py"
+    storage = lfs_staged_repo / "custom-lfs-storage"
+    subprocess.run(["git", "config", "lfs.storage", str(storage)], cwd=lfs_staged_repo, check=True)
+    pointer = stage_lfs_source(lfs_staged_repo, "module.py", "value = 1\n# note\n")
+    oid = dict(line.split(b" ", 1) for line in pointer.splitlines())[b"oid"].removeprefix(b"sha256:").decode()
+    payload = storage / "objects" / oid[:2] / oid[2:4] / oid
+    if damage == "missing":
+        payload.unlink()
+    else:
+        payload.write_bytes(payload.read_bytes().replace(b"#", b" "))
+    (lfs_staged_repo / "module.py").write_text("value = 1\n")
+    result = subprocess.run([sys.executable, checker], cwd=lfs_staged_repo, capture_output=True, text=True)
+    assert result.returncode == 1
+    assert "module.py: cannot inspect staged LFS payload" in result.stderr
+
+
+def test_lfs_comments_inspect_the_extension_decoded_source(lfs_staged_repo: Path) -> None:
+    checker = Path(__file__).resolve().parents[1] / "scripts/check_staged_comments.py"
+    for key, value in [("clean", "base64"), ("smudge", "base64 --decode"), ("priority", "0")]:
+        subprocess.run(["git", "config", f"lfs.extension.base64.{key}", value], cwd=lfs_staged_repo, check=True)
+    pointer = stage_lfs_source(lfs_staged_repo, "module.py", "value = 1\n# note\n")
+    assert b"ext-0-base64 " in pointer
+    (lfs_staged_repo / "module.py").write_text("value = 1\n")
+    result = subprocess.run([sys.executable, checker], cwd=lfs_staged_repo, capture_output=True, text=True)
+    assert result.returncode == 1
+    assert "module.py:2: remove code comment" in result.stderr
+
+
+def test_pointer_shaped_source_is_not_exempt_from_comments(lfs_staged_repo: Path) -> None:
+    checker = Path(__file__).resolve().parents[1] / "scripts/check_staged_comments.py"
+    pointer = stage_lfs_source(lfs_staged_repo, "module.py", "value = 1\n")
+    (lfs_staged_repo / ".gitattributes").write_text("")
+    (lfs_staged_repo / "module.py").write_bytes(pointer + b"# note\n")
+    subprocess.run(["git", "add", "-f", "--", ".gitattributes", "module.py"], cwd=lfs_staged_repo, check=True)
+    result = subprocess.run([sys.executable, checker], cwd=lfs_staged_repo, capture_output=True, text=True)
+    assert result.returncode == 1
+    assert "module.py:4: remove code comment" in result.stderr

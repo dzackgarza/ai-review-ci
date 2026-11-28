@@ -94,6 +94,15 @@ Failure in either check prevents publishing refs.
 The global post-checkout, post-commit, and post-merge hooks forward Git's arguments to their native LFS counterparts, including in QC-exempt repos.
 If LFS filters are configured but the executable is missing, the hook reports the broken installation rather than silently skipping LFS.
 
+The staged comment check recognizes canonical LFS pointers with
+[`git lfs pointer --check --strict`](https://github.com/git-lfs/git-lfs/blob/main/docs/man/git-lfs-pointer.adoc).
+It reads the exact staged object from Git LFS's reported local media directory and verifies its size and SHA-256 identity,
+following the [Git LFS object layout](https://github.com/git-lfs/git-lfs/blob/main/docs/spec.md).
+It then checks the payload using the original source filename; unstaged working-tree changes cannot hide or introduce a staged finding.
+Pointers with [LFS extensions](https://github.com/git-lfs/git-lfs/blob/main/docs/extensions.md) are decoded by Git LFS before checking.
+A missing or corrupt local object fails the check before any smudge operation, without fetching from a remote.
+Pointer metadata is never treated as source code, and LFS tracking does not exempt source comments from the check.
+
 On machines using LFS, configure its filters with `git lfs install --skip-repo` so LFS does not replace the managed hooks.
 Existing global installations should rerun `just install-global-hooks` to install the three post hooks.
 

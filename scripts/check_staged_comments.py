@@ -1,3 +1,4 @@
+import hashlib
 import os
 import subprocess
 import sys
@@ -29,6 +30,31 @@ def recipe_shebang(source: str, offset: int, value: str) -> bool:
     return bool(previous) and not previous[0].isspace() and not previous.startswith(("#", "[")) and ":" in previous and ":=" not in previous
 
 
+def lfs_payload(path: Path, data: bytes) -> bytes:
+    if not data.startswith(b"version https://git-lfs.github.com/spec/v1\n"):
+        return data
+    checked = subprocess.run(["git-lfs", "pointer", "--check", "--strict", "--stdin"], input=data, capture_output=True)
+    if checked.returncode in {1, 2}:
+        return data
+    checked.check_returncode()
+    pointer = dict(line.split(b" ", 1) for line in data.splitlines())
+    oid = pointer[b"oid"].removeprefix(b"sha256:").decode("ascii")
+    environment = subprocess.check_output(["git-lfs", "env"], text=True)
+    media = next(line.removeprefix("LocalMediaDir=") for line in environment.splitlines() if line.startswith("LocalMediaDir="))
+    payload = (Path(media) / oid[:2] / oid[2:4] / oid).read_bytes()
+    if len(payload) != int(pointer[b"size"]) or hashlib.sha256(payload).hexdigest() != oid:
+        raise ValueError("local object does not match the staged pointer")
+    if any(key.startswith(b"ext-") for key in pointer):
+        payload = subprocess.check_output(
+            ["git", "-c", "lfs.fetchinclude=", "-c", "lfs.fetchexclude=", "-c", "lfs.skipdownloaderrors=false", "lfs", "smudge", "--", os.fspath(path)],
+            input=data, stderr=subprocess.PIPE,
+            env={**os.environ, "GIT_LFS_SKIP_SMUDGE": "0", "GIT_LFS_SKIP_DOWNLOAD_ERRORS": "0"},
+        )
+        if payload == data:
+            raise ValueError("Git LFS did not decode the staged payload")
+    return payload
+
+
 def main() -> int:
     records = subprocess.check_output(
         ["git", "diff", "--cached", "--raw", "--no-abbrev", "--no-renames", "--diff-filter=AMT", "-z"]
@@ -45,6 +71,12 @@ def main() -> int:
         if path.parent == SEMGREP_RULE_FIXTURES or path.suffix.lower() in {".md", ".markdown"}:
             continue
         data = subprocess.check_output(["git", "cat-file", "blob", blob])
+        try:
+            data = lfs_payload(path, data)
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            print(f"{path}: cannot inspect staged LFS payload: {error}", file=sys.stderr)
+            failed = True
+            continue
         if b"\0" in data:
             continue
         source = data.decode("utf-8", errors="surrogateescape")
