@@ -708,7 +708,7 @@ _sage-mypy: _sage-qc-files
 		exit 0
 	fi
 	effective_config="{{configs}}/mypy-sage.ini"
-	plugin_packages="$(yq -p toml -oy '.tool."sage-mypy-category-plugin".packages[]' pyproject.toml)"
+	plugin_packages="$(uv run --no-project python "{{artifacts}}/scripts/python_qc_metadata.py" sage-plugin-packages .)"
 	if [ -n "$plugin_packages" ]; then
 		plugin_config_dir="$(mktemp -d "${TMPDIR:-/tmp}/qc-mypy-config.XXXXXX")"
 		effective_config="$plugin_config_dir/mypy-sage.ini"
