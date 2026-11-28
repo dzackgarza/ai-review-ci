@@ -3856,6 +3856,21 @@ def test_import_linter_uses_central_config_without_downstream_override(
     assert "First-party packages are independent KEPT" in output
 
 
+def test_import_linter_single_package_has_no_independence_contract(
+    tmp_path: pathlib.Path,
+) -> None:
+    project = tmp_path / "single-package"
+    project.mkdir()
+    write_import_linter_project(project)
+    shutil.rmtree(project / "src" / "import_linter_b")
+
+    result = run_just(ROOT / "justfiles" / "python.just", project, "_import-linter")
+    output = result.stdout + result.stderr
+
+    assert result.returncode == 0, output
+    assert "fewer than two first-party packages" in output
+
+
 def test_import_linter_reads_sources_without_installing_runtime_dependencies(
     tmp_path: pathlib.Path,
 ) -> None:

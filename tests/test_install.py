@@ -502,6 +502,19 @@ def test_qc_workflow_installs_flowmark_runtime_dependencies() -> None:
     assert "sudo apt-get update && sudo apt-get install -y pandoc ripgrep" in install["run"]
 
 
+def test_sage_container_provisions_qc_tool_dependencies() -> None:
+    job = _workflow_jobs("_qc.yml")["qc"]
+    steps = job["steps"]
+    names = [step.get("name") for step in steps]
+    install = steps[names.index("Install QC system packages")]
+    rust = steps[names.index("Install Rust in the Sage job container")]
+
+    assert "jq" in install["run"].split()
+    assert rust["if"] == "job.container.id != ''"
+    assert rust["with"]["toolchain"] == "1.88.0"
+    assert names.index("Install Rust in the Sage job container") < names.index("Run QC tier")
+
+
 def test_qc_workflow_installs_project_profile_before_running_acceptance() -> None:
     job = _workflow_jobs("_qc.yml")["qc"]
     install_index = next(index for index, step in enumerate(job["steps"]) if isinstance(step, dict) and step.get("name") == "Install project dependencies")

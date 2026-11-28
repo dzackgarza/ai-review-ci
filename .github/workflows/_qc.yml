@@ -125,7 +125,7 @@ jobs:
             apt-get update
             apt-get install -y sudo
           fi
-          sudo apt-get update && sudo apt-get install -y pandoc ripgrep unzip
+          sudo apt-get update && sudo apt-get install -y pandoc ripgrep unzip jq
       - name: Install pandoc-flowmark (pinned)
         run: |
           tag=flowmark-3.10.2-4
@@ -141,6 +141,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Install Rust in the Sage job container
+        if: job.container.id != ''
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: '1.88.0'
       - name: Key the project CI environment cache
         id: setup-cache-key
         if: inputs.setup_cache_paths != ''
