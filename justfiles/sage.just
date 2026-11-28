@@ -779,7 +779,16 @@ _sage-file-length:
 	if [ ! -x "$linecheck_bin" ]; then
 		cargo install --locked --version 1.2.1 --root "$linecheck_root" linecheck
 	fi
-	git ls-files -z --cached --others --exclude-standard | \
+	exclude_dirs_output="$(uv run {{artifacts}}/scripts/read_qc_excludes.py {{configs}}/qc-excludes.toml)"
+	exclude_dirs=()
+	if [ -n "$exclude_dirs_output" ]; then
+		mapfile -t exclude_dirs <<<"$exclude_dirs_output"
+	fi
+	exclude_pathspecs=()
+	for dir in "${exclude_dirs[@]}"; do
+		exclude_pathspecs+=(":(exclude,glob)**/$dir/**")
+	done
+	git ls-files -z --cached --others --exclude-standard -- "${exclude_pathspecs[@]}" | \
 		python3 {{infra}}/scripts/source-paths.py | \
 		xargs -0 -r -- "$linecheck_bin" --config {{configs}}/linecheck.yml --
 
