@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
+import zipfile
 from typing import Any
 
 import pytest
@@ -2265,6 +2266,77 @@ def test_aislop_pr_tier_allows_errors_unchanged_from_diff_base(tmp_path: pathlib
     output = result.stdout + result.stderr
     assert result.returncode == 0, output
     assert "aislop: error findings are unchanged relative to DIFF_COVER_BASE." in output
+
+
+def _aislop_fixture_wheel(directory: pathlib.Path, name: str, module: str, dependency: str | None = None) -> pathlib.Path:
+    normalized = name.replace("-", "_")
+    dist_info = f"{normalized}-1.0.dist-info"
+    wheel = directory / f"{normalized}-1.0-py3-none-any.whl"
+    metadata = f"Metadata-Version: 2.1\nName: {name}\nVersion: 1.0\n"
+    if dependency is not None:
+        metadata += f"Requires-Dist: {dependency}\n"
+    contents = {
+        f"{module}.py": "VALUE = 7\n",
+        f"{dist_info}/METADATA": metadata,
+        f"{dist_info}/WHEEL": "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+    }
+    record = f"{dist_info}/RECORD"
+    contents[record] = "".join(f"{path},,\n" for path in [*contents, record])
+    with zipfile.ZipFile(wheel, "w") as archive:
+        for path, content in contents.items():
+            archive.writestr(path, content)
+    return wheel
+
+
+@pytest.mark.parametrize("mode", ["declared", "locked", "undeclared", "transitive", "inactive-marker", "removed-from-head"])
+def test_aislop_resolves_python_import_ownership(tmp_path: pathlib.Path, mode: str) -> None:
+    project = tmp_path / "consumer"
+    project.mkdir()
+    wheel = _aislop_fixture_wheel(tmp_path, "qc-fixture-distribution", "qc_fixture_import")
+    requirement = f"qc-fixture-distribution @ {wheel.as_uri()}"
+    wrapper = _aislop_fixture_wheel(tmp_path, "qc-fixture-wrapper", "qc_wrapper", requirement)
+    declared = [requirement] if mode in {"declared", "locked", "removed-from-head"} else []
+    if mode == "transitive":
+        declared = [f"qc-fixture-wrapper @ {wrapper.as_uri()}"]
+    if mode == "inactive-marker":
+        declared = [requirement + ' ; python_version < "3.0"']
+    manifest = project / "pyproject.toml"
+
+    def write_manifest(dependencies: list[str]) -> None:
+        manifest.write_text(
+            '[project]\nname = "consumer"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n'
+            f"dependencies = {json.dumps(dependencies)}\n"
+        )
+
+    write_manifest(declared)
+    (project / "consumer.py").write_text(
+        "from optparse import Values\nfrom qc_fixture_import import VALUE\n\n"
+        "def result() -> tuple[Values, int]:\n    return Values(), VALUE\n"
+    )
+    env = os.environ | {"QC_TIER": "ambient", "DIFF_COVER_BASE": ""}
+    if mode == "locked":
+        lock = subprocess.run(["uv", "lock"], cwd=project, capture_output=True, text=True, check=False)
+        assert lock.returncode == 0, lock.stdout + lock.stderr
+        lock_before = (project / "uv.lock").read_bytes()
+    if mode == "removed-from-head":
+        init_git_repo(project)
+        run_git(project, "add", "-A").check_returncode()
+        commit_without_hooks(project, "base")
+        base_ref = run_git(project, "rev-parse", "HEAD").stdout.strip()
+        write_manifest([])
+        run_git(project, "add", "-A").check_returncode()
+        commit_without_hooks(project, "head")
+        env.update(QC_TIER="test-ci", DIFF_COVER_BASE=base_ref)
+    result = run_just(ROOT / "justfiles" / "shared.just", project, "_aislop", env=env)
+    output = result.stdout + result.stderr
+    if mode in {"declared", "locked"}:
+        assert result.returncode == 0, output
+    else:
+        assert result.returncode != 0, output
+        assert 'Imports "qc_fixture_import"' in output
+    assert 'Imports "optparse"' not in output
+    if mode == "locked":
+        assert (project / "uv.lock").read_bytes() == lock_before
 
 
 def test_aislop_surfaces_warnings_without_blocking(tmp_path: pathlib.Path) -> None:
