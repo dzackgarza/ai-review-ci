@@ -120,12 +120,15 @@ jobs:
           github-token: ${{ github.token }}
           just-version: '1.59.0'
       - name: Install QC system packages
+        timeout-minutes: 5
         run: |
+          set -euo pipefail
           if [ "$(id -u)" -eq 0 ]; then
-            apt-get update
-            apt-get install -y sudo
+            DEBIAN_FRONTEND=noninteractive apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends sudo
           fi
-          sudo apt-get update && sudo apt-get install -y pandoc ripgrep unzip jq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pandoc ripgrep unzip jq
       - name: Install pandoc-flowmark (pinned)
         run: |
           tag=flowmark-3.10.2-4

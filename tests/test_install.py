@@ -499,7 +499,17 @@ def test_qc_workflow_installs_flowmark_runtime_dependencies() -> None:
 
     assert install_index < run_index
     assert isinstance(install, dict)
-    assert "sudo apt-get update && sudo apt-get install -y pandoc ripgrep" in install["run"]
+    assert install["timeout-minutes"] == 5
+    commands = [line.strip() for line in install["run"].splitlines()]
+    assert "set -euo pipefail" in commands
+    assert commands[commands.index('if [ "$(id -u)" -eq 0 ]; then') + 1 : commands.index("fi")] == [
+        "DEBIAN_FRONTEND=noninteractive apt-get update",
+        "DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends sudo",
+    ]
+    assert commands[commands.index("fi") + 1 :] == [
+        "sudo DEBIAN_FRONTEND=noninteractive apt-get update",
+        "sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pandoc ripgrep unzip jq",
+    ]
 
 
 def test_sage_container_provisions_qc_tool_dependencies() -> None:
