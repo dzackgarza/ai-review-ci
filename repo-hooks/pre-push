@@ -1,36 +1,28 @@
 #!/usr/bin/env sh
+. "$(dirname -- "$(readlink -f "$0")")/hook-timing.sh"
 set -e
 . "$(dirname -- "$(readlink -f "$0")")/qc-exempt.sh"
+. "$(dirname -- "$(readlink -f "$0")")/lfs-hooks.sh"
 
-if ! qc_should_gate; then
-	exit 0
-fi
+run_qc() {
+    if qc_should_gate pre-push "$refs"; then
+        if AI_REVIEW_CI_PRE_PUSH_REMOTE="${1:-origin}" just test-push < "$refs"; then
+            qc_print_directive pre-push
+        else
+            echo "ai-review-ci push gate failed: just test-push; see the output above." >&2
+            return 1
+        fi
+    fi
+}
 
-# Closure-claim confrontation (#244): a default-branch push whose commit
-# messages carry GitHub closing keywords closes those issues server-side.
-# Reads the same keyword input GitHub acts on, then blocks once with the
-# issues' verbatim asks. Consumes this hook's stdin (the ref lines).
-python3 "$qc_hook_repo/global-hooks/confront_closes.py" "$1" || exit 1
-
-if just test-push; then
-	exit 0
-fi
-
-cat >&2 <<'MSG'
-
-────────────────────────────────────────────────────────────────
-ai-review-ci push gate FAILED (just test-push).
-
-A failing test that is red by design — a red proof landed before its fix, or
-an acceptance case whose capability is still being built — carries
-`@pytest.mark.xfail(reason="... #N", strict=True)` citing the open issue that
-owns it. The marker clears when the case passes (strict XPASS fails) and is
-rejected once #N closes. Do not use `git push --no-verify`. Wiki repositories,
-repositories not under the dzackgarza account, and forks of third-party
-projects are auto-detected and skipped above.
-
-Any other failure is direct project/test repair work. Fix the reported object
-and push again; do not start a PR disposition or subagent remediation workflow.
-────────────────────────────────────────────────────────────────
-MSG
-exit 1
+(
+    refs=$(mktemp)
+    trap 'rm -f -- "$refs"' EXIT
+    cat > "$refs"
+    if lfs_hooks_enabled; then
+        run_qc "$@"
+        git lfs pre-push "$@" < "$refs"
+    else
+        run_qc "$@"
+    fi
+)

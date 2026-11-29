@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
+import zipfile
 from typing import Any
 
 import pytest
@@ -22,7 +23,6 @@ LINT_STAGED_CONFIG = TypeAdapter(dict[str, list[str]])
 def private_recipe_failure_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     """Private-recipe tests exercise CI-style directives unless overridden."""
     monkeypatch.setenv("AI_REVIEW_CI_FAILURE_MODE", "triage")
-    # Temporary fixture repositories do not contain the enclosing CI refs.
     monkeypatch.delenv("DIFF_COVER_BASE", raising=False)
     monkeypatch.delenv("QC_TIER", raising=False)
 
@@ -143,6 +143,80 @@ def test_install_skills_refuses_to_replace_non_symlink(tmp_path: pathlib.Path) -
     assert not blocking_target.is_symlink()
 
 
+def test_install_skills_prunes_only_deleted_owned_links(tmp_path: pathlib.Path) -> None:
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    justfile = checkout / "justfile"
+    shutil.copyfile(ROOT / "justfile", justfile)
+    source = checkout / "skills"
+    source.mkdir()
+    deleted = source / "deleted"
+    retained = source / "retained"
+    for skill in (deleted, retained):
+        skill.mkdir()
+        (skill / "SKILL.md").write_text("# Skill\n")
+
+    hub = tmp_path / "skills-hub"
+    env = os.environ.copy()
+    env["AI_SKILLS_DIR"] = str(hub)
+    result = run_just(justfile, checkout, "install-skills", env=env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (hub / "deleted").resolve(strict=True) == deleted
+
+    relative = hub / ".relative"
+    relative.symlink_to(os.path.relpath(deleted, hub))
+    external = checkout / "skills-other" / "missing"
+    foreign = hub / "foreign"
+    foreign.symlink_to(external)
+    relative_foreign = hub / ".foreign"
+    relative_foreign.symlink_to(os.path.relpath(external, hub))
+    ordinary = hub / "ordinary"
+    ordinary.write_text("keep this file")
+    directory = hub / "directory"
+    directory.mkdir()
+    shutil.rmtree(deleted)
+
+    result = run_just(justfile, checkout, "install-skills", env=env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not (hub / "deleted").is_symlink()
+    assert not relative.is_symlink()
+    assert (hub / "retained").resolve(strict=True) == retained
+    assert foreign.readlink() == external
+    assert relative_foreign.readlink() == pathlib.Path(os.path.relpath(external, hub))
+    assert ordinary.read_text() == "keep this file"
+    assert directory.is_dir() and not directory.is_symlink()
+
+    shutil.rmtree(retained)
+    for _ in range(2):
+        result = run_just(justfile, checkout, "install-skills", env=env)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert set(hub.iterdir()) == {foreign, relative_foreign, ordinary, directory}
+
+
+@pytest.mark.parametrize("exists", [True, False])
+def test_install_skills_preserves_foreign_link_on_name_collision(tmp_path: pathlib.Path, exists: bool) -> None:
+    checkout = tmp_path / "checkout"
+    source = checkout / "skills" / "shared-name"
+    source.mkdir(parents=True)
+    (source / "SKILL.md").write_text("# Skill\n")
+    justfile = checkout / "justfile"
+    shutil.copyfile(ROOT / "justfile", justfile)
+    hub = tmp_path / "skills-hub"
+    hub.mkdir()
+    foreign = hub / source.name
+    outside = tmp_path / "external-skill"
+    if exists:
+        outside.mkdir()
+    foreign.symlink_to(outside)
+    env = os.environ.copy()
+    env["AI_SKILLS_DIR"] = str(hub)
+
+    result = run_just(justfile, checkout, "install-skills", env=env)
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert foreign.readlink() == outside
+    assert "refusing to replace" in result.stdout + result.stderr
+
+
 def project_with_sage_file(tmp_path: pathlib.Path) -> pathlib.Path:
     project = tmp_path / "sage-project"
     project.mkdir()
@@ -250,19 +324,52 @@ def test_lean_no_sorry_ignores_comments_and_strings_but_not_terms(tmp_path: path
     assert "Words.lean" not in output
 
 
-def test_lean_no_sorry_fails_when_rg_cannot_run(tmp_path: pathlib.Path) -> None:
-    """A clean tree must not be reported clean by a scan that never ran (#361)."""
+@pytest.mark.parametrize("recipe", ["lean-no-sorry", "lean-qc"])
+@pytest.mark.parametrize("proof", ["trivial", "sorry"])
+def test_lean_no_sorry_fails_when_rg_cannot_run(
+    tmp_path: pathlib.Path, recipe: str, proof: str,
+) -> None:
+    """Both public routes require ripgrep even outside the hosted workflow (#361)."""
     project = tmp_path / "lean-project"
     project.mkdir()
-    (project / "Clean.lean").write_text("theorem fine : True := trivial\n")
-    env = os.environ.copy()
-    env["PATH"] = path_with_only(tmp_path, "just", "bash", "env")
+    (project / "Example.lean").write_text(f"theorem example : True := by {proof}\n")
+    env = os.environ | {"PATH": path_with_only(tmp_path, "just", "bash", "env", "python3")}
+
+    result = run_just(ROOT / "justfiles" / "lean.just", project, recipe, env=env)
+
+    output = result.stdout + result.stderr
+    assert result.returncode != 0, output
+    assert "No sorry declarations" not in output
+    assert "requires rg (ripgrep)" in output
+    assert "https://github.com/BurntSushi/ripgrep" in output
+
+
+def test_lean_no_sorry_propagates_real_rg_discovery_error(tmp_path: pathlib.Path) -> None:
+    project = tmp_path / "lean-project"
+    project.mkdir()
+    (project / "Broken.lean").write_text("theorem broken : True := by sorry\n")
+    config = tmp_path / "ripgrep.conf"
+    config.write_text("--glob\n[invalid\n")
+    env = os.environ | {"RIPGREP_CONFIG_PATH": str(config)}
 
     result = run_just(ROOT / "justfiles" / "lean.just", project, "lean-no-sorry", env=env)
 
     output = result.stdout + result.stderr
-    assert result.returncode != 0, output
-    assert "rg" in output
+    assert result.returncode == 2, output
+    assert "rg exited 2" in output
+    assert "No sorry declarations" not in output
+
+
+def test_lean_no_sorry_accepts_empty_selection(tmp_path: pathlib.Path) -> None:
+    project = tmp_path / "lean-project"
+    project.mkdir()
+    (project / "quarantined.conjecture.lean").write_text("theorem later : True := by sorry\n")
+
+    result = run_just(ROOT / "justfiles" / "lean.just", project, "lean-no-sorry")
+
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
+    assert "No sorry declarations" in output
 
 
 def test_no_bypass_ignores_preexisting_markers_when_staging_other_changes(
@@ -382,9 +489,6 @@ def test_sage_syntax_uses_tools_from_the_sage_virtual_environment(
     sage_bin_dir = tmp_path / "sage-venv" / "bin"
     sage_bin_dir.mkdir(parents=True)
     (sage_bin_dir / "python").symlink_to(pathlib.Path(sys.executable))
-    # A source-tree launcher: it lives outside the venv, answers `-c` by
-    # running the venv interpreter, and fails any other invocation, so the
-    # gate must preparse and compile with the venv tools, not through sage.
     launcher_dir = tmp_path / "sage-src"
     launcher_dir.mkdir()
     sage = launcher_dir / "sage"
@@ -683,6 +787,116 @@ def test_qc_file_selection_fails_loudly_when_exclusion_lookup_fails(
     assert "forced exclusion lookup failure" in output
 
 
+@pytest.mark.parametrize("failure", ["index", "merge-base"])
+@pytest.mark.parametrize(
+    ("justfile_name", "recipe"),
+    [("python.just", "_python-qc-files"), ("sage.just", "_sage-mypy")],
+)
+def test_mypy_python_discovery_propagates_git_diff_failure(
+    tmp_path: pathlib.Path,
+    failure: str,
+    justfile_name: str,
+    recipe: str,
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    init_git_repo(project)
+    (project / "app.py").write_text("value = 1\n")
+    assert run_git(project, "add", "app.py").returncode == 0
+    env = os.environ.copy()
+    if failure == "index":
+        (project / ".git" / "index").write_bytes(b"corrupt index\n")
+        diagnostic = "index file"
+    else:
+        commit_without_hooks(project, "base")
+        base = run_git(project, "rev-parse", "HEAD")
+        assert base.returncode == 0, base.stderr
+        assert run_git(project, "checkout", "--orphan", "unrelated").returncode == 0
+        (project / "app.py").write_text("value = 2\n")
+        assert run_git(project, "add", "app.py").returncode == 0
+        commit_without_hooks(project, "unrelated")
+        env["DIFF_COVER_BASE"] = base.stdout.strip()
+        diagnostic = "no merge base"
+
+    sage_files = run_just(ROOT / "justfiles" / "sage.just", project, "_sage-qc-files", env=env)
+    assert sage_files.returncode == 0, sage_files.stdout + sage_files.stderr
+    result = run_just(ROOT / "justfiles" / justfile_name, project, recipe, env=env)
+
+    assert diagnostic in result.stderr.lower(), result.stdout + result.stderr
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "mypy: no Python or Sage files to check." not in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("justfile_name", "recipe"),
+    [("python.just", "_python-qc-files"), ("sage.just", "_sage-mypy")],
+)
+def test_mypy_python_discovery_rejects_unresolved_explicit_base(
+    tmp_path: pathlib.Path,
+    justfile_name: str,
+    recipe: str,
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    init_git_repo(project)
+    app = project / "app.py"
+    app.write_text("value = 1\n")
+    assert run_git(project, "add", "app.py").returncode == 0
+    commit_without_hooks(project, "base")
+    app.write_text('value: int = "changed"\n')
+    assert run_git(project, "add", "app.py").returncode == 0
+    commit_without_hooks(project, "changed")
+    python = ROOT / "justfiles" / "python.just"
+    sage = ROOT / "justfiles" / "sage.just"
+    env = os.environ.copy()
+    env.pop("DIFF_COVER_BASE", None)
+    no_upstream = run_just(python, project, "_python-qc-files", env=env)
+    assert no_upstream.returncode == 0, no_upstream.stderr
+    assert no_upstream.stdout.strip() == ""
+    valid = run_just(python, project, "_python-qc-files", env=env | {"DIFF_COVER_BASE": "HEAD~1"})
+    assert valid.returncode == 0, valid.stderr
+    assert valid.stdout.strip() == "app.py"
+    invalid = env | {"DIFF_COVER_BASE": "nonexistent-review-base"}
+    sage_files = run_just(sage, project, "_sage-qc-files", env=invalid)
+    assert sage_files.returncode == 0, sage_files.stderr
+    result = run_just(ROOT / "justfiles" / justfile_name, project, recipe, env=invalid)
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "nonexistent-review-base" in result.stderr
+    assert "mypy: no Python or Sage files to check." not in result.stdout
+
+
+def test_sage_mypy_propagates_ripgrep_discovery_failure(tmp_path: pathlib.Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    init_git_repo(project)
+    (project / "example.sage").write_text("x = 1\n")
+    config = tmp_path / "ripgrep.conf"
+    config.write_text("--invalid-ripgrep-test-flag\n")
+    env = os.environ | {"RIPGREP_CONFIG_PATH": str(config)}
+    python_files = run_just(ROOT / "justfiles" / "python.just", project, "_python-qc-files", env=env)
+    assert python_files.returncode == 0, python_files.stdout + python_files.stderr
+
+    result = run_just(ROOT / "justfiles" / "sage.just", project, "_sage-mypy", env=env)
+
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "--invalid-ripgrep-test-flag" in result.stderr
+    assert "mypy: no Python or Sage files to check." not in result.stdout
+
+
+def test_sage_mypy_reports_a_genuinely_empty_selection(tmp_path: pathlib.Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    init_git_repo(project)
+    env = os.environ.copy()
+    env.pop("SAGE_BIN", None)
+    env.pop("SAGE_PYTHON_BIN", None)
+
+    result = run_just(ROOT / "justfiles" / "sage.just", project, "_sage-mypy", env=env)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "mypy: no Python or Sage files to check." in result.stdout
+
+
 def test_tsc_requires_ags_when_tsconfig_declares_ags(tmp_path: pathlib.Path) -> None:
     project = tmp_path / "ags-project"
     project.mkdir()
@@ -787,8 +1001,6 @@ def test_knip_config_does_not_blanket_ignore_owned_typescript(tmp_path: pathlib.
     assert "**/__tests__/**" not in shipped["ignore"]
     assert "**/scripts/**" not in shipped["ignore"]
 
-    # The shipped config must be the deterministic output of the sync script
-    # (no hand edits): regenerating in place yields no change.
     repo = tmp_path / "repo"
     qc_root = repo / "tool-configs"
     qc_root.mkdir(parents=True)
@@ -990,6 +1202,59 @@ def test_common_normalization_formats_structured_text(
     assert json_file.read_text() == '{ "b": 2, "a": 1 }\n'
 
 
+def test_common_normalization_preserves_structured_test_fixtures(
+    tmp_path: pathlib.Path,
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    init_git_repo(project)
+
+    inputs = {
+        "sample.md": b"# Title\n\n-   item",
+        "sample.markdown": b"# Title\n\n-   item",
+        "sample.json": b'{"b":2,"a":1}\n',
+        "sample.jsonc": b'{"b":2,"a":1}\n',
+        "sample.yaml": b"items: [1,2]\n",
+        "sample.yml": b"items: [1,2]\n",
+    }
+    protected = {
+        f"{directory}/{name}": content
+        for directory in ("tests", "test", "pkg with space/tests/deep", "pkg/test/deep")
+        for name, content in inputs.items()
+    }
+    ordinary = {
+        "contest/sample.md": (inputs["sample.md"], b"# Title\n\n- item\n"),
+        "tests-extra/sample.json": (inputs["sample.json"], b'{ "b": 2, "a": 1 }\n'),
+        "docs/sample.yaml": (inputs["sample.yaml"], b"items: [1, 2]\n"),
+    }
+    for name, content in protected.items():
+        file = project / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(content)
+    for name, (content, _) in ordinary.items():
+        file = project / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(content)
+
+    assert run_git(project, "add", ".").returncode == 0
+    before = run_git(project, "ls-files", "--stage", "--", *protected)
+    assert before.returncode == 0, before.stderr
+
+    result = run_just(ROOT / "justfiles" / "shared.just", project, "_format-structured-text")
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    for name, content in protected.items():
+        assert (project / name).read_bytes() == content, name
+    after = run_git(project, "ls-files", "--stage", "--", *protected)
+    assert after.returncode == 0, after.stderr
+    assert after.stdout == before.stdout
+    for name, (_, expected) in ordinary.items():
+        assert (project / name).read_bytes() == expected, name
+        staged = run_git(project, "show", f":{name}")
+        assert staged.returncode == 0, staged.stderr
+        assert staged.stdout.encode() == expected, name
+
+
 def test_common_normalization_stages_what_it_formats(tmp_path: pathlib.Path) -> None:
     project = tmp_path / "project"
     project.mkdir()
@@ -1001,7 +1266,6 @@ def test_common_normalization_stages_what_it_formats(tmp_path: pathlib.Path) -> 
     (project / "README.md").write_text("# Title\n\n-   item\n")
     (project / "NOTES.md").write_text("# Notes\n\n-   staged\n")
     assert run_git(project, "add", "README.md", "NOTES.md").returncode == 0
-    # NOTES.md also has an unstaged hunk, which staging the formatted file would commit.
     (project / "NOTES.md").write_text("# Notes\n\n-   staged\n\n-   unstaged\n")
 
     result = run_just(ROOT / "justfiles" / "shared.just", project, "_format-structured-text")
@@ -1036,8 +1300,6 @@ def test_python_normalization_stages_its_fixes(tmp_path: pathlib.Path) -> None:
 def test_common_normalization_formats_staged_text_beyond_one_argument_list(
     tmp_path: pathlib.Path,
 ) -> None:
-    # Importing a record corpus stages ~160k Markdown cards in one commit; the
-    # formatter command line then exceeds ARG_MAX ("Argument list too long").
     project = tmp_path / "project"
     records = project / "records"
     records.mkdir(parents=True)
@@ -1077,8 +1339,6 @@ def test_common_normalization_formats_staged_text_beyond_one_argument_list(
 def test_common_normalization_leaves_declared_corpus_directories_to_their_scheduled_job(
     tmp_path: pathlib.Path,
 ) -> None:
-    # A record corpus (lattice-database: 160k cards) is formatted by its own
-    # nightly job; the commit gate formats everything else that is staged.
     project = tmp_path / "project"
     corpus = project / "cards"
     corpus.mkdir(parents=True)
@@ -1181,8 +1441,6 @@ def test_shared_ast_grep_excludes_user_authored_scripts_and_notebooks(
     script_dir.mkdir(parents=True)
     notebook_dir.mkdir(parents=True)
     (source_dir / "app.py").write_text("VALUE = 1\n")
-    # The rule is intentionally real and blocking. A generic AST scan must
-    # not turn an exploratory research artifact into a defect in that artifact.
     (script_dir / "derivation.py").write_text("CONFIG_VALUE = Field(default=1)\n")
     (notebook_dir / "exploration.py").write_text("CONFIG_VALUE = Field(default=1)\n")
 
@@ -1202,10 +1460,6 @@ def test_python_ast_grep_uses_official_cli_and_central_rules(
 
     result = run_just(ROOT / "justfiles" / "python.just", project, "_ast-grep")
 
-    # no-field-default carries POLICY.RUNTIME_DEFAULT, a hard bridge-burning
-    # policy. A policy-bearing rule must BAN the pattern (block the gate), not
-    # emit an ignorable warning. The gate blocks on error[ findings, so the rule
-    # must be error-tier and the scan must exit nonzero.
     output = result.stdout + result.stderr
     assert result.returncode != 0, output
     assert "no-field-default" in output
@@ -1231,10 +1485,6 @@ def test_python_ast_grep_reports_boolean_parameter_in_target_repository(
 def test_python_ast_grep_blocks_dynamic_import(
     tmp_path: pathlib.Path,
 ) -> None:
-    # POLICY.CRITICAL_DEPENDENCY is enforced for TypeScript (await import(...))
-    # via no-dynamic-import. Python's equivalent dynamic-import forms —
-    # importlib.import_module(...) and __import__(...) — are the same policy
-    # violation and must block the Python gate equivalently, not go unaudited.
     project = tmp_path / "python-dynamic-import-project"
     project.mkdir()
     (project / "app.py").write_text(
@@ -1254,8 +1504,6 @@ def test_python_ast_grep_blocks_dynamic_import(
 
     output = result.stdout + result.stderr
     assert result.returncode != 0, output
-    # Assert the Python rule id specifically, not a loose prefix that the
-    # TypeScript no-dynamic-import rule would also satisfy.
     assert "no-dynamic-import-python" in output
 
 
@@ -1374,8 +1622,6 @@ def test_semgrep_autofix_defers_unfixed_findings_to_push_tier(
 
 
 def test_semgrep_autofix_scans_only_the_staged_files(tmp_path: pathlib.Path) -> None:
-    # The commit tier is a fast check of what is being committed; the whole tree is
-    # the CI tier's. Committing one file to lattice-database scanned all 161k files.
     project = tmp_path / "staged-scope-project"
     project.mkdir()
     (project / "settled.py").write_text("def settled() -> int:\n    return 1\n")
@@ -1398,8 +1644,6 @@ def test_semgrep_autofix_scans_only_the_staged_files(tmp_path: pathlib.Path) -> 
 
 @pytest.mark.parametrize("profile", ["python", "sage", "rust", "bun", "bun-python"])
 def test_ambient_tier_semgrep_scans_files_no_change_touched(tmp_path: pathlib.Path, profile: str) -> None:
-    # The commit tier scans staged files and test-ci scans the diff, so the
-    # scheduled ambient tier is the only scan of the whole tree.
     project = tmp_path / "ambient-project"
     source = project / "source"
     source.mkdir(parents=True)
@@ -1408,10 +1652,9 @@ def test_ambient_tier_semgrep_scans_files_no_change_touched(tmp_path: pathlib.Pa
     assert run_git(project, "add", ".").returncode == 0
     commit_without_hooks(project, "base")
     revision = run_git(project, "rev-parse", "HEAD").stdout.strip()
-    # A CI runner exports a base; the ambient tier must not narrow to its empty diff.
     environment = {**os.environ, "DIFF_COVER_BASE": revision, "QC_TIER": "test-ci"}
 
-    result = run_just(ROOT / "justfiles" / f"{profile}.just", project, "ambient", env=environment)
+    result = run_just(ROOT / "justfiles" / "shared.just", project, "_ambient-semgrep", env=environment)
 
     output = result.stdout + result.stderr
     assert result.returncode != 0, output
@@ -1442,6 +1685,32 @@ def test_archived_directories_are_excluded_from_qc_file_discovery_and_semgrep(
     assert verification.returncode == 0, verification.stdout + verification.stderr
 
 
+def test_semgrep_autofix_scans_only_the_commit_input(tmp_path: pathlib.Path) -> None:
+    project = tmp_path / "semgrep-staged-project"
+    project.mkdir()
+    assert run_git(project, "init", "-q").returncode == 0
+    (project / "staged.py").write_text("value = 1\n")
+    assert run_git(project, "add", "staged.py").returncode == 0
+    (project / "unstaged.py").write_text("value = 2\n")
+
+    result = run_just(ROOT / "justfiles" / "shared.just", project, "_semgrep-autofix")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert re.search(r"Ran \d+ rules on 1 file", result.stdout), result.stdout
+
+
+def test_semgrep_autofix_skips_an_empty_index(tmp_path: pathlib.Path) -> None:
+    project = tmp_path / "semgrep-doc-project"
+    project.mkdir()
+    assert run_git(project, "init", "-q").returncode == 0
+    (project / "README.md").write_text("# Project\n")
+
+    result = run_just(ROOT / "justfiles" / "shared.just", project, "_semgrep-autofix")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "semgrep autofix: no staged files" in result.stdout
+
+
 def test_semgrep_blocks_typescript_value_defaults(tmp_path: pathlib.Path) -> None:
     project = tmp_path / "semgrep-value-default-project"
     project.mkdir()
@@ -1470,7 +1739,6 @@ def test_semgrep_scans_only_changed_files_in_ci(tmp_path: pathlib.Path) -> None:
     project = tmp_path / "downstream"
     source = project / "source"
     source.mkdir(parents=True)
-    # A real ERROR in an unchanged file must not enter differential scans.
     (source / "legacy.ts").write_text("export const legacy = incoming || 'ambient'\n")
     existing_violation = "export const retained = incoming || 'retained'\n"
     changed = source / "changed.ts"
@@ -1486,7 +1754,6 @@ def test_semgrep_scans_only_changed_files_in_ci(tmp_path: pathlib.Path) -> None:
     commit_without_hooks(project, "change")
     revision = run_git(project, "rev-parse", "HEAD").stdout.strip()
     command = ["just", "--justfile", str(ROOT / "justfiles/shared.just"), "-d", ".", "_semgrep"]
-    # The fixture supplies its own baseline, never the hosted outer repo's ref.
     environment = {**os.environ, "DIFF_COVER_BASE": base, "QC_TIER": "test-ci"}
     result = subprocess.run(command, cwd=project, env=environment, text=True, capture_output=True)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -1500,7 +1767,6 @@ def test_semgrep_scans_only_changed_files_in_ci(tmp_path: pathlib.Path) -> None:
         assert finding["extra"]["severity"] == "ERROR"
         assert finding["start"]["line"] == 1
 
-    # New ERROR findings still block despite the existing baseline violation.
     changed.write_text(changed.read_text() + "export const added = incoming || 'added'\n")
     assert run_git(project, "add", ".").returncode == 0
     commit_without_hooks(project, "new violation")
@@ -1578,6 +1844,9 @@ def test_semgrep_scans_tests_tree_for_banned_test_patterns(tmp_path: pathlib.Pat
         )
     )
 
+    init_git_repo(project)
+    assert run_git(project, "add", "tests/test_thing.py").returncode == 0
+
     result = run_just(ROOT / "justfiles" / "shared.just", project, "_semgrep")
 
     output = result.stdout + result.stderr
@@ -1601,8 +1870,68 @@ def test_semgrep_ignores_exported_html_under_notebooks(
     assert "fermat-periods-nbviewer.html" not in output
 
 
-def test_semgrep_preserves_tracked_ignore_and_fails_loud_on_backup_failure(
+def test_semgrep_ignores_generated_yarn_and_labextension_output(
     tmp_path: pathlib.Path,
+) -> None:
+    project = tmp_path / "semgrep-generated-js-project"
+    extension = project / "subrepos" / "sage-syntax"
+    generated = (
+        extension / ".pnp.cjs",
+        extension / ".pnp.loader.mjs",
+        extension / ".yarn" / "releases" / "yarn-4.cjs",
+        extension / "sage_syntax" / "labextension" / "static" / "509.js",
+    )
+    for path in generated:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("function f(o) {\n    const offset = o.offset || 0;\n    return offset;\n}\n")
+
+    result = run_just(ROOT / "justfiles" / "shared.just", project, "_semgrep")
+
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
+    for path in generated:
+        assert path.name not in output, f"{path} was scanned:\n{output}"
+
+
+@pytest.mark.parametrize("recipe", ["_semgrep-autofix", "_semgrep"])
+def test_semgrep_preserves_owned_ignore_symlink(
+    tmp_path: pathlib.Path, recipe: str,
+) -> None:
+    project = tmp_path / "project"
+    tests = project / "tests"
+    tests.mkdir(parents=True)
+    original_ignore = tmp_path / "owned-ignore"
+    sentinel = "tests/\n"
+    original_ignore.write_text(sentinel)
+    ignore = project / ".semgrepignore"
+    ignore.symlink_to(original_ignore)
+    init_git_repo(project)
+    assert run_git(project, "add", ".semgrepignore").returncode == 0
+    commit_without_hooks(project, "existing ignore")
+    source = tests / "test_example.py"
+    source.write_text("def test_x(monkeypatch):\n    monkeypatch.setattr(x, 'y', z)\n")
+    assert run_git(project, "add", "tests/test_example.py").returncode == 0
+
+    result = run_just(ROOT / "justfiles" / "shared.just", project, recipe)
+
+    output = result.stdout + result.stderr
+    assert ignore.is_symlink(), output
+    assert ignore.readlink() == original_ignore
+    assert original_ignore.read_text() == sentinel
+    if recipe == "_semgrep-autofix":
+        assert result.returncode == 0, output
+        assert re.search(r"Ran \d+ rules on 1 file: [1-9]\d* finding", output), output
+        assert re.search(r"semgrep autofix: [1-9]\d* advisory finding group\(s\); CI-tier verification owns them", output), output
+        assert not re.search(r"\(\d+ blocking\)", output), output
+    else:
+        assert result.returncode != 0, output
+        assert "py-no-monkeypatch" in output
+    assert run_git(project, "diff", "--exit-code", "--", ".semgrepignore").returncode == 0
+
+
+@pytest.mark.parametrize("recipe", ["_semgrep-autofix", "_semgrep"])
+def test_semgrep_preserves_tracked_ignore_and_fails_loud_on_backup_failure(
+    tmp_path: pathlib.Path, recipe: str,
 ) -> None:
     """#225 Defect 1: the _semgrep gate overwrites .semgrepignore to force the
     QC exclude set, backing up any pre-existing file for restore-on-exit. A
@@ -1614,22 +1943,32 @@ def test_semgrep_preserves_tracked_ignore_and_fails_loud_on_backup_failure(
     tracked_ignore = project / ".semgrepignore"
     sentinel = "tests/fixtures/user-owned-exclusion/**\n"
     tracked_ignore.write_text(sentinel)
+    init_git_repo(project)
+    assert run_git(project, "add", ".semgrepignore").returncode == 0
+    commit_without_hooks(project, "existing ignore")
+    (project / "example.py").write_text("value = 1\n")
+    assert run_git(project, "add", "example.py").returncode == 0
 
-    # Force the backup step to fail with a real on-PATH mktemp shim — no mock of
-    # the recipe itself. The recipe must detect the failure before overwriting.
     shim_dir = tmp_path / "shim"
     shim_dir.mkdir()
     mktemp_shim = shim_dir / "mktemp"
-    mktemp_shim.write_text("#!/usr/bin/env bash\nexit 1\n")
+    real_mktemp = shutil.which("mktemp")
+    assert real_mktemp is not None
+    mktemp_shim.write_text(
+        '#!/usr/bin/env bash\nif [ "$#" -eq 1 ] && [ "$1" = "-d" ]; then exit 1; fi\n'
+        f'exec {shlex.quote(real_mktemp)} "$@"\n',
+    )
     mktemp_shim.chmod(0o755)
     env = os.environ | {"PATH": f"{shim_dir}:{os.environ['PATH']}"}
 
-    result = run_just(ROOT / "justfiles" / "shared.just", project, "_semgrep", env=env)
+    result = run_just(ROOT / "justfiles" / "shared.just", project, recipe, env=env)
 
     output = result.stdout + result.stderr
     assert result.returncode != 0, output
     assert tracked_ignore.read_text() == sentinel, f"tracked .semgrepignore was clobbered:\n{output}"
+    assert "failed to allocate a backup for .semgrepignore" in output, output
     assert TRIAGE_MARKER in output, output
+    assert run_git(project, "diff", "--exit-code", "--", ".semgrepignore").returncode == 0
 
 
 def write_fake_npx_slop_scan(tmp_path: pathlib.Path, payload: dict[str, Any]) -> pathlib.Path:
@@ -1971,6 +2310,77 @@ def test_aislop_pr_tier_allows_errors_unchanged_from_diff_base(tmp_path: pathlib
     assert "aislop: error findings are unchanged relative to DIFF_COVER_BASE." in output
 
 
+def _aislop_fixture_wheel(directory: pathlib.Path, name: str, module: str, dependency: str | None = None) -> pathlib.Path:
+    normalized = name.replace("-", "_")
+    dist_info = f"{normalized}-1.0.dist-info"
+    wheel = directory / f"{normalized}-1.0-py3-none-any.whl"
+    metadata = f"Metadata-Version: 2.1\nName: {name}\nVersion: 1.0\n"
+    if dependency is not None:
+        metadata += f"Requires-Dist: {dependency}\n"
+    contents = {
+        f"{module}.py": "VALUE = 7\n",
+        f"{dist_info}/METADATA": metadata,
+        f"{dist_info}/WHEEL": "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+    }
+    record = f"{dist_info}/RECORD"
+    contents[record] = "".join(f"{path},,\n" for path in [*contents, record])
+    with zipfile.ZipFile(wheel, "w") as archive:
+        for path, content in contents.items():
+            archive.writestr(path, content)
+    return wheel
+
+
+@pytest.mark.parametrize("mode", ["declared", "locked", "undeclared", "transitive", "inactive-marker", "removed-from-head"])
+def test_aislop_resolves_python_import_ownership(tmp_path: pathlib.Path, mode: str) -> None:
+    project = tmp_path / "consumer"
+    project.mkdir()
+    wheel = _aislop_fixture_wheel(tmp_path, "qc-fixture-distribution", "qc_fixture_import")
+    requirement = f"qc-fixture-distribution @ {wheel.as_uri()}"
+    wrapper = _aislop_fixture_wheel(tmp_path, "qc-fixture-wrapper", "qc_wrapper", requirement)
+    declared = [requirement] if mode in {"declared", "locked", "removed-from-head"} else []
+    if mode == "transitive":
+        declared = [f"qc-fixture-wrapper @ {wrapper.as_uri()}"]
+    if mode == "inactive-marker":
+        declared = [requirement + ' ; python_version < "3.0"']
+    manifest = project / "pyproject.toml"
+
+    def write_manifest(dependencies: list[str]) -> None:
+        manifest.write_text(
+            '[project]\nname = "consumer"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n'
+            f"dependencies = {json.dumps(dependencies)}\n"
+        )
+
+    write_manifest(declared)
+    (project / "consumer.py").write_text(
+        "from optparse import Values\nfrom qc_fixture_import import VALUE\n\n"
+        "def result() -> tuple[Values, int]:\n    return Values(), VALUE\n"
+    )
+    env = os.environ | {"QC_TIER": "ambient", "DIFF_COVER_BASE": ""}
+    if mode == "locked":
+        lock = subprocess.run(["uv", "lock"], cwd=project, capture_output=True, text=True, check=False)
+        assert lock.returncode == 0, lock.stdout + lock.stderr
+        lock_before = (project / "uv.lock").read_bytes()
+    if mode == "removed-from-head":
+        init_git_repo(project)
+        run_git(project, "add", "-A").check_returncode()
+        commit_without_hooks(project, "base")
+        base_ref = run_git(project, "rev-parse", "HEAD").stdout.strip()
+        write_manifest([])
+        run_git(project, "add", "-A").check_returncode()
+        commit_without_hooks(project, "head")
+        env.update(QC_TIER="test-ci", DIFF_COVER_BASE=base_ref)
+    result = run_just(ROOT / "justfiles" / "shared.just", project, "_aislop", env=env)
+    output = result.stdout + result.stderr
+    if mode in {"declared", "locked"}:
+        assert result.returncode == 0, output
+    else:
+        assert result.returncode != 0, output
+        assert 'Imports "qc_fixture_import"' in output
+    assert 'Imports "optparse"' not in output
+    if mode == "locked":
+        assert (project / "uv.lock").read_bytes() == lock_before
+
+
 def test_aislop_surfaces_warnings_without_blocking(tmp_path: pathlib.Path) -> None:
     project = tmp_path / "aislop-project"
     project.mkdir()
@@ -1997,10 +2407,6 @@ def test_aislop_surfaces_warnings_without_blocking(tmp_path: pathlib.Path) -> No
 
 
 def test_aislop_fails_closed_on_unexpected_schema(tmp_path: pathlib.Path) -> None:
-    # A parseable-but-unexpected aislop response (no numeric summary counts,
-    # no diagnostics array) must NOT be treated as clean: the numeric guards
-    # would otherwise fall through and pass the gate. The recipe must fail
-    # closed on scanner schema/tooling drift.
     project = tmp_path / "aislop-project"
     project.mkdir()
     payload = {"schemaVersion": "1", "score": 100, "note": "no summary or diagnostics"}
@@ -2018,12 +2424,8 @@ def test_aislop_fails_closed_on_unexpected_schema(tmp_path: pathlib.Path) -> Non
 
 
 def test_repo_aislop_config_disables_print_debug_rule() -> None:
-    # The repo's own .aislop/config.yml must parse and keep python-print-debug
-    # off (owner policy: prints are signal here, not slop). This is the whole
-    # payload of the aislop-signal cleanup — guard it against silent breakage.
     config = yaml.safe_load((ROOT / ".aislop" / "config.yml").read_text())
     assert config["rules"]["ai-slop/python-print-debug"] == "off"
-    # No score gate: scores are golfable, so nothing gates on them.
     assert "failBelow" not in (config.get("ci") or {})
 
 
@@ -2243,7 +2645,7 @@ def test_envrc_check_accepts_root_envrc_and_rejects_dotenv_files(
     assert rejected.returncode != 0, rejected.stdout + rejected.stderr
 
 
-def test_python_scaffold_bare_push_gate_reaches_downstream_preflight_without_working_directory_env(
+def test_python_scaffold_bare_push_does_not_require_tests_or_preflight(
     tmp_path: pathlib.Path,
 ) -> None:
     project = tmp_path / "python-scaffold-project"
@@ -2261,6 +2663,7 @@ def test_python_scaffold_bare_push_gate_reaches_downstream_preflight_without_wor
         )
     )
     (project / ".envrc").write_text("source_up\n")
+    init_git_repo(project)
     env = os.environ | {"DIRENV_CONFIGURED_CORRECTLY": "1"}
 
     result = subprocess.run(
@@ -2273,9 +2676,9 @@ def test_python_scaffold_bare_push_gate_reaches_downstream_preflight_without_wor
     )
 
     output = result.stdout + result.stderr
-    assert result.returncode != 0, output
-    assert "Python project must have tests" in output
-    assert "the following required arguments were not provided" not in output
+    assert result.returncode == 0, output
+    assert "Push syntax: 0 file(s) checked" in output
+    assert "Python project must have tests" not in output
 
 
 
@@ -2314,13 +2717,14 @@ def test_eslint_flat_config_imports_with_declared_tool_config_deps(
     assert "**/central-owned/**" in ignores
 
 
+@pytest.mark.parametrize("generated_dir", [".webpack/main", "src/generated"])
 def test_eslint_ignores_generated_typescript_but_reports_authored_violation(
-    tmp_path: pathlib.Path,
+    tmp_path: pathlib.Path, generated_dir: str,
 ) -> None:
     tool_config = tmp_path / "tool-configs"
     project = tmp_path / "downstream"
     authored = project / "src"
-    generated = project / ".webpack" / "main"
+    generated = project / generated_dir
     tool_config.mkdir()
     authored.mkdir(parents=True)
     generated.mkdir(parents=True)
@@ -2368,7 +2772,7 @@ def test_eslint_ignores_generated_typescript_but_reports_authored_violation(
     output = lint.stdout + lint.stderr
     assert lint.returncode != 0, output
     assert "src/owned.ts" in output
-    assert ".webpack/main/generated.ts" not in output
+    assert f"{generated_dir}/generated.ts" not in output
     assert "@typescript-eslint/no-explicit-any" in output
 
 
@@ -2723,6 +3127,100 @@ def test_eslint_runner_enforces_only_changed_vue_lines_in_ci(
     assert "no-explicit-any" in output
 
 
+def test_bun_lizard_local_and_ci_gate_the_same_complexity_regressions(
+    tmp_path: pathlib.Path,
+) -> None:
+    upstream = tmp_path / "upstream"
+    upstream.mkdir()
+    init_git_repo(upstream)
+    assert run_git(upstream, "branch", "-M", "trunk").returncode == 0
+    complex_function = (
+        "export function existing(value: number): number {\n"
+        + "".join(f"  if (value === {i}) return {i};\n" for i in range(9))
+        + "  return -1;\n}\n"
+    )
+    (upstream / "legacy.ts").write_text(complex_function)
+    assert run_git(upstream, "add", ".").returncode == 0
+    commit_without_hooks(upstream, "legacy complexity")
+    project = tmp_path / "downstream"
+    cloned = run_git(tmp_path, "clone", str(upstream), str(project))
+    assert cloned.returncode == 0, cloned.stderr
+    assert run_git(project, "config", "user.email", "test@example.invalid").returncode == 0
+    assert run_git(project, "config", "user.name", "Test User").returncode == 0
+    base = run_git(project, "rev-parse", "HEAD").stdout.strip()
+    recipe = ROOT / "justfiles" / "bun.just"
+
+    (project / "legacy.ts").write_text(complex_function.replace("return -1;", "return -2;"))
+    assert run_git(project, "add", ".").returncode == 0
+    commit_without_hooks(project, "change without new complexity")
+    ci_env = {**os.environ, "DIFF_COVER_BASE": base, "QC_TIER": "test-ci"}
+    ci = run_just(recipe, project, "_lizard-bun", env=ci_env)
+    assert ci.returncode == 0, ci.stdout + ci.stderr
+    local = run_just(recipe, project, "_lizard-bun")
+    assert local.returncode == 0, local.stdout + local.stderr
+    ambient = run_just(recipe, project, "_lizard-bun", env={**ci_env, "QC_TIER": "ambient"})
+    assert ambient.returncode == 1, ambient.stdout + ambient.stderr
+    assert "existing@" in ambient.stdout
+
+    new_function = complex_function.replace("existing(", "newComplexity(")
+    (project / "new.ts").write_text(new_function)
+    untracked = run_just(recipe, project, "_lizard-bun")
+    assert untracked.returncode == 1, untracked.stdout + untracked.stderr
+    assert "newComplexity@new.ts" in untracked.stdout
+    assert "existing@legacy.ts" not in untracked.stdout.split("ERROR: lizard found new complexity warnings")[-1]
+    (project / "new.ts").unlink()
+
+    (project / "legacy.ts").write_text(complex_function + new_function)
+    dirty = run_just(recipe, project, "_lizard-bun")
+    assert dirty.returncode == 1, dirty.stdout + dirty.stderr
+    assert "newComplexity@legacy.ts" in dirty.stdout
+    assert run_git(project, "add", ".").returncode == 0
+    commit_without_hooks(project, "introduce complexity regression")
+    for env in (os.environ.copy(), ci_env):
+        regression = run_just(recipe, project, "_lizard-bun", env=env)
+        assert regression.returncode == 1, regression.stdout + regression.stderr
+        assert "newComplexity@legacy.ts" in regression.stdout
+
+
+def test_bun_lizard_comparison_uses_common_ancestor_and_requires_a_base(
+    tmp_path: pathlib.Path,
+) -> None:
+    project = tmp_path / "downstream"
+    project.mkdir()
+    init_git_repo(project)
+    assert run_git(project, "branch", "-M", "trunk").returncode == 0
+    source = project / "main.ts"
+    source.write_text("export function f(value: number) { return value; }\n")
+    assert run_git(project, "add", ".").returncode == 0
+    commit_without_hooks(project, "common ancestor")
+    recipe = ROOT / "justfiles" / "bun.just"
+    missing = run_just(recipe, project, "_lizard-bun")
+    assert missing.returncode == 2, missing.stdout + missing.stderr
+    assert "no local comparison ref resolves" in missing.stderr
+    invalid = run_just(recipe, project, "_lizard-bun", env={**os.environ, "DIFF_COVER_BASE": "absent"})
+    assert invalid.returncode == 2, invalid.stdout + invalid.stderr
+    assert "DIFF_COVER_BASE does not resolve" in invalid.stderr
+    assert run_git(project, "branch", "-M", "main").returncode == 0
+    assert run_git(project, "switch", "-c", "feature").returncode == 0
+    complex_function = (
+        "export function f(value: number): number {\n"
+        + "".join(f"  if (value === {i}) return {i};\n" for i in range(9))
+        + "  return -1;\n}\n"
+    )
+    source.write_text(complex_function)
+    assert run_git(project, "add", ".").returncode == 0
+    commit_without_hooks(project, "feature introduces warning")
+    assert run_git(project, "switch", "main").returncode == 0
+    source.write_text(complex_function.replace("return -1;", "return -2;"))
+    assert run_git(project, "add", ".").returncode == 0
+    commit_without_hooks(project, "independent upstream warning")
+    assert run_git(project, "switch", "feature").returncode == 0
+    for env in (os.environ.copy(), {**os.environ, "DIFF_COVER_BASE": "main"}):
+        regression = run_just(recipe, project, "_lizard-bun", env=env)
+        assert regression.returncode == 1, regression.stdout + regression.stderr
+        assert "f@main.ts" in regression.stdout
+
+
 def test_bun_lizard_scans_only_changed_authored_files_in_ci(
     tmp_path: pathlib.Path,
 ) -> None:
@@ -2872,6 +3370,7 @@ def test_bun_scaffold_delegates_qc_in_project_directory(
     shutil.copy(ROOT / "scaffolds" / "bun" / "justfile", project / "justfile")
     (project / "package.json").write_text(json.dumps({"scripts": {}}) + "\n")
     (project / "bun.lock").write_text("")
+    init_git_repo(project)
 
     result = subprocess.run(
         ["just", "test-push"],
@@ -2882,10 +3381,9 @@ def test_bun_scaffold_delegates_qc_in_project_directory(
     )
 
     output = result.stdout + result.stderr
-    assert result.returncode != 0, output
-    assert "TypeScript project must have a package.json file" not in output
-    assert "TypeScript project must use Bun" not in output
-    assert "TypeScript project must have tests" in output
+    assert result.returncode == 0, output
+    assert "Push syntax: 0 file(s) checked" in output
+    assert "TypeScript project must have tests" not in output
 
 
 @pytest.mark.parametrize(
@@ -2897,7 +3395,7 @@ def test_bun_scaffold_delegates_qc_in_project_directory(
                 "package.json": json.dumps({"scripts": {}}) + "\n",
                 "bun.lock": "",
             },
-            "TypeScript project must have tests",
+            "broken.py",
             (
                 "TypeScript project must have a package.json file",
                 "TypeScript project must use Bun",
@@ -2910,7 +3408,7 @@ def test_bun_scaffold_delegates_qc_in_project_directory(
                 "bun.lock": "",
                 "playwright.config.ts": "export default {};\n",
             },
-            "TypeScript project must have tests",
+            "broken.py",
             (
                 "TypeScript project must have a package.json file",
                 "TypeScript project must use Bun",
@@ -2929,7 +3427,7 @@ def test_bun_scaffold_delegates_qc_in_project_directory(
                     ]
                 ),
             },
-            "Python project must have tests",
+            "broken.py",
             ("Python project must have a pyproject.toml file",),
         ),
         (
@@ -2945,7 +3443,7 @@ def test_bun_scaffold_delegates_qc_in_project_directory(
                     ]
                 ),
             },
-            "Rust project must have tests",
+            "broken.py",
             ("Rust project must contain at least one Cargo.toml",),
         ),
         (
@@ -2954,10 +3452,7 @@ def test_bun_scaffold_delegates_qc_in_project_directory(
                 "example.sage": "x = 1\n",
                 "pyproject.toml": '[project]\nname = "scaffold-sage-target"\nversion = "0.1.0"\n',
             },
-            # Semantic key, not the copied diagnostic sentence
-            # (POLICY.NO_EXACT_STRING_PROOF): the preflight must fail *about*
-            # SAGE_BIN, whatever its wording.
-            "SAGE_BIN",
+            "broken.py",
             ("no .sage files found",),
         ),
     ],
@@ -2977,6 +3472,9 @@ def test_scaffolds_delegate_qc_in_project_directory(
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(contents)
 
+    init_git_repo(project)
+    (project / "broken.py").write_text("def broken(:\n")
+    assert run_git(project, "add", "broken.py").returncode == 0
     env = os.environ.copy()
     if language == "sage":
         env.pop("SAGE_BIN", None)
@@ -2993,6 +3491,7 @@ def test_scaffolds_delegate_qc_in_project_directory(
     output = result.stdout + result.stderr
     assert result.returncode != 0, output
     assert expected_error in output
+    assert "SyntaxError" in output or "invalid syntax" in output
     for wrong_root_error in wrong_root_errors:
         assert wrong_root_error not in output
 
@@ -3085,8 +3584,9 @@ def test_language_qc_delegates_nested_global_recipes_in_project_directory(
 
         output = result.stdout + result.stderr
         assert result.returncode == 0, output
-        delegated_lines = [line.strip() for line in output.splitlines() if re.search(r"\bjust\b.*(?:-d|--working-directory)\s+\.", line)]
-        assert delegated_lines, output
+        expected_script = "ci-triage.py" if recipe == "test-ci" else "_local-check"
+        assert expected_script in output
+        assert "justfile_directory()" not in output
 
 
 @pytest.mark.parametrize(
@@ -3103,17 +3603,14 @@ def test_public_gate_composition_separates_immediate_checks_from_full_suite(
     full_suite_recipe: str,
 ) -> None:
     text = (ROOT / "justfiles" / justfile_name).read_text()
+    commit = recipe_body(text, "test-commit")
+    push = recipe_body(text, "test-push")
+    ci = recipe_body(text, "test-ci")
 
-    commit = re.search(r"(?ms)^test-commit:\n(?P<body>.*?)(?=^# public:)", text)
-    push = re.search(r"(?ms)^test-push:\n(?P<body>.*?)(?=^# public:|\Z)", text)
-    ci = re.search(r"(?ms)^test-ci:\n(?P<body>.*)\Z", text)
-
-    assert commit is not None
-    assert push is not None
-    assert ci is not None
-    assert full_suite_recipe not in commit.group("body")
-    assert full_suite_recipe in push.group("body")
-    assert "test-push" in ci.group("body") or "_ci-checks" in ci.group("body")
+    assert "_local-check" in commit and "_local-check" in push
+    assert "ci-triage.py" in ci
+    assert full_suite_recipe not in commit and full_suite_recipe not in push
+    assert "_mypy" not in commit and "_mypy" not in push
 
 
 def recipe_body(text: str, recipe: str) -> str:
@@ -3134,26 +3631,21 @@ def test_ci_tier_runs_the_suite_once_under_coverage(
     push_suite_recipe: str,
     coverage_recipe: str,
 ) -> None:
-    text = (ROOT / "justfiles" / justfile_name).read_text()
-    checks = recipe_body(text, "_ci-checks")
-    ci = recipe_body(text, "test-ci")
-
-    assert "test-commit" in checks
-    assert coverage_recipe in checks
-    assert push_suite_recipe not in checks.replace(coverage_recipe, "")
-    assert "test-push" not in checks
-    assert "_global-qc" not in checks
-    assert "_ci-checks" in ci
-    assert ci.count("_global-qc") == 1
+    ci = recipe_body((ROOT / "justfiles" / justfile_name).read_text(), "test-ci")
+    collector = (ROOT / "scripts" / "ci-triage.py").read_text()
+    assert "ci-triage.py" in ci
+    assert f'check("{justfile_name.split(".")[0]}-tests' in collector or coverage_recipe in collector
+    assert push_suite_recipe not in ci
+    assert "_ci-checks" not in ci
 
 
 def test_bun_python_ci_runs_the_cross_language_stack_once() -> None:
     ci = recipe_body((ROOT / "justfiles" / "bun-python.just").read_text(), "test-ci")
-
-    assert "python.just -d . _ci-checks" in ci
-    assert "bun.just -d . _ci-checks" in ci
-    assert "test-ci" not in ci
-    assert ci.count("_global-qc") == 1
+    assert 'ci-triage.py" bun-python' in ci
+    collector = (ROOT / "scripts" / "ci-triage.py").read_text()
+    assert 'return PYTHON + BUN + SHARED' in collector
+    assert collector.count('check("python-tests"') == 1
+    assert collector.count('check("bun-tests-and-coverage"') == 1
 
 
 def test_bun_coverage_runs_a_playwright_projects_suite(tmp_path: pathlib.Path) -> None:
@@ -3416,6 +3908,58 @@ def test_pytest_with_coverage_generates_xml_without_total_threshold(
     assert "Coverage XML report:" in output
 
 
+def test_diff_cover_resolves_local_and_remote_base_refs(tmp_path: pathlib.Path) -> None:
+    """Exercise the shared recipe against a clone with only a remote-tracking base."""
+    upstream = tmp_path / "upstream"
+    upstream.mkdir()
+    init_git_repo(upstream)
+    assert run_git(upstream, "branch", "-M", "main").returncode == 0
+    (upstream / "pyproject.toml").write_text(
+        '[project]\nname = "diff-cover-project"\nversion = "0.1.0"\n'
+        'requires-python = ">=3.14"\n\n[build-system]\n'
+        'requires = ["setuptools"]\nbuild-backend = "setuptools.build_meta"\n'
+    )
+    source = upstream / "diff_cover_project.py"
+    source.write_text("def value() -> int:\n    return 1\n")
+    (upstream / "tests").mkdir()
+    test = upstream / "tests" / "test_value.py"
+    test.write_text("from diff_cover_project import value\n\ndef test_value():\n    assert value() == 1\n")
+    assert run_git(upstream, "add", ".").returncode == 0
+    commit_without_hooks(upstream, "main baseline")
+    assert run_git(upstream, "switch", "-c", "feature").returncode == 0
+    source.write_text("def value() -> int:\n    return 2\n")
+    test.write_text("from diff_cover_project import value\n\ndef test_value():\n    assert value() == 2\n")
+    assert run_git(upstream, "add", ".").returncode == 0
+    commit_without_hooks(upstream, "covered feature change")
+
+    project = tmp_path / "clone"
+    cloned = run_git(tmp_path, "clone", "--branch", "feature", str(upstream), str(project))
+    assert cloned.returncode == 0, cloned.stderr
+    assert run_git(project, "show-ref", "--verify", "refs/heads/main").returncode != 0
+    assert run_git(project, "show-ref", "--verify", "refs/remotes/origin/main").returncode == 0
+    env = os.environ | {"XDG_CACHE_HOME": str(tmp_path / "cache")}
+    justfile = ROOT / "justfiles" / "python.just"
+    coverage = run_just(justfile, project, "_pytest_with_coverage", env=env)
+    assert coverage.returncode == 0, coverage.stdout + coverage.stderr
+
+    remote = run_just(justfile, project, "_diff-cover", env=env)
+    assert remote.returncode == 0, remote.stdout + remote.stderr
+    assert "origin/main...HEAD" in remote.stdout
+    assert "diff_cover_project.py (100%)" in remote.stdout
+
+    assert run_git(project, "branch", "main", "HEAD").returncode == 0
+    local = run_just(justfile, project, "_diff-cover", env=env)
+    assert local.returncode == 0, local.stdout + local.stderr
+    assert re.search(r"(?<!origin/)main\.\.\.HEAD", local.stdout)
+    assert "No lines with coverage information in this diff" in local.stdout
+
+    assert run_git(project, "branch", "-D", "main").returncode == 0
+    assert run_git(project, "update-ref", "-d", "refs/remotes/origin/main").returncode == 0
+    missing = run_just(justfile, project, "_diff-cover", env=env)
+    assert missing.returncode != 0, missing.stdout + missing.stderr
+    assert "'main'" in missing.stderr and "'origin/main'" in missing.stderr
+
+
 def test_bun_coverage_consumes_declared_script_and_normalizes_lcov(
     tmp_path: pathlib.Path,
 ) -> None:
@@ -3429,6 +3973,21 @@ def test_bun_coverage_consumes_declared_script_and_normalizes_lcov(
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert (project / "lcov.info").read_text() == ("TN:\nSF:source.ts\nDA:1,1\nend_of_record\n")
+
+
+def test_bun_coverage_delivers_the_lcov_of_a_red_suite_and_keeps_its_status(
+    tmp_path: pathlib.Path,
+) -> None:
+    project = tmp_path / "bun-project"
+    project.mkdir()
+    (project / "package.json").write_text(
+        json.dumps({"scripts": {"coverage": ("mkdir -p coverage && printf 'TN:\\nSF:source.ts\\nDA:1,0\\nend_of_record\\n' > coverage/lcov.info && exit 4")}})
+    )
+
+    result = run_just(ROOT / "justfiles" / "bun.just", project, "_coverage")
+
+    assert result.returncode == 4, result.stdout + result.stderr
+    assert (project / "lcov.info").read_text() == ("TN:\nSF:source.ts\nDA:1,0\nend_of_record\n")
 
 
 def write_import_linter_project(
@@ -3519,6 +4078,21 @@ def test_import_linter_uses_central_config_without_downstream_override(
 
     assert result.returncode == 0, output
     assert "First-party packages are independent KEPT" in output
+
+
+def test_import_linter_single_package_has_no_independence_contract(
+    tmp_path: pathlib.Path,
+) -> None:
+    project = tmp_path / "single-package"
+    project.mkdir()
+    write_import_linter_project(project)
+    shutil.rmtree(project / "src" / "import_linter_b")
+
+    result = run_just(ROOT / "justfiles" / "python.just", project, "_import-linter")
+    output = result.stdout + result.stderr
+
+    assert result.returncode == 0, output
+    assert "fewer than two first-party packages" in output
 
 
 def test_import_linter_reads_sources_without_installing_runtime_dependencies(
@@ -3624,6 +4198,26 @@ def test_deptry_accepts_declared_distributions_with_different_import_names(
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("declared", [True, False])
+def test_deptry_checks_sageparse_distribution_ownership(tmp_path: pathlib.Path, declared: bool) -> None:
+    project = tmp_path / "compiler-consumer"
+    package = project / "src" / "compiler_consumer"
+    package.mkdir(parents=True)
+    dependencies = ["tree-sitter-sage @ git+https://github.com/dzackgarza/tree-sitter-sage"] if declared else []
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "compiler-consumer"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n'
+        f"dependencies = {json.dumps(dependencies)}\n"
+    )
+    (package / "__init__.py").write_text("from sageparse import lower\nfrom sageparse.extensions.research import EXTENSION\n")
+    result = run_just(ROOT / "justfiles" / "python.just", project, "_deptry")
+    output = result.stdout + result.stderr
+    if declared:
+        assert result.returncode == 0, output
+    else:
+        assert result.returncode != 0, output
+        assert "DEP001" in output and "sageparse" in output
 
 
 def test_deptry_allows_framework_required_import_invisible_dependencies(
@@ -3977,7 +4571,6 @@ def test_python_diff_scoped_recipes_accept_metadata_only_changes(
         check=True,
         capture_output=True,
     )
-    # A bare runner has no global identity; committing without one exits 128.
     subprocess.run(["git", "config", "user.email", "qc@example.invalid"], cwd=project, check=True, capture_output=True)
     subprocess.run(["git", "config", "user.name", "QC Fixture"], cwd=project, check=True, capture_output=True)
     subprocess.run(["git", "add", "."], cwd=project, check=True, capture_output=True)
@@ -4021,7 +4614,7 @@ def test_python_diff_scoped_recipes_accept_metadata_only_changes(
     assert result.returncode == 0, output
 
 
-def test_commit_gate_stops_at_doctor_preflight_before_typechecking(
+def test_commit_gate_does_not_block_on_doctor_or_types(
     tmp_path: pathlib.Path,
 ) -> None:
     project = tmp_path / "missing-pyproject-project"
@@ -4034,12 +4627,13 @@ def test_commit_gate_stops_at_doctor_preflight_before_typechecking(
 
     (project / "justfile").write_text((ROOT / "scaffolds" / "python" / "justfile").read_text())
 
+    init_git_repo(project)
     result = run_just(ROOT / "justfiles" / "python.just", project, "test-commit")
     output = result.stdout + result.stderr
 
-    assert result.returncode != 0, output
-    assert "QC doctor preflight failed" in output
-    assert "does not satisfy its declared 'python' profile; missing: pyproject.toml" in output
+    assert result.returncode == 0, output
+    assert "Staged syntax: 0 file(s) checked" in output
+    assert "QC doctor preflight failed" not in output
     assert "Running: mypy type checking" not in output
     assert 'Library stubs not installed for "yaml"' not in output
 
@@ -4347,8 +4941,9 @@ def test_rust_preflight_accepts_nested_cargo_manifest_and_routes_missing_tests(
 
     output = result.stdout + result.stderr
     assert "Rust project must have a Cargo.toml file" not in output
-    assert "TEST-WRITING TRIAGE REQUIRED" in output
-    assert "test-writing" in output
+    assert "QC FAILURE — CI recorded missing project-test coverage" in output
+    assert "development diagnostic" in output
+    assert "SUBAGENT" not in output
 
 
 def test_rust_normalization_formats_nested_manifest_project(
@@ -4394,8 +4989,6 @@ def test_rust_normalization_formats_nested_manifest_project(
 def test_rust_normalization_formats_a_workspace_and_its_members(
     tmp_path: pathlib.Path,
 ) -> None:
-    # Two members: cargo fmt takes a lone member for a virtual manifest, and finds no targets
-    # for one with two unless it is asked for all of them.
     project = tmp_path / "rust-workspace"
     project.mkdir(parents=True)
     (project / "Cargo.toml").write_text('[workspace]\nmembers = ["server", "desktop"]\nresolver = "2"\n')
@@ -4427,12 +5020,6 @@ def test_rust_normalization_formats_a_workspace_and_its_members(
         assert formatted == "pub fn value() -> u8 {\n    42\n}\n"
 
 
-# Regression for #17: just >= 1.46 binds JUST_WORKING_DIRECTORY to
-# -d/--working-directory, which then requires --justfile — so any consumer that
-# exported JUST_WORKING_DIRECTORY (the old delegated-gate routing hint) could no
-# longer run a bare public gate. The scaffolds resolve this by routing with an
-# explicit `-d .` and never exporting JUST_WORKING_DIRECTORY, so the bare
-# entrypoint keeps working. These tests lock both halves of that contract.
 
 SCAFFOLD_DELEGATES = {
     "python": ("python.just",),
@@ -4454,13 +5041,13 @@ def test_direct_failure_mode_forbids_review_ceremony() -> None:
     )
 
     assert result.returncode == 0
-    assert "DIRECT REPAIR REQUIRED" in result.stdout
-    assert "does not enter returned-PR-feedback triage" in result.stdout
+    assert "explicitly invoked check returned a nonzero result" in result.stdout
+    assert "does not change the current work objective" in result.stdout
     assert "TRIAGE REQUIRED" not in result.stdout
-    assert "subagent" in result.stdout
+    assert "subagent" not in result.stdout.lower()
 
 
-def test_ci_failure_mode_retains_anti_golfing_triage() -> None:
+def test_ci_failure_mode_does_not_redirect_implementation() -> None:
     result = subprocess.run(
         [str(ROOT / "tool-artifacts" / "scripts" / "emit-triage-directive.sh")],
         env=os.environ | {"AI_REVIEW_CI_FAILURE_MODE": "triage"},
@@ -4470,9 +5057,11 @@ def test_ci_failure_mode_retains_anti_golfing_triage() -> None:
     )
 
     assert result.returncode == 0
-    assert "QC FAILURE — TRIAGE REQUIRED" in result.stdout
-    assert "golf" in result.stdout
-    assert "subagent" in result.stdout
+    assert "QC FAILURE — CI diagnostic recorded" in result.stdout
+    assert "development publication is nonblocking" in result.stdout
+    assert "does not redirect the current implementation task" in result.stdout
+    assert "TRIAGE REQUIRED" not in result.stdout
+    assert "subagent" not in result.stdout.lower()
 
 
 @pytest.mark.parametrize("language", sorted(SCAFFOLD_DELEGATES))
@@ -4498,8 +5087,6 @@ def test_scaffold_bare_just_entrypoint_survives_working_directory_binding(
         check=False,
     )
     output = result.stdout + result.stderr
-    # The bug manifested as a just arg-parse failure ("required ... --justfile")
-    # before any recipe ran; a clean parse + route is the fix.
     assert result.returncode == 0, output
     for justfile_name in SCAFFOLD_DELEGATES[language]:
         assert f"-f ~/ai-review-ci/justfiles/{justfile_name}" in output
@@ -4515,9 +5102,6 @@ def test_scaffold_does_not_export_working_directory_routing_hint(language: str) 
     assert "JUST_WORKING_DIRECTORY" not in scaffold
 
 
-# Historical Just versions rejected JUST_WORKING_DIRECTORY at argument parsing.
-# That external bug is not an invariant: the owned scaffold entrypoints above
-# must route correctly on current Just releases.
 
 
 def test_docs_and_configs_qc_routes_formatting_and_link_validation(tmp_path: pathlib.Path) -> None:
@@ -4568,18 +5152,17 @@ def test_docs_and_configs_qc_routes_formatting_and_link_validation(tmp_path: pat
     profile_justfile = str(ROOT / "justfiles" / "docs-and-configs.just")
 
     assert commit.returncode == 0, commit.stderr
-    assert f"--justfile {profile_justfile} _format-structured-text" in commit.stderr
+    assert "_local-check" in commit.stderr
+    assert "_format-structured-text" not in commit.stderr
     assert push.returncode == 0, push.stderr
-    assert f"--justfile {profile_justfile} _check-links" in push.stderr
+    assert "_local-check" in push.stderr
+    assert "_check-links" not in push.stderr
+    ci = recipe_body((ROOT / "justfiles" / "docs-and-configs.just").read_text(), "test-ci")
+    assert "ci-triage.py" in ci
     assert links.returncode == 0, links.stderr
     assert "lychee --no-progress" in links.stderr
 
 
-# Config filenames each QC tool actually discovers, read from the tools themselves:
-#   biome      — ConfigName::BIOME_JSON in biome_fs/src/fs.rs
-#   eslint     — FLAT_CONFIG_FILENAMES in eslint/lib/config/config-loader.js (v10: flat config only)
-#   knip       — https://knip.dev/overview/configuration#location
-#   lint-staged— CONFIG_FILE_NAMES in lint-staged/lib/loadConfig.js
 LOCAL_QC_OVERRIDE_FILES = (
     "biome.json",
     "biome.jsonc",
@@ -4657,10 +5240,6 @@ def test_ts_preflight_rejects_qc_config_embedded_in_the_package_manifest(tmp_pat
     assert f"package.json#{key}" in output, output
 
 
-# setup.cfg and tox.ini are config-discovery surfaces for QC tools this repo supplies
-# configs for: mypy (mypy.defaults.SHARED_CONFIG_NAMES), coverage.py, and import-linter.
-# pytest and pyright are deliberately absent — global QC passes them no config, so a
-# project-local one is not an override of anything (#292).
 SHARED_MANIFEST_OVERRIDES = (
     ("setup.cfg", "[mypy]\nwarn_return_any = True\n"),
     ("setup.cfg", "[coverage:run]\nbranch = True\n"),
@@ -4750,7 +5329,278 @@ def test_global_stub_library_resolves_from_a_downstream_project(tmp_path: pathli
 
     result = run_just(ROOT / "justfiles" / "python.just", project, "_mypy")
 
-    # Scoped to the stubbed module itself. A stub that re-exports third-party types
-    # can still report those, which is a property of the stub, not of path resolution.
     output = result.stdout + result.stderr
     assert 'named "sarif_pydantic"' not in output, output
+
+
+def test_shared_pycodestyle_stubs_check_report_boundary(tmp_path: pathlib.Path) -> None:
+    project = tmp_path / "style-consumer"
+    project.mkdir()
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "style-consumer"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n'
+        'dependencies = ["pycodestyle==2.15.0"]\n'
+    )
+    source = project / "style_consumer.py"
+    valid = """from collections.abc import Callable
+from optparse import Values
+from pycodestyle import BaseReport, Checker, StyleGuide
+
+class Report(BaseReport):
+    def __init__(self, options: Values) -> None:
+        super().__init__(options)
+        self.findings: list[str] = []
+
+    def error(self, line_number: int, offset: int, text: str, check: Callable[..., object]) -> str | None:
+        code = super().error(line_number, offset, text, check)
+        if code is not None:
+            self.findings.append(code)
+        return code
+
+style = StyleGuide(reporter=Report)
+report = Report(style.options)
+checker = Checker(lines=["x=1\\n"], options=style.options, report=report)
+assert checker.check_all() == 1
+assert report.findings == ["E225"]
+"""
+    source.write_text(valid)
+    run_git(project, "init", "-q").check_returncode()
+    run_git(project, "add", "-A").check_returncode()
+    execution = subprocess.run(
+        ["uv", "run", "--no-project", "--python", "3.14", "--with", "pycodestyle==2.15.0", "python", str(source)],
+        cwd=project,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert execution.returncode == 0, execution.stdout + execution.stderr
+    result = run_just(ROOT / "justfiles" / "python.just", project, "_mypy")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Success: no issues found" in result.stdout
+    source.write_text(valid + '\nreport.error("bad line", 0, "E225 invalid", lambda: None)\n')
+    run_git(project, "add", "-A").check_returncode()
+    result = run_just(ROOT / "justfiles" / "python.just", project, "_mypy")
+    output = result.stdout + result.stderr
+    assert result.returncode != 0, output
+    assert 'Argument 1 to "error"' in output and "incompatible type" in output
+
+
+def test_biome_recipes_pin_the_config_schema_version(tmp_path: pathlib.Path) -> None:
+    config = json.loads((ROOT / "tool-configs" / "biome.json").read_text())
+    version = config["$schema"].split("/")[-2]
+    result = subprocess.run(
+        ["just", "--justfile", str(ROOT / "justfiles" / "bun.just"), "-d", str(tmp_path),
+         "--dry-run", "_biome", "_normalize"],
+        text=True, capture_output=True, check=True,
+    )
+    commands = [
+        line for line in (result.stdout + result.stderr).splitlines()
+        if "with-central-biome-config.sh" in line and "biome check" in line
+    ]
+    assert len(commands) == 2, commands
+    for command in commands:
+        assert f"bun x --package @biomejs/biome@{version} biome check" in command, command
+
+
+def test_biome_applies_central_parser_options_to_project_files(tmp_path: pathlib.Path) -> None:
+    project = tmp_path / "biome-project"
+    (project / "src").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(project)], check=True)
+    (project / "src" / "app.css").write_text(
+        '@import "tailwindcss";\n\n@theme {\n  --color-ink: #111;\n}\n\n.a {\n  @apply flex;\n}\n'
+    )
+
+    result = run_just(ROOT / "justfiles" / "bun.just", project, "_biome")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "configuration schema version does not match" not in result.stdout + result.stderr
+    assert not (project / "biome.json").exists()
+
+
+@pytest.mark.parametrize("write", [False, True])
+def test_biome_preserves_structured_text_and_fixture_inputs(tmp_path: pathlib.Path, write: bool) -> None:
+    project = tmp_path / "bun-project"
+    project.mkdir()
+    init_git_repo(project)
+    frontmatter = "---\ntitle: Coble surfaces\n---\n\n# Coble surfaces\n"
+    protected = {
+        "src/book.md": frontmatter,
+        "src/book.markdown": frontmatter,
+        "src/book.qmd": frontmatter,
+        "src/settings.yaml": "key:    value\n",
+        "src/settings.yml": "key:    value\n",
+        "src/test/fixtures/example.ts": "export const bad={x:1}\n",
+        "tests/fixtures/example.ts": "export const bad={x:1}\n",
+        "test/fixtures/example.ts": "export const bad={x:1}\n",
+    }
+    for name, content in protected.items():
+        file = project / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(content)
+    owned = project / "src" / "owned.ts"
+    formatted = "export const a = { b: 1 };\n"
+    owned.write_text("export const a={b:1}\n" if write else formatted)
+
+    if write:
+        config = ROOT / "tool-configs" / "biome.json"
+        version = json.loads(config.read_text())["$schema"].split("/")[-2]
+        result = subprocess.run(
+            [str(ROOT / "tool-artifacts" / "scripts" / "with-central-biome-config.sh"),
+             str(config), "bun", "x", "--package", f"@biomejs/biome@{version}",
+             "biome", "check", "--write", "."],
+            cwd=project, text=True, capture_output=True, check=False,
+        )
+    else:
+        result = run_just(ROOT / "justfiles" / "bun.just", project, "_biome")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    for name, content in protected.items():
+        assert (project / name).read_text() == content, name
+    assert owned.read_text() == formatted
+    assert not (project / "biome.json").exists()
+
+
+@pytest.mark.parametrize("include_authored", [False, True])
+def test_bun_normalize_preserves_generator_output(
+    tmp_path: pathlib.Path, include_authored: bool
+) -> None:
+    project = tmp_path / "bun-project"
+    generated = project / "src" / "generated" / "openapi.ts"
+    generated.parent.mkdir(parents=True)
+    init_git_repo(project)
+    spec = project / "openapi.json"
+    spec.write_text(json.dumps({
+        "openapi": "3.1.0",
+        "info": {"title": "Fixture", "version": "1.0.0"},
+        "paths": {"/version": {"get": {"responses": {"200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"type": "string"}}},
+        }}}}},
+    }))
+    generator = [
+        "bun", "x", "--package", "openapi-typescript@7.13.0",
+        "openapi-typescript", str(spec), "--default-non-nullable=false",
+    ]
+    before = subprocess.check_output(generator, cwd=project)
+    generated.write_bytes(before)
+    authored = project / "src" / "generated-client.js"
+    if include_authored:
+        authored.write_text("export const value={x:1}\n")
+    assert run_git(project, "add", ".").returncode == 0
+
+    commit_check = run_just(ROOT / "justfiles" / "bun.just", project, "test-commit")
+    assert commit_check.returncode == 0, commit_check.stdout + commit_check.stderr
+    assert generated.read_bytes() == before
+    result = run_just(ROOT / "justfiles" / "bun.just", project, "_normalize")
+
+    assert generated.read_bytes() == before, result.stdout + result.stderr
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert subprocess.check_output(generator, cwd=project) == generated.read_bytes()
+    assert run_git(project, "diff", "--exit-code", "--", str(generated)).returncode == 0
+    if include_authored:
+        assert authored.read_text() == "export const value = { x: 1 };\n"
+        result = run_just(ROOT / "justfiles" / "bun.just", project, "_biome")
+        assert result.returncode == 0, result.stdout + result.stderr
+        authored.write_text("export const value={x:1}\n")
+        result = run_just(ROOT / "justfiles" / "bun.just", project, "_biome")
+        assert result.returncode != 0
+        assert "generated-client.js format" in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("directory", [".claude/worktrees", ".worktrees"])
+def test_biome_checks_current_worktree_but_excludes_nested_worktrees(
+    tmp_path: pathlib.Path, directory: str
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    init_git_repo(project)
+    formatted = "export const value = { x: 1 };\n"
+    unformatted = "export const value={x:1}\n"
+    (project / "app.ts").write_text(formatted)
+    assert run_git(project, "add", "app.ts").returncode == 0
+    commit_without_hooks(project, "base")
+    worktree = project / directory / "feature"
+    added = run_git(project, "-c", "core.hooksPath=/dev/null", "worktree", "add", "--detach", str(worktree))
+    assert added.returncode == 0, added.stdout + added.stderr
+
+    result = run_just(ROOT / "justfiles" / "bun.just", worktree, "_biome")
+    assert result.returncode == 0, result.stdout + result.stderr
+    (worktree / "app.ts").write_text(unformatted)
+    result = run_just(ROOT / "justfiles" / "bun.just", worktree, "_biome")
+    assert result.returncode != 0
+    assert "app.ts format" in result.stdout + result.stderr
+    assert not (worktree / "biome.json").exists()
+
+    result = run_just(ROOT / "justfiles" / "bun.just", project, "_biome")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (worktree / "app.ts").read_text() == unformatted
+    assert not (project / "biome.json").exists()
+
+    assert run_git(worktree, "add", "app.ts").returncode == 0
+    config = ROOT / "tool-configs" / "biome.json"
+    version = json.loads(config.read_text())["$schema"].split("/")[-2]
+    normalized = subprocess.run(
+        [str(ROOT / "tool-artifacts" / "scripts" / "with-central-biome-config.sh"),
+         str(config), "bun", "x", "--package", f"@biomejs/biome@{version}",
+         "biome", "check", "--write", "--unsafe", "app.ts"],
+        cwd=worktree, text=True, capture_output=True, check=False,
+    )
+    assert normalized.returncode == 0, normalized.stdout + normalized.stderr
+    assert (worktree / "app.ts").read_text() == formatted
+    assert not (worktree / "biome.json").exists()
+
+
+def test_biome_still_blocks_unformatted_files(tmp_path: pathlib.Path) -> None:
+    project = tmp_path / "biome-project"
+    (project / "src").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(project)], check=True)
+    (project / "src" / "app.ts").write_text("export const a = {b:1}\n")
+
+    result = run_just(ROOT / "justfiles" / "bun.just", project, "_biome")
+
+    assert result.returncode != 0
+    assert "app.ts format" in result.stdout + result.stderr
+    assert not (project / "biome.json").exists()
+
+
+def g04_finding(project: pathlib.Path, content: str) -> dict[str, Any]:
+    return {
+        "rule_id": "G04",
+        "name": "eval() with variable",
+        "severity": "critical",
+        "category": "security",
+        "file": str(project / "tests" / "e2e.test.ts"),
+        "line": 1,
+        "content": content,
+        "notes": "eval() with a variable argument runs arbitrary code",
+        "two_pass": False,
+        "co_occurrence": False,
+    }
+
+
+def test_vibecheck_ignores_g04_puppeteer_member_eval(tmp_path: pathlib.Path) -> None:
+    project = tmp_path / "vibe-project"
+    project.mkdir()
+    payload = vibecheck_payload(
+        g04_finding(project, "expect(await page.$eval(field, (input) => input.value)).toBe(1);"),
+        g04_finding(project, "const n = await page.$$eval(rows, (all) => all.length);"),
+    )
+    env = os.environ | {"PATH": f"{write_fake_uvx_vibecheck(tmp_path, payload, exit_code=1)}:{os.environ['PATH']}"}
+
+    result = run_just(ROOT / "justfiles" / "shared.just", project, "_vibecheck", env=env)
+
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
+    assert "ignored 2 G04 $eval/$$eval member-call false-positive finding(s)" in output
+
+
+def test_vibecheck_still_blocks_g04_bare_eval(tmp_path: pathlib.Path) -> None:
+    project = tmp_path / "vibe-project"
+    project.mkdir()
+    payload = vibecheck_payload(g04_finding(project, "await page.$eval(field, () => eval(code));"))
+    env = os.environ | {"PATH": f"{write_fake_uvx_vibecheck(tmp_path, payload, exit_code=1)}:{os.environ['PATH']}"}
+
+    result = run_just(ROOT / "justfiles" / "shared.just", project, "_vibecheck", env=env)
+
+    output = result.stdout + result.stderr
+    assert result.returncode != 0, output
+    assert "eval() with variable" in output

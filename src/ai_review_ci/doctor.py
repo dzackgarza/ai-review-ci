@@ -7,6 +7,7 @@ import subprocess
 import sys
 from collections.abc import Mapping, Sequence
 from importlib.metadata import version
+from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -15,15 +16,16 @@ from cyclopts import Parameter
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from ai_review_ci.gates import PROJECT_PROFILES, SUPPORTED_PROFILES, ProjectProfile, delegates_to_global_qc, required_check_contexts
-from ai_review_ci.install import AMBIENT_WORKFLOW, PR_WORKFLOW
+from ai_review_ci.install import AMBIENT_WORKFLOW, DEVELOPMENT_WORKFLOW, PR_WORKFLOW
 from ai_review_ci.labels import Label, RemoteLabel, compute_label_actions, load_taxonomy
 
 SCHEMA_VERSION: Literal[1] = 1
-# A Sage repository's acceptance suite runs in the reusable acceptance workflow, never
-# in the push or CI tiers (#478), so a Sage repository with the suite must call it.
 ACCEPTANCE_SUITE = Path("tests") / "acceptance"
 ACCEPTANCE_WORKFLOW = "acceptance.yml"
 ACCEPTANCE_REUSABLE_WORKFLOW = "dzackgarza/ai-review-ci/.github/workflows/_acceptance.yml"
+REUSABLE_WORKFLOW_PREFIX = "dzackgarza/ai-review-ci/.github/workflows/"
+REUSABLE_WORKFLOWS = ("_acceptance.yml", "_gates.yml", "_qc.yml")
+QC_SUPPRESSION_FILES = (".semgrepignore", "vulture_whitelist.py", "whitelist.py", "lizard-whitelist.txt", "semgrep-exceptions.toml", "qc-excludes.toml")
 MISSING_JUSTFILE_NAME = ".ai-review-ci-missing-justfile"
 JUSTFILE_CONTRACT_VARIABLES = {
     "schema_version": "ai_review_ci_schema_version",
@@ -49,6 +51,7 @@ FindingSurface = Literal[
     "justfile_conformance",
     "branch_protection",
     "label_alignment",
+    "qc_suppression",
 ]
 BranchProtectionState = Literal["not_applicable", "compliant", "missing", "missing_contexts", "unverifiable"]
 LabelAlignmentState = Literal["not_applicable", "compliant", "misaligned", "unverifiable"]
@@ -305,7 +308,13 @@ def doctor_report(target: Path) -> DoctorReport:
     workflow_refs = _workflow_refs(target_root, contract, report_profile)
     justfile_delegation = _justfile_delegation(target_root, report_profile)
     branch_protection = _branch_protection(target_root, contract, report_profile)
-    label_alignment = _label_alignment(target_root)
+    if _development_mode(target_root):
+        label_alignment = LabelAlignmentObservation(
+            observed_state="not_applicable", missing=(), drifted=(), variants=(),
+            evidence="development phase does not enforce label alignment",
+        )
+    else:
+        label_alignment = _label_alignment(target_root)
     findings = _findings(
         target_root=target_root,
         contract=contract,
@@ -448,9 +457,14 @@ def _profile_proofs(target: Path) -> dict[str, ProfileProofObservation]:
     }
 
 
+def _development_mode(target: Path) -> bool:
+    return (target / ".github" / "workflows" / DEVELOPMENT_WORKFLOW).is_file()
+
+
 def _workflow_refs(target: Path, contract: JustfileContractDeclaration, profile: ProfileName) -> dict[str, WorkflowRefObservation]:
     required_ref = contract.installed_ref if isinstance(contract, QcJustfileContract) else ""
-    refs = {PR_WORKFLOW: _pr_workflow_ref(target, required_ref, profile)}
+    name = DEVELOPMENT_WORKFLOW if _development_mode(target) else PR_WORKFLOW
+    refs = {name: _pr_workflow_ref(target, required_ref, profile, workflow_name=name)}
     if PROJECT_PROFILES[profile].has_ambient_audit:
         refs[AMBIENT_WORKFLOW] = _ambient_workflow_ref(target, required_ref)
     if profile == "sage" and (target / ACCEPTANCE_SUITE).is_dir():
@@ -500,8 +514,10 @@ def _ambient_workflow_ref(target: Path, required_ref: str) -> WorkflowRefObserva
     )
 
 
-def _pr_workflow_ref(target: Path, required_ref: str, profile: ProfileName) -> WorkflowRefObservation:
-    path = target / ".github" / "workflows" / PR_WORKFLOW
+def _pr_workflow_ref(
+    target: Path, required_ref: str, profile: ProfileName, *, workflow_name: str = PR_WORKFLOW
+) -> WorkflowRefObservation:
+    path = target / ".github" / "workflows" / workflow_name
     refs: set[str] = set()
     gates: set[str] = set()
     if path.is_file():
@@ -513,7 +529,11 @@ def _pr_workflow_ref(target: Path, required_ref: str, profile: ProfileName) -> W
                 refs.add(uses.rsplit("@", 1)[1])
             if job_name == "qc-ci" and "dzackgarza/ai-review-ci/.github/workflows/_qc.yml" in uses:
                 with_block = TypeAdapter(dict[str, Any]).validate_python(job["with"]) if "with" in job else {}
-                if with_block.get("tier") == "test-ci":
+                required_enforcement = "correctness" if workflow_name == DEVELOPMENT_WORKFLOW else "all"
+                if (
+                    with_block.get("tier") == "test-ci"
+                    and with_block.get("enforcement") == required_enforcement
+                ):
                     gates.add(job_name)
             if "dzackgarza/ai-review-ci/.github/workflows/_gates.yml" in uses:
                 with_block = TypeAdapter(dict[str, Any]).validate_python(job["with"]) if "with" in job else {}
@@ -524,9 +544,105 @@ def _pr_workflow_ref(target: Path, required_ref: str, profile: ProfileName) -> W
         path=str(path),
         required_ref=required_ref,
         observed_ref=next(iter(refs)) if len(refs) == 1 else "",
-        required_gates=_required_workflow_gates(profile),
+        required_gates=("qc-ci",) if workflow_name == DEVELOPMENT_WORKFLOW else _required_workflow_gates(profile),
         observed_gates=tuple(sorted(gates)),
     )
+
+
+def _workflow_files(target: Path) -> list[Path]:
+    workflows = target / ".github" / "workflows"
+    return sorted([*workflows.glob("*.yml"), *workflows.glob("*.yaml")])
+
+
+def _reusable_workflow_inputs(name: str, ref: str) -> dict[str, dict[str, object]]:
+    """Read the canonical input declarations, not a second hand-maintained schema."""
+    if ref == "main":
+        resource = files("ai_review_ci") / "reusable_workflows" / name
+        # Editable installs use the source workflow; wheels carry the same bytes.
+        if resource.is_file():
+            text = resource.read_text(encoding="utf-8")
+        else:
+            text = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / name).read_text(encoding="utf-8")
+    else:
+        result = subprocess.run(
+            ["gh", "api", "--method", "GET", f"repos/dzackgarza/ai-review-ci/contents/.github/workflows/{name}",
+             "-f", f"ref={ref}", "-H", "Accept: application/vnd.github.raw+json"],
+            text=True, capture_output=True, timeout=30,
+        )
+        if result.returncode != 0:
+            raise ValueError(result.stderr.strip() or f"gh api exited {result.returncode}")
+        text = result.stdout
+    data = yaml.safe_load(text)
+    # PyYAML's YAML 1.1 resolver treats unquoted GitHub Actions 'on' as True.
+    event = data["on"] if "on" in data else data[True]
+    if event == "workflow_call" or (isinstance(event, list) and "workflow_call" in event):
+        return {}
+    call = TypeAdapter(dict[str, object]).validate_python(event)["workflow_call"]
+    if call is None:
+        return {}
+    inputs = TypeAdapter(dict[str, object]).validate_python(call).get("inputs", {})
+    return TypeAdapter(dict[str, dict[str, object]]).validate_python(inputs)
+
+
+def _reusable_workflow_findings(target: Path) -> list[DoctorFinding]:
+    findings: list[DoctorFinding] = []
+    contracts: dict[tuple[str, str], dict[str, dict[str, object]] | str] = {}
+    for path in _workflow_files(target):
+        jobs = TypeAdapter(dict[str, dict[str, Any]]).validate_python(_yaml_mapping(path)["jobs"])
+        for job_name, job in jobs.items():
+            uses = str(job["uses"]) if "uses" in job else ""
+            if not uses.startswith(REUSABLE_WORKFLOW_PREFIX):
+                continue
+            name, _, ref = uses.removeprefix(REUSABLE_WORKFLOW_PREFIX).partition("@")
+            location = f"{path} job {job_name} calls {uses}"
+            if name not in REUSABLE_WORKFLOWS:
+                findings.append(
+                    DoctorFinding(
+                        severity="error",
+                        surface="workflow",
+                        evidence=f"{location}; ai-review-ci provides no reusable workflow {name}",
+                        remediation_commands=(f"delete job {job_name} from {path}, and delete {path} if no job remains",),
+                    )
+                )
+                continue
+            key = (name, ref)
+            if key not in contracts:
+                try:
+                    if not ref:
+                        raise ValueError("missing workflow ref")
+                    contracts[key] = _reusable_workflow_inputs(name, ref)
+                except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError, yaml.YAMLError) as error:
+                    contracts[key] = str(error)
+            contract = contracts[key]
+            if isinstance(contract, str):
+                findings.append(
+                    DoctorFinding(
+                        severity="error",
+                        surface="workflow",
+                        evidence=f"{location}; cannot verify reusable workflow inputs: {contract}",
+                        remediation_commands=(f"verify the ref and access to {uses}",),
+                    )
+                )
+                continue
+            supplied = TypeAdapter(dict[str, object]).validate_python(job.get("with", {}))
+            required = {input_name for input_name, declaration in contract.items() if declaration.get("required") is True}
+            missing = sorted(required - supplied.keys())
+            undeclared = sorted(supplied.keys() - contract.keys())
+            problems = []
+            if missing:
+                problems.append(f"missing required input(s): {', '.join(missing)}")
+            if undeclared:
+                problems.append(f"undeclared input(s): {', '.join(undeclared)}")
+            if problems:
+                findings.append(
+                    DoctorFinding(
+                        severity="error",
+                        surface="workflow",
+                        evidence=f"{location}; {'; '.join(problems)}",
+                        remediation_commands=(f"edit {path} job {job_name}'s with block to match {uses}",),
+                    )
+                )
+    return findings
 
 
 def _yaml_mapping(path: Path) -> Mapping[object, object]:
@@ -597,6 +713,11 @@ def _recipe_delegation(target: Path, justfile: Path, project_profile: ProjectPro
 
 
 def _branch_protection(target: Path, contract: JustfileContractDeclaration, profile: ProfileName) -> BranchProtectionObservation:
+    if _development_mode(target):
+        return BranchProtectionObservation(
+            required_contexts=(), observed_contexts=(), observed_state="not_applicable",
+            evidence="development phase has no required branch protection",
+        )
     required = required_check_contexts(profile)
     remote = _remote(target)
     if remote == "":
@@ -736,6 +857,25 @@ def _label_alignment_findings(observation: LabelAlignmentObservation) -> list[Do
     return []
 
 
+def _qc_suppression_findings(target: Path) -> list[DoctorFinding]:
+    """A tracked QC suppression or whitelist file is a per-repo suppression surface."""
+    tracked = subprocess.run(
+        ["git", "-C", str(target), "ls-files", "-z", *(f"**/{name}" for name in QC_SUPPRESSION_FILES), *QC_SUPPRESSION_FILES],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.split("\0")
+    return [
+        DoctorFinding(
+            severity="error",
+            surface="qc_suppression",
+            evidence=f"{path} is a per-repo QC suppression surface; all suppression lives in ai-review-ci",
+            remediation_commands=(f"trash {path}", "open an ai-review-ci issue with the dispatch evidence if a shared whitelist entry is needed"),
+        )
+        for path in sorted(set(tracked) - {""})
+    ]
+
+
 def _findings(
     *,
     target_root: Path,
@@ -810,6 +950,7 @@ def _findings(
                     ),
                 )
             )
+    findings.extend(_reusable_workflow_findings(target_root))
     for recipe, observation in justfile_delegation.items():
         observed = observation.observed
         if not observed.present or not observed.delegates_to_global_qc or not observed.caller_root_preserved:
@@ -842,6 +983,7 @@ def _findings(
             )
         )
     findings.extend(_label_alignment_findings(label_alignment))
+    findings.extend(_qc_suppression_findings(target_root))
     return findings
 
 
@@ -858,15 +1000,6 @@ def _justfile_conformance_findings(target: Path, profile: ProfileName) -> list[D
         ]
     lines = justfile.read_text(encoding="utf-8").splitlines()
     findings: list[DoctorFinding] = []
-    if not lines or not lines[0].startswith("#"):
-        findings.append(
-            DoctorFinding(
-                severity="error",
-                surface="justfile_conformance",
-                evidence=f"{justfile}:1 header-comment: justfile must begin with a comment block",
-                remediation_commands=(f"just install-qc-scaffold {profile} <target-repo>",),
-            )
-        )
     recipes = _justfile_recipes(lines)
     default = recipes.get("default")
     if default is None:
@@ -888,12 +1021,12 @@ def _justfile_conformance_findings(target: Path, profile: ProfileName) -> list[D
             )
         )
     for recipe, line_no in recipes.items():
-        if not _has_private_attribute(lines, line_no) and not _has_immediate_doc_comment(lines, line_no):
+        if not _has_private_attribute(lines, line_no) and not _has_doc_attribute(lines, line_no):
             findings.append(
                 DoctorFinding(
                     severity="error",
                     surface="justfile_conformance",
-                    evidence=f"{justfile}:{line_no} public-recipe-doc: recipe `{recipe}` has no immediate # doc comment",
+                    evidence=f"{justfile}:{line_no} public-recipe-doc: recipe `{recipe}` has no [doc(\"...\")] attribute",
                     remediation_commands=(f"just install-qc-scaffold {profile} <target-repo>",),
                 )
             )
@@ -915,11 +1048,13 @@ def _justfile_recipes(lines: list[str]) -> dict[str, int]:
     return recipes
 
 
-def _has_immediate_doc_comment(lines: list[str], line_no: int) -> bool:
+def _has_doc_attribute(lines: list[str], line_no: int) -> bool:
     index = line_no - 2
     while index >= 0 and lines[index].strip().startswith("["):
+        if re.match(r"\[(?:[^\]]*,\s*)?doc\(", lines[index].strip()):
+            return True
         index -= 1
-    return index >= 0 and lines[index].strip().startswith("#")
+    return False
 
 
 def _has_private_attribute(lines: list[str], line_no: int) -> bool:
@@ -936,6 +1071,9 @@ def _classify(contract: JustfileContractDeclaration, findings: list[DoctorFindin
         return "uninstalled", "misconfigured"
     if not findings:
         return "compliant", "current"
+    # A local contract error must not be downgraded by advisory remote warnings.
+    if any(finding.severity == "error" for finding in findings):
+        return "noncompliant", "misconfigured"
     if any(finding.surface in ("branch_protection", "label_alignment") and finding.severity == "warning" for finding in findings):
         return "unknown", "unverifiable"
     if any(finding.surface == "workflow_ref" for finding in findings):
@@ -971,13 +1109,7 @@ def _sha256(path: Path) -> str:
 
 def _invalidation_inputs(target: Path, declaration_hash: str) -> tuple[str, ...]:
     inputs = [f"target_head:{_head(target)}", f"justfile_contract_sha256:{declaration_hash}"]
-    for path in [
-        target / "justfile",
-        target / "Justfile",
-        target / ".github" / "workflows" / PR_WORKFLOW,
-        target / ".github" / "workflows" / AMBIENT_WORKFLOW,
-        target / ".github" / "workflows" / ACCEPTANCE_WORKFLOW,
-    ]:
+    for path in [target / "justfile", target / "Justfile", *_workflow_files(target)]:
         if path.is_file():
             inputs.append(f"{path.relative_to(target)}:{_sha256(path)}")
     return tuple(inputs)

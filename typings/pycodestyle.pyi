@@ -1,0 +1,16 @@
+"""Public report/checker boundary of pycodestyle 2.15.0 (pycodestyle.py)."""
+
+from collections.abc import Callable
+from optparse import Values
+
+class BaseReport:
+    def __init__(self, options: Values) -> None: ...
+    def error(self, line_number: int, offset: int, text: str, check: Callable[..., object]) -> str | None: ...
+
+class StyleGuide:
+    options: Values
+    def __init__(self, *, reporter: type[BaseReport] = ...) -> None: ...
+
+class Checker:
+    def __init__(self, filename: str | None = ..., lines: list[str] | None = ..., options: Values | None = ..., report: BaseReport | None = ...) -> None: ...
+    def check_all(self, expected: list[str] | None = ..., line_offset: int = ...) -> int: ...

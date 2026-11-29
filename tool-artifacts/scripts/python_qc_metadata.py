@@ -84,10 +84,7 @@ def _hatch_wheel_packages(pyproject: dict[str, object]) -> list[str]:
 
 
 def _setuptools_explicit_packages(pyproject: dict[str, object]) -> list[str]:
-    # setuptools accepts packages as an explicit list of dotted package names
-    # (the alternative to the {find = {where = [...]}} table). The top-level
-    # segment of each name is the first-party module; sub-packages collapse
-    # into their root.
+    """Collapse explicitly declared dotted setuptools package names to their roots."""
     tool = _optional_table(pyproject, "tool", "tool")
     setuptools = _optional_table(tool, "setuptools", "tool.setuptools")
     packages = setuptools.get("packages")
@@ -98,9 +95,9 @@ def _setuptools_explicit_packages(pyproject: dict[str, object]) -> list[str]:
 
 
 def _setuptools_package_roots(project_root: Path, pyproject: dict[str, object]) -> list[Path]:
+    """Resolve source roots; explicit package lists declare names, not roots."""
     tool = _optional_table(pyproject, "tool", "tool")
     setuptools = _optional_table(tool, "setuptools", "tool.setuptools")
-    # The explicit-list form declares package names, not source roots.
     if isinstance(setuptools.get("packages"), list):
         return []
     packages = _optional_table(setuptools, "packages", "tool.setuptools.packages")
@@ -169,25 +166,28 @@ def import_linter_config(project_root: Path) -> str | None:
     modules = first_party_modules(project_root)
     assert modules, "import-linter: no first-party modules discovered"
     packages = _first_party_packages(project_root, modules)
-    if not packages:
+    if len(packages) < 2:
         return None
 
-    lines = [
-        "[tool.importlinter]",
-        f"root_packages = {json.dumps(packages)}",
-        "",
-    ]
-    if len(packages) > 1:
-        lines.extend(
-            [
-                "[[tool.importlinter.contracts]]",
-                'name = "First-party packages are independent"',
-                'type = "independence"',
-                f"modules = {json.dumps(packages)}",
-                "",
-            ]
-        )
-    return "\n".join(lines)
+    return "\n".join(
+        [
+            "[tool.importlinter]",
+            f"root_packages = {json.dumps(packages)}",
+            "",
+            "[[tool.importlinter.contracts]]",
+            'name = "First-party packages are independent"',
+            'type = "independence"',
+            f"modules = {json.dumps(packages)}",
+            "",
+        ]
+    )
+
+
+def sage_plugin_packages(project_root: Path) -> list[str]:
+    pyproject = _load_pyproject(project_root)
+    tool = _optional_table(pyproject, "tool", "tool")
+    plugin = _optional_table(tool, "sage-mypy-category-plugin", "tool.sage-mypy-category-plugin")
+    return _string_list(plugin.get("packages", []), "tool.sage-mypy-category-plugin.packages")
 
 
 def dependency_group_requirements(project_root: Path) -> list[str]:
@@ -322,11 +322,14 @@ def main() -> None:
         config = import_linter_config(Path(sys.argv[2]))
         if config is None:
             print(
-                "import-linter: no first-party packages (single-file modules only) — import layering is vacuous.",
+                "import-linter: fewer than two first-party packages — package independence is vacuous.",
                 file=sys.stderr,
             )
             raise SystemExit(3)
         print(config, end="")
+    elif command == "sage-plugin-packages":
+        assert len(sys.argv) == 3
+        _print_lines(sage_plugin_packages(Path(sys.argv[2])))
     elif command == "dependency-group-requirements":
         assert len(sys.argv) == 3
         _print_lines(dependency_group_requirements(Path(sys.argv[2])))

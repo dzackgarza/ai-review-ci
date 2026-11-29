@@ -1,3 +1,4 @@
+# Development: local commit/push check staged syntax only; CI owns suites and quality debt.
 # Shared Lean QC recipes.
 #
 # Lean projects keep their own build and test gates and delegate the
@@ -22,13 +23,16 @@
 # `cache` tool keeps machine-wide in ~/.cache/mathlib, keyed by file hash.
 
 # public: scan staged Lean source without compiling the project
-test-commit: _lean-staged-check
+test-commit:
+    @just -f {{justfiles}}/shared.just -d . _local-check staged
 
 # public: static Lean scans before push; no compilation
-test-push: lean-no-sorry lean-semgrep
+test-push:
+    @just -f {{justfiles}}/shared.just -d . _local-check push
 
 # public: build the project and run the full Lean gate in CI
-test-ci: _lean-build lean-qc
+test-ci:
+    @python3 "{{justfile_directory()}}/../scripts/ci-triage.py" lean
 
 [private]
 _lean-staged-check:
@@ -66,6 +70,10 @@ lean-no-sorry:
 	#!/usr/bin/env bash
 	set -euo pipefail
 	echo "=== Running: Lean no-sorry scan ==="
+	if ! command -v rg >/dev/null 2>&1; then
+		echo "ERROR: Lean no-sorry scan requires rg (ripgrep); install it from https://github.com/BurntSushi/ripgrep" >&2
+		exit 127
+	fi
 	# The shipped `answer(...)` elaborator (AiReviewCi/Answer.lean) legitimately
 	# manipulates the `sorry` syntax; it carries no unproved proof. Consumers get it
 	# under `.lake` (already unscanned); this glob also covers ai-review-ci's own tree
