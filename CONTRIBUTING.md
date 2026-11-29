@@ -378,6 +378,10 @@ calls it, so a file subset cannot answer the question: every definition
 whose callers sit in an unchanged file reads as unused, and the false
 positives grow as the diff shrinks.
 
+The shared vulture configuration recognizes Pydantic validator decorators and Sage’s `@abstract_method` because their dispatch is not visible to a token-based usage analysis. Non-executed `*_typecheck.py` fixtures are checked by mypy rather than vulture.
+
+The deptry distribution map includes `pytest`, `_pytest`, and its `py` compatibility shim for `pytest`; `tree_sitter_sage` and `sageparse` are supplied by the current `tree-sitter-sage` distribution, with `sagepython` retained for historical pins.
+
 **`_deptry`.** DEP001 sage/fpylll: provided by the Sage interpreter environment, not pip
 dependency definitions (sage.just wiring contract runs projects under
 SAGE_BIN; fpylll ships inside the Sage distribution — extend on first use).

@@ -4086,6 +4086,26 @@ def test_deptry_accepts_declared_distributions_with_different_import_names(
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+@pytest.mark.parametrize("declared", [True, False])
+def test_deptry_checks_sageparse_distribution_ownership(tmp_path: pathlib.Path, declared: bool) -> None:
+    project = tmp_path / "compiler-consumer"
+    package = project / "src" / "compiler_consumer"
+    package.mkdir(parents=True)
+    dependencies = ["tree-sitter-sage @ git+https://github.com/dzackgarza/tree-sitter-sage"] if declared else []
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "compiler-consumer"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n'
+        f"dependencies = {json.dumps(dependencies)}\n"
+    )
+    (package / "__init__.py").write_text("from sageparse import lower\nfrom sageparse.extensions.research import EXTENSION\n")
+    result = run_just(ROOT / "justfiles" / "python.just", project, "_deptry")
+    output = result.stdout + result.stderr
+    if declared:
+        assert result.returncode == 0, output
+    else:
+        assert result.returncode != 0, output
+        assert "DEP001" in output and "sageparse" in output
+
+
 def test_deptry_allows_framework_required_import_invisible_dependencies(
     tmp_path: pathlib.Path,
 ) -> None:
@@ -5197,6 +5217,57 @@ def test_global_stub_library_resolves_from_a_downstream_project(tmp_path: pathli
 
     output = result.stdout + result.stderr
     assert 'named "sarif_pydantic"' not in output, output
+
+
+def test_shared_pycodestyle_stubs_check_report_boundary(tmp_path: pathlib.Path) -> None:
+    project = tmp_path / "style-consumer"
+    project.mkdir()
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "style-consumer"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n'
+        'dependencies = ["pycodestyle==2.15.0"]\n'
+    )
+    source = project / "style_consumer.py"
+    valid = """from collections.abc import Callable
+from optparse import Values
+from pycodestyle import BaseReport, Checker, StyleGuide
+
+class Report(BaseReport):
+    def __init__(self, options: Values) -> None:
+        super().__init__(options)
+        self.findings: list[str] = []
+
+    def error(self, line_number: int, offset: int, text: str, check: Callable[..., object]) -> str | None:
+        code = super().error(line_number, offset, text, check)
+        if code is not None:
+            self.findings.append(code)
+        return code
+
+style = StyleGuide(reporter=Report)
+report = Report(style.options)
+checker = Checker(lines=["x=1\\n"], options=style.options, report=report)
+assert checker.check_all() == 1
+assert report.findings == ["E225"]
+"""
+    source.write_text(valid)
+    run_git(project, "init", "-q").check_returncode()
+    run_git(project, "add", "-A").check_returncode()
+    execution = subprocess.run(
+        ["uv", "run", "--no-project", "--python", "3.14", "--with", "pycodestyle==2.15.0", "python", str(source)],
+        cwd=project,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert execution.returncode == 0, execution.stdout + execution.stderr
+    result = run_just(ROOT / "justfiles" / "python.just", project, "_mypy")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Success: no issues found" in result.stdout
+    source.write_text(valid + '\nreport.error("bad line", 0, "E225 invalid", lambda: None)\n')
+    run_git(project, "add", "-A").check_returncode()
+    result = run_just(ROOT / "justfiles" / "python.just", project, "_mypy")
+    output = result.stdout + result.stderr
+    assert result.returncode != 0, output
+    assert 'Argument 1 to "error"' in output and "incompatible type" in output
 
 
 def test_biome_recipes_pin_the_config_schema_version(tmp_path: pathlib.Path) -> None:
