@@ -86,6 +86,17 @@ just install-global-hooks
 ```
 
 The pre-commit hook runs exactly the repository's `just test-commit`, and the pre-push hook runs exactly its `just test-push` for QC. Every central profile's `test-commit` and `test-push` call the private `_local-check` recipe in `justfiles/shared.just`, which runs `scripts/local-check.py` to parse the candidate Git index at commit and every outgoing ref at push.
+
+The staged comment check distinguishes Haskell compiler pragmas from ordinary
+comments. It recognizes complete GHC pragma delimiters and known directive names
+([GHC pragmas](https://downloads.haskell.org/ghc/latest/docs/users_guide/exts/pragmas.html)).
+It also preserves an unchanged, already tracked leading Haddock module header
+containing structured copyright and recognized license fields, including Pandoc's
+GPL notice. Compare the header against the prior Git blob, not the working tree:
+new or modified mixed prose headers do not qualify. All other ordinary comments,
+including pre-existing upstream explanatory prose, remain subject to the same
+staged comment rule; there is no Haskell or fork-wide exemption.
+
 At push, the hook sets `AI_REVIEW_CI_PRE_PUSH_REMOTE` and passes Git's ref list on stdin for that recipe.
 
 Global hooks also preserve Git LFS behavior.

@@ -5,9 +5,11 @@ import sys
 import tomllib
 from pathlib import Path
 
+from packaging.licenses import InvalidLicenseExpression, canonicalize_license_expression
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from pygments.lexers import get_lexer_by_name, get_lexer_for_filename, guess_lexer
+from pygments.lexers.haskell import HaskellLexer
 from pygments.lexers.python import PythonLexer
 from pygments.token import Comment
 from pygments.util import ClassNotFound
@@ -17,6 +19,82 @@ INLINE_METADATA = re.compile(
     r"^# /// (?P<type>[a-zA-Z0-9-]+)\n(?P<content>(?:^#(?: .*)?\n)*)^# ///$",
     re.MULTILINE,
 )
+
+
+HASKELL_PRAGMAS = frozenset("""
+    ANN CTYPE COMPLETE CORE DEPRECATED GENERATED INCOHERENT INLINE INLINABLE
+    LANGUAGE LINE COLUMN MINIMAL NOINLINE NOUNPACK OPAQUE OPTIONS OPTIONS_GHC
+    OPTIONS_HADDOCK OVERLAPPABLE OVERLAPPING OVERLAPS RULES SCC SOURCE SPECIALISE
+    SPECIALISE_INLINE SPECIALIZE SPECIALIZE_INLINE UNPACK WARNING
+""".split())
+HASKELL_NULLARY_PRAGMAS = frozenset({
+    "INCOHERENT", "NOUNPACK", "OVERLAPPABLE", "OVERLAPPING", "OVERLAPS", "SOURCE", "UNPACK",
+})
+HASKELL_MODULE_NOTICE = re.compile(
+    r"\{-\s*\|[ \t]*\n"
+    r"[ \t]*Module[ \t]*:[ \t]*(?P<module>[A-Z][\w.']*)[ \t]*\n"
+    r"[ \t]*Copyright[ \t]*:[ \t]*(?:Copyright[ \t]+\(C\)|©)[ \t]*"
+    r"\d{4}(?:-\d{4})?[ \t]+\S[^\n]*\n"
+    r"[ \t]*License[ \t]*:[ \t]*(?P<license>[^\n]+)\n"
+    r"(?:(?!\{-|-\})[\s\S])*-\}"
+)
+
+
+def haskell_pragma_end(source: str, offset: int) -> int:
+    """Recognize a complete GHC pragma at a lexer-confirmed comment opener."""
+    if not source.startswith("{-#", offset):
+        return offset
+    end = source.find("-}", offset + 3)
+    if end < 0 or source[end - 1] != "#" or "{-" in source[offset + 3:end]:
+        return offset
+    parts = source[offset + 3:end - 1].strip().split(maxsplit=1)
+    if not parts or parts[0].upper() not in HASKELL_PRAGMAS:
+        return offset
+    name = parts[0].upper()
+    body = parts[1] if len(parts) == 2 else ""
+    if name in HASKELL_NULLARY_PRAGMAS:
+        valid = not body
+    elif name == "LANGUAGE":
+        valid = bool(re.fullmatch(r"[A-Z][A-Za-z0-9_]*(?:\s*,\s*[A-Z][A-Za-z0-9_]*)*", body))
+    elif name in {"OPTIONS", "OPTIONS_GHC", "OPTIONS_HADDOCK"}:
+        valid = body.startswith("-")
+    else:
+        valid = bool(body)
+    return end + 2 if valid else offset
+
+
+def haskell_module_notice(source: str) -> range:
+    """Locate a leading structured Haddock copyright and license notice."""
+    start = len(source) - len(source.lstrip())
+    while (end := haskell_pragma_end(source, start)) > start:
+        start = end + len(source[end:]) - len(source[end:].lstrip())
+    notice = HASKELL_MODULE_NOTICE.match(source, start)
+    if not notice:
+        return range(0)
+    license_expression = notice["license"].strip()
+    if license_expression == "GNU GPL, version 2 or above":
+        license_expression = "GPL-2.0-or-later"
+    try:
+        canonicalize_license_expression(license_expression)
+    except InvalidLicenseExpression:
+        return range(0)
+    if not re.match(r"\s*module\s+" + re.escape(notice["module"]) + r"(?=[\s(])", source[notice.end():]):
+        return range(0)
+    return range(*notice.span())
+
+
+def unchanged_haskell_notice(source: str, old_mode: bytes, old_blob: bytes) -> range:
+    """Keep only an already tracked, unchanged legal header, not arbitrary inherited prose."""
+    notice = haskell_module_notice(source)
+    if not notice or not old_mode.startswith(b":100") or not old_blob.strip(b"0"):
+        return range(0)
+    old_source = subprocess.check_output(["git", "cat-file", "blob", old_blob]).decode(
+        "utf-8", errors="surrogateescape"
+    ).replace("\r\n", "\n")
+    previous = haskell_module_notice(old_source)
+    if previous and source[notice.start:notice.stop] == old_source[previous.start:previous.stop]:
+        return notice
+    return range(0)
 
 
 def script_metadata_range(source: str) -> range:
@@ -83,7 +161,7 @@ def main() -> int:
     heads = merge_heads()
     failed = False
     for header, raw_path in zip(records[::2], records[1::2]):
-        _, mode, _, blob, _ = header.split()
+        old_mode, mode, old_blob, blob, _ = header.split()
         if not mode.startswith(b"100"):
             continue
         if any(blob_in(head, raw_path) == blob for head in heads):
@@ -120,10 +198,20 @@ def main() -> int:
             if isinstance(lexer, PythonLexer) and path.suffix not in {".sage", ".pyi"}
             else range(0)
         )
+        is_haskell = isinstance(lexer, HaskellLexer)
+        legal_notice = unchanged_haskell_notice(source, old_mode, old_blob) if is_haskell else range(0)
+        haskell_exempt_until = 0
         metadata_started = False
         for offset, token, value in lexer.get_tokens_unprocessed(source):
             if token not in Comment or token in Comment.Preproc or token in Comment.PreprocFile:
                 continue
+            if is_haskell and token in Comment.Multiline:
+                if offset == legal_notice.start and value == "{-" and legal_notice:
+                    haskell_exempt_until = legal_notice.stop
+                elif value == "{-" and offset >= haskell_exempt_until:
+                    haskell_exempt_until = haskell_pragma_end(source, offset)
+                if offset < haskell_exempt_until and offset + len(value) <= haskell_exempt_until:
+                    continue
             if offset == metadata.start:
                 metadata_started = True
             if metadata_started and offset in metadata:
