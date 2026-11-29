@@ -38,9 +38,7 @@ def _reject(message: str) -> NoReturn:
 
 
 def _git_output(target: Path, *args: str, stdin: str | None = None) -> str:
-    return subprocess.run(
-        ["git", *args], cwd=target, input=stdin, text=True, stdout=subprocess.PIPE, check=True
-    ).stdout.strip()
+    return subprocess.run(["git", *args], cwd=target, input=stdin, text=True, stdout=subprocess.PIPE, check=True).stdout.strip()
 
 
 def _require_managed_gate(target: Path) -> None:
@@ -51,7 +49,7 @@ def _require_managed_gate(target: Path) -> None:
     if not hook.is_file() or not os.access(hook, os.X_OK) or not exemption.is_file():
         _reject("no installed ai-review-ci pre-commit gate; commit normally with `git commit`.")
     result = subprocess.run(
-        ["sh", "-e", "-c", '. "$1"; qc_should_gate', str(hook), str(exemption)],
+        ["sh", "-e", "-c", '. "$1"; qc_should_gate pre-commit', str(hook), str(exemption)],
         cwd=target,
     )
     if result.returncode != 0:
@@ -61,7 +59,13 @@ def _require_managed_gate(target: Path) -> None:
 def _candidate_gate(target: Path, tree: str, base: str) -> int:
     """Evaluate the exact staged tree without exposing the caller's checkout or index."""
     ignored_runtime = _git_output(
-        target, "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z",
+        target,
+        "ls-files",
+        "--others",
+        "--ignored",
+        "--exclude-standard",
+        "--directory",
+        "-z",
     )
     local_git_vars = set(_git_output(target, "rev-parse", "--local-env-vars").splitlines())
     env = {key: value for key, value in os.environ.items() if key not in local_git_vars}
@@ -69,15 +73,22 @@ def _candidate_gate(target: Path, tree: str, base: str) -> int:
         checkout = Path(tmp) / "candidate"
         subprocess.run(
             ["git", "worktree", "add", "--detach", "--no-checkout", str(checkout), base],
-            cwd=target, env=env, check=True,
+            cwd=target,
+            env=env,
+            check=True,
         )
         try:
             subprocess.run(
-                ["git", "read-tree", "--reset", "-u", tree], cwd=checkout, env=env, check=True,
+                ["git", "read-tree", "--reset", "-u", tree],
+                cwd=checkout,
+                env=env,
+                check=True,
             )
             recipe = subprocess.run(
                 ["just", "--show", "test-commit"],
-                cwd=checkout, env=env, stdout=subprocess.DEVNULL,
+                cwd=checkout,
+                env=env,
+                stdout=subprocess.DEVNULL,
             )
             if recipe.returncode != 0:
                 _reject("the staged candidate has no runnable test-commit recipe.")
@@ -96,14 +107,19 @@ def _candidate_gate(target: Path, tree: str, base: str) -> int:
         finally:
             subprocess.run(
                 ["git", "worktree", "remove", "--force", str(checkout)],
-                cwd=target, env=env, check=True,
+                cwd=target,
+                env=env,
+                check=True,
             )
 
 
 def _head(target: Path) -> str:
     result = subprocess.run(
         ["git", "rev-parse", "--verify", "--quiet", "HEAD"],
-        cwd=target, text=True, stdout=subprocess.PIPE, check=False,
+        cwd=target,
+        text=True,
+        stdout=subprocess.PIPE,
+        check=False,
     )
     if result.returncode == 1:
         return ""
@@ -146,8 +162,11 @@ def red_commit(
     tree = _git_output(target, "write-tree")
     head = _head(target)
     base = head or _git_output(
-        target, "commit-tree", _git_output(target, "mktree", stdin=""),
-        "-m", "Temporary empty baseline for red proof",
+        target,
+        "commit-tree",
+        _git_output(target, "mktree", stdin=""),
+        "-m",
+        "Temporary empty baseline for red proof",
     )
     if _candidate_gate(target, tree, base) == 0:
         _reject("the commit gate PASSED, so this is not a red proof. A red proof is a test that genuinely fails because the bug is unfixed. Commit normally with `git commit`.")
