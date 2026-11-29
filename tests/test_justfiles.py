@@ -792,7 +792,10 @@ def test_qc_file_selection_fails_loudly_when_exclusion_lookup_fails(
     [("python.just", "_python-qc-files"), ("sage.just", "_sage-mypy")],
 )
 def test_mypy_python_discovery_propagates_git_diff_failure(
-    tmp_path: pathlib.Path, failure: str, justfile_name: str, recipe: str,
+    tmp_path: pathlib.Path,
+    failure: str,
+    justfile_name: str,
+    recipe: str,
 ) -> None:
     project = tmp_path / "project"
     project.mkdir()
@@ -828,7 +831,9 @@ def test_mypy_python_discovery_propagates_git_diff_failure(
     [("python.just", "_python-qc-files"), ("sage.just", "_sage-mypy")],
 )
 def test_mypy_python_discovery_rejects_unresolved_explicit_base(
-    tmp_path: pathlib.Path, justfile_name: str, recipe: str,
+    tmp_path: pathlib.Path,
+    justfile_name: str,
+    recipe: str,
 ) -> None:
     project = tmp_path / "project"
     project.mkdir()
