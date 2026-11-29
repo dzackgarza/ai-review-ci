@@ -4,6 +4,7 @@
 Usage: local-check.py staged|push. Reads blobs from Git, never the working tree.
 The pre-push hook sets AI_REVIEW_CI_PRE_PUSH_REMOTE and leaves the outgoing refs
 on stdin; a manual push check compares HEAD with its tracked upstream.
+GIT_INDEX_FILE is retained because git commit --only supplies a temporary index.
 """
 
 import ast
@@ -13,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
+from functools import cache
 
 MODE = sys.argv[1]
 REMOTE = os.environ.get("AI_REVIEW_CI_PRE_PUSH_REMOTE")
@@ -20,13 +22,15 @@ SYNTAX_SUFFIXES = (".py", ".pyi", ".json", ".toml", ".sage")
 
 
 def parse_sage(candidates: list[tuple[str, str]]) -> int:
-	"""Preparse and compile candidate blobs using the installed Sage runtime."""
+	"""Preparse and compile candidate blobs using the installed Sage runtime.
+
+	Resolve the host launcher before changing directories. Running the tracked
+	helper relative to its own directory also works in the Sage Docker launcher;
+	the caller worktree need not be mounted because blobs use stdin.
+	"""
 	sage = shutil.which(os.environ.get("SAGE_BIN", "sage"))
 	if sage is None:
 		raise ValueError("Sage syntax checking requires executable SAGE_BIN or sage on PATH")
-	# Resolve the launcher on the host before changing directories. Running the
-	# tracked helper relative to its own directory also works in the Sage Docker
-	# launcher; the caller's worktree need not be mounted, as blobs use stdin.
 	return subprocess.run(
 		[os.path.abspath(sage), "check-sage-syntax.py"],
 		input=json.dumps(candidates), text=True,
@@ -39,11 +43,13 @@ def git(*args):
 
 
 def commit_oid(oid):
-	"""Peel a ref to a commit; None for a missing, deleted or non-commit ref."""
+	"""Peel a ref to a commit; None for a missing, deleted or non-commit ref.
+
+	Missing upstreams are normal on new branches, so probing them must never
+	print Git's fatal diagnostic during an otherwise successful check.
+	"""
 	if not oid or set(oid) == {"0"}:
 		return None
-	# Missing upstreams are normal on new branches; probing them must never
-	# print Git's fatal diagnostic during an otherwise successful check.
 	result = subprocess.run(
 		["git", "rev-parse", "--verify", oid + "^" + "{" + "commit" + "}"],
 		stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False,
@@ -52,12 +58,15 @@ def commit_oid(oid):
 
 
 def push_base(commit, remote_oid, remote):
-	"""A local base for the push, found without fetching or walking history."""
+	"""A local base for the push, found without fetching or walking history.
+
+	A manual push check uses the tracked upstream to avoid re-auditing an
+	already-published feature branch from main. With no known remote base,
+	the newest commit bounds initial publication; CI checks the complete tree.
+	"""
 	if remote_oid and (base := commit_oid(remote_oid)):
 		return base
 	if remote_oid is None and (upstream := commit_oid("@{upstream}")):
-		# A manual push check compares with the branch's tracked remote, so an
-		# already-published feature branch is not re-audited from main.
 		return upstream
 	for candidate in (
 		f"refs/remotes/{remote}/HEAD",
@@ -73,8 +82,6 @@ def push_base(commit, remote_oid, remote):
 				continue
 			if base != commit:
 				return base
-	# With no known remote base, the newest commit keeps an initial
-	# publication bounded; CI checks the complete tree.
 	return commit_oid(f"{commit}^")
 
 
@@ -102,6 +109,55 @@ def push_changes():
 	return changes
 
 
+def candidate_blob(path: str, version: str) -> bytes | None:
+	"""Read an optional blob from the candidate, not from the worktree."""
+	ref = "" if version == "index" else version
+	result = subprocess.run(
+		["git", "cat-file", "blob", f"{ref}:{path}"], stdout=subprocess.PIPE,
+		stderr=subprocess.DEVNULL, check=False,
+	)
+	return result.stdout if result.returncode == 0 else None
+
+
+@cache
+def highlight_extensions(version: str) -> frozenset[str]:
+	"""Identify the root grammar's native highlighting inputs, not programs.
+
+	The canonical QC scope already excludes test/highlight; Tree-sitter's own
+	parser suite checks these inputs against the grammar under development.
+	Only a declared grammar with a tracked grammar definition and query qualifies.
+	"""
+	manifest = candidate_blob("tree-sitter.json", version)
+	if manifest is None or candidate_blob("grammar.js", version) is None:
+		return frozenset()
+	try:
+		config = json.loads(manifest)
+	except ValueError:
+		return frozenset()
+	if not isinstance(config, dict) or not isinstance(config.get("grammars"), list):
+		return frozenset()
+	extensions: set[str] = set()
+	for grammar in config["grammars"]:
+		if not isinstance(grammar, dict) or grammar.get("path", ".") != ".":
+			continue
+		query = grammar.get("highlights")
+		file_types = grammar.get("file-types")
+		if not isinstance(query, str) or not isinstance(file_types, list):
+			continue
+		if candidate_blob(query, version) is None:
+			continue
+		extensions.update(f".{kind}" for kind in file_types if isinstance(kind, str))
+	return frozenset(extensions)
+
+
+def is_highlight_input(path: str, version: str) -> bool:
+	return (
+		path.startswith("test/highlight/")
+		and path.endswith((".py", ".pyi", ".sage"))
+		and any(path.endswith(suffix) for suffix in highlight_extensions(version))
+	)
+
+
 def parse(path, content):
 	text = content.decode("utf-8-sig")
 	if path.endswith((".py", ".pyi")):
@@ -114,7 +170,6 @@ def parse(path, content):
 
 try:
 	if MODE == "staged":
-		# GIT_INDEX_FILE is kept: `git commit --only` supplies a temporary index.
 		names = git("diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z")
 		changes = [(os.fsdecode(raw), "index") for raw in names.split(b"\0") if raw]
 	else:
@@ -125,7 +180,7 @@ except (ValueError, UnicodeError, subprocess.CalledProcessError) as error:
 checked = errors = 0
 sage_candidates = []
 for path, version in dict.fromkeys(changes):
-	if not path.endswith(SYNTAX_SUFFIXES):
+	if not path.endswith(SYNTAX_SUFFIXES) or is_highlight_input(path, version):
 		continue
 	try:
 		content = git("show", f":{path}" if version == "index" else f"{version}:{path}")
