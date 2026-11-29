@@ -337,3 +337,73 @@ other documents own.
 | Agent rules, PR lifecycle, review guidelines | `AGENTS.md` |
 | What the system is and how to install it | `README.md` |
 | Test and proof standards | [`automated-reviews` test guidelines](https://github.com/dzackgarza/automated-reviews/blob/main/src/automated_reviews/resources/skills/test-guidelines/SKILL.md) |
+
+
+## Python QC implementation notes
+
+**`setup`.** private recipes (prefix with _ — never run individually)
+
+**`_python-qc-files`.** rg uses 1 for an empty selection. Callers decide whether a selected
+language is required; source-discovery errors still propagate.
+
+**`_mypy`.** Shared stub library, owned here so downstream repos never grow their own.
+
+**`_check-python-project`.** 1. pyproject.toml must exist
+
+**`_check-python-project`.** 2. must target Python >=3.14
+
+**`_check-python-project`.** 3. Check for local QC tool overrides in pyproject.toml sections.
+   These tools' configs are owned by global QC — projects must not set them locally.
+
+**`_check-python-project`.** 4. Check for standalone Python tool config files (also QC overrides)
+
+**`_check-python-project`.** 5. setup.cfg and tox.ini are config-discovery surfaces too, and went unaudited.
+   Each tool's own rules decide which sections count here: mypy reads setup.cfg
+   (mypy.defaults.SHARED_CONFIG_NAMES), import-linter reads setup.cfg, coverage.py
+   reads both. pytest and pyright are absent on purpose — global QC passes them no
+   config, so a project-local one overrides nothing.
+
+**`_check-python-project`.** 6. Tests must exist
+
+**`_normalize`.** ruff rewrites the working tree, so a fix reaches the commit only when it is
+staged again: a staged file whose working tree equals its staged blob is
+restaged after ruff; a partially staged one is named instead.
+
+**`_diff-cover`.** A clone that checked out a feature branch directly has no local `main`, only
+the remote-tracking ref. Both spellings name the same base branch; try each and
+name every one tried when none resolves, rather than reporting only the first.
+
+**`_vulture`.** Whole tree, never the diff. A symbol is dead only if nothing anywhere
+calls it, so a file subset cannot answer the question: every definition
+whose callers sit in an unchanged file reads as unused, and the false
+positives grow as the diff shrinks.
+
+**`_deptry`.** DEP001 sage/fpylll: provided by the Sage interpreter environment, not pip
+dependency definitions (sage.just wiring contract runs projects under
+SAGE_BIN; fpylll ships inside the Sage distribution — extend on first use).
+tree_sitter_sage: first-party inside the tree-sitter-sage repo itself
+(the binding module lives in the QC-excluded generated bindings/ tree);
+consumers declaring tree-sitter-sage resolve it via the module map.
+Harmless for pure-Python repos, which do not import them.
+
+**`_deptry`.** qc-excludes.toml is the single source of truth for never-scanned
+directories; deptry takes path regexes, so literal dots are escaped
+and glob stars widen to `.*`.
+
+**`_deptry`.** deptry scans the whole tree, so every PEP 723 script in it must be excluded, not only the
+ones in this change set: an untouched uv script with inline dependencies otherwise fails
+DEP001 as soon as any other Python file changes.
+
+**`_ast-grep`.** Fail on error-severity findings. Every central rule routes to a POLICY.*
+code and thence to a remediation (enforced in tests/test_policy_index.py);
+there are no non-policy rules. A bridge-burning policy BANS its pattern
+rather than emitting an ignorable warning, so every rule is error-tier and
+blocks here — `error[` matches all of them.
+
+**`_jscpd-python`.** ccn: cyclomatic-complexity threshold. Sage projects pass 15 (lizard's own
+default): mathematical case analysis (axiom stratification, decision
+procedures) is irreducibly branchy; 7 stays the pure-Python default.
+
+**`_jscpd-python`.** lexicon subtrees are declared Sage reflection boundaries; their stub
+verifiers are recursive AST dispatch (dev tooling), not product code.
+Filter the array: lizard -x does not apply to explicitly passed files.

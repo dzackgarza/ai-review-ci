@@ -61,6 +61,7 @@ def hook_source_repo(tmp_path: pathlib.Path) -> pathlib.Path:
     (repo / "scripts").mkdir()
     shutil.copy(ROOT / "scripts" / "local-check.py", repo / "scripts" / "local-check.py")
     shutil.copy(ROOT / "scripts" / "qc-fork-snapshot.py", repo / "scripts" / "qc-fork-snapshot.py")
+    shutil.copy(ROOT / "scripts" / "check-sage-syntax.py", repo / "scripts" / "check-sage-syntax.py")
     shutil.copy(ROOT / "scripts" / "hook-timing.py", repo / "scripts" / "hook-timing.py")
     shutil.copy(ROOT / "scripts" / "check_staged_comments.py", repo / "scripts" / "check_staged_comments.py")
     shutil.copy(ROOT / "pyproject.toml", repo / "pyproject.toml")
