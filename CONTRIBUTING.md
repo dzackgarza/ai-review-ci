@@ -398,6 +398,8 @@ and glob stars widen to `.*`.
 ones in this change set: an untouched uv script with inline dependencies otherwise fails
 DEP001 as soon as any other Python file changes.
 
+**`_aislop`.** The scanner's Python import table is static and can miss standard-library modules or package-to-distribution mappings. Reconcile a Python hallucinated-import diagnostic only when its source import matches the reported location and the Python 3.14 standard-library inventory or installed metadata establishes ownership. Third-party ownership must intersect active, directly declared PEP 621 dependencies; a transitive dependency is not a declaration. Resolve each revision and manifest separately before comparing error signatures. An existing uv lock is read with `--locked` in an isolated environment; otherwise resolve the declared requirements without using the caller environment. Unsupported manifest formats and unproved ownership retain scanner findings. Resolution errors fail the gate, not the underlying project import. No repository-specific import allowlist is introduced.
+
 **`_ast-grep`.** Fail on error-severity findings. Every central rule routes to a POLICY.*
 code and thence to a remediation (enforced in tests/test_policy_index.py);
 there are no non-policy rules. A bridge-burning policy BANS its pattern
