@@ -1,24 +1,21 @@
 """Exercise red-commit against real Git indexes and mutating Just recipes."""
 
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
-from tests.test_red_commit import _git, _red_commit, repo
+from tests.test_red_commit import _git, _red_commit
+from tests.test_red_commit import repo as repo_fixture
+
+repo = repo_fixture
 
 
 def _stage_mutating_gate(repo: Path, *, fails: bool = False) -> None:
-    recipe = (
-        'test-commit:\n'
-        '    @echo "formatter ran"\n'
-        '    @printf "formatted\\n" > source.txt\n'
-        '    @git add source.txt\n'
-        '    @touch formatter-output\n'
-    )
+    recipe = 'test-commit:\n    @echo "formatter ran"\n    @printf "formatted\\n" > source.txt\n    @git add source.txt\n    @touch formatter-output\n'
     if fails:
-        recipe += '    @false\n'
+        recipe += "    @false\n"
     (repo / "justfile").write_text(recipe)
     (repo / "source.txt").write_text("staged source\n")
     _git(repo, "add", "justfile", "source.txt")
@@ -56,6 +53,9 @@ def test_exempt_fork_does_not_execute_mutating_gate(repo: Path, fails: bool) -> 
     _git(repo, "remote", "add", "origin", "https://github.com/dzackgarza/fork.git")
     _git(repo, "config", "ai-review-ci.upstream-owner", "upstream")
     _stage_mutating_gate(repo, fails=fails)
+    recipe = repo / "justfile"
+    recipe.write_text(recipe.read_text().replace("test-commit:", "unrelated:"))
+    _git(repo, "add", "justfile")
     before = _state(repo)
     hook = _git(repo, "hook", "run", "pre-commit")
     assert "fork of upstream" in hook.stderr
@@ -66,6 +66,26 @@ def test_exempt_fork_does_not_execute_mutating_gate(repo: Path, fails: bool) -> 
     assert "QC-exempt" in result.stderr
     assert "formatter ran" not in result.stdout
     assert _state(repo) == before
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_wired_fork_red_commit_uses_isolated_candidate(repo: Path, fails: bool) -> None:
+    _git(repo, "remote", "add", "origin", "https://github.com/dzackgarza/fork.git")
+    _git(repo, "config", "ai-review-ci.upstream-owner", "upstream")
+    _stage_mutating_gate(repo, fails=fails)
+    before = _state(repo)
+    result = _red_commit(repo, "--issue", "444", "-m", "wired fork proof")
+    assert "formatter ran" in result.stdout
+    if not fails:
+        assert result.returncode != 0
+        assert "not a red proof" in result.stderr
+        assert _state(repo) == before
+    else:
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "Red-Proof: #444" in _git(repo, "log", "-1", "--pretty=%B").stdout
+        assert _git(repo, "show", "HEAD:source.txt").stdout == "staged source\n"
+        assert (repo / "source.txt").read_text() == "unstaged source\n"
+        assert not (repo / "formatter-output").exists()
 
 
 def test_mutating_red_gate_commits_only_original_staged_proof(repo: Path) -> None:
@@ -96,7 +116,6 @@ def test_unstaged_red_proof_does_not_authorize_green_index(repo: Path) -> None:
     assert _git(repo, "show", ":source.txt").stdout == "green proof\n"
 
 
-
 def test_initial_red_commit_uses_empty_baseline_without_leaving_worktree(repo: Path) -> None:
     _git(repo, "switch", "--orphan", "initial-red")
     (repo / "justfile").write_text("test-commit:\n    @test ! -f RED\n")
@@ -107,7 +126,6 @@ def test_initial_red_commit_uses_empty_baseline_without_leaving_worktree(repo: P
     assert _git(repo, "rev-list", "--count", "HEAD").stdout.strip() == "1"
     assert _git(repo, "show", "HEAD:RED").stdout == "initial proof\n"
     assert _git(repo, "worktree", "list", "--porcelain").stdout.count("worktree ") == 1
-
 
 
 def test_missing_candidate_gate_is_not_a_red_proof(repo: Path) -> None:
@@ -147,13 +165,14 @@ def _stage_local_runtime_gate(repo: Path, recipe: str) -> None:
     _git(repo, "add", "example.py")
 
 
-@pytest.mark.parametrize("command", [
-    "./.venv/bin/python -m py_compile example.py",
-    "test -x .venv/bin/python",
-])
-def test_missing_ignored_runtime_cannot_authorize_green_candidate(
-    repo: Path, command: str
-) -> None:
+@pytest.mark.parametrize(
+    "command",
+    [
+        "./.venv/bin/python -m py_compile example.py",
+        "test -x .venv/bin/python",
+    ],
+)
+def test_missing_ignored_runtime_cannot_authorize_green_candidate(repo: Path, command: str) -> None:
     _stage_local_runtime_gate(repo, f"test-commit:\n    @{command}\n")
     ordinary = subprocess.run(["just", "test-commit"], cwd=repo, check=False)
     assert ordinary.returncode == 0

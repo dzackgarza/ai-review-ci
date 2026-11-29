@@ -8,12 +8,11 @@ what the hook would actually execute. The caller also checks untracked recipes.
 
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import sys
 import tempfile
-
+from pathlib import Path
 
 GATES = {"test-commit", "test-push"}
 ROOT_NAMES = {"justfile", ".justfile"}
@@ -122,7 +121,9 @@ def recipe_graph(directory, *, candidate=False):
         for key in ("JUST_JUSTFILE", "JUST_WORKING_DIRECTORY", "JUST_CEILING"):
             env.pop(key, None)
     output = subprocess.check_output(
-        ["just", "--ceiling", str(directory), "--dump", "--dump-format", "json"], cwd=directory, env=env,
+        ["just", "--ceiling", str(directory), "--dump", "--dump-format", "json"],
+        cwd=directory,
+        env=env,
     )
     graph = json.loads(output)
     return normalize(graph, directory)
