@@ -5,7 +5,7 @@ set -e
 check_comments() {
     uv run --project "$qc_hook_repo" --locked python "$qc_hook_repo/scripts/check_staged_comments.py"
 }
-qc_should_gate || { check_comments; exit $?; }
+qc_should_gate pre-commit || { check_comments; exit $?; }
 if just test-commit; then
     check_comments
     qc_print_directive pre-commit
