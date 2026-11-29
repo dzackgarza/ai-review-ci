@@ -1,11 +1,4 @@
-# Reusable deterministic acceptance workflow. It runs the consuming repo's
-# standardized test-ci recipe; commit and push tiers remain local hooks.
-# Downstream recipes delegate to the selected ai-review-ci profile.
 name: QC (reusable)
-
-# The workflow executes the selected consuming-repository recipe; all tool
-# ownership stays in the delegated profile justfile.
-
 on:
   workflow_call:
     inputs:
@@ -27,35 +20,52 @@ on:
         required: false
         type: string
         default: main
+      enforcement:
+        description: 'Failure classes that block the workflow: none, correctness, or all'
+        required: false
+        type: string
+        default: none
       run_gh_boundary:
         description: "Run this repository's real GitHub API tests marked pytest.mark.gh_boundary in an isolated token-scoped step"
         required: false
         type: boolean
         default: false
-
+      setup_cache_paths:
+        description: Optional newline-separated paths that setup_recipe fills; cached across runs
+        required: false
+        type: string
+        default: ''
+      setup_cache_key_files:
+        description: Newline-separated repository files whose content decides what setup_recipe fills; their hash keys the setup_cache_paths cache
+        required: false
+        type: string
+        default: ''
+      setup_cache_period:
+        description: Set to iso-week when setup_recipe installs from a rolling source that the key files do not pin; the key then holds the ISO week, so the cache follows the source once a week
+        required: false
+        type: string
+        default: ""
 jobs:
   qc:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      # The suite includes real-boundary tests that read labels via gh
-      # (GET /repos/{owner}/{repo}/labels is issue-scoped). No-mock policy
-      # forbids faking this boundary, so QC reads it for real.
       issues: read
     env:
       QC_TIER: ${{ inputs.tier }}
       QC_PROFILE: ${{ inputs.profile }}
+      QC_ENFORCEMENT: ${{ inputs.enforcement }}
       QC_SETUP_RECIPE: ${{ inputs.setup_recipe }}
       QC_INFRA_REF: ${{ inputs.infra_ref }}
-      # _diff-cover compares changed lines against this ref. A CI checkout is a
-      # detached merge ref with no local `main`, so point at the remote-tracking
-      # base branch (the PR base on PRs, the default branch on pushes).
-      DIFF_COVER_BASE: origin/${{ github.base_ref || github.event.repository.default_branch }}
+      DIFF_COVER_BASE: ${{ github.event_name == 'push' && github.event.before || format('origin/{0}', github.base_ref || github.event.repository.default_branch) }}
+      QC_SETUP_CACHE_PATHS: ${{ inputs.setup_cache_paths }}
+      QC_SETUP_CACHE_KEY_FILES: ${{ inputs.setup_cache_key_files }}
+      QC_SETUP_CACHE_PERIOD: ${{ inputs.setup_cache_period }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
+          submodules: true
       - name: Validate inputs
         run: |
           case "$QC_TIER" in
@@ -63,8 +73,12 @@ jobs:
             *) echo "invalid tier: $QC_TIER" >&2; exit 1 ;;
           esac
           case "$QC_PROFILE" in
-            python|bun|bun-python|bun-playwright|rust|sage) ;;
+            python|bun|bun-python|bun-playwright|rust|sage|docs-and-configs) ;;
             *) echo "invalid profile: $QC_PROFILE" >&2; exit 1 ;;
+          esac
+          case "$QC_ENFORCEMENT" in
+            none|correctness|all) ;;
+            *) echo "invalid enforcement: $QC_ENFORCEMENT" >&2; exit 1 ;;
           esac
           if [[ -n "$QC_SETUP_RECIPE" && "$QC_SETUP_RECIPE" =~ [^A-Za-z0-9_-] ]]; then
             echo "invalid setup_recipe: $QC_SETUP_RECIPE" >&2
@@ -74,91 +88,200 @@ jobs:
             echo "invalid infra_ref: $QC_INFRA_REF" >&2
             exit 1
           fi
-
+          if [[ -n "$QC_SETUP_CACHE_PATHS" && ( -z "$QC_SETUP_RECIPE" || -z "$QC_SETUP_CACHE_KEY_FILES" ) ]]; then
+            echo "setup_cache_paths needs setup_recipe and setup_cache_key_files" >&2
+            exit 1
+          fi
+          if [[ -z "$QC_SETUP_CACHE_PATHS" && -n "$QC_SETUP_CACHE_KEY_FILES" ]]; then
+            echo "setup_cache_key_files needs setup_cache_paths" >&2
+            exit 1
+          fi
+          case "$QC_SETUP_CACHE_PERIOD" in
+            ''|iso-week) ;;
+            *) echo "invalid setup_cache_period: $QC_SETUP_CACHE_PERIOD" >&2; exit 1 ;;
+          esac
+          if [[ -z "$QC_SETUP_CACHE_PATHS" && -n "$QC_SETUP_CACHE_PERIOD" ]]; then
+            echo "setup_cache_period needs setup_cache_paths" >&2
+            exit 1
+          fi
       - name: Clone QC infrastructure
-        # Scaffold justfiles delegate to ~/ai-review-ci/justfiles/<profile>.just.
-        # ai-review-ci's own justfile uses its checkout, so this clone is a
-        # no-op for the self case but keeps the workflow uniform for downstream.
         run: git clone --depth 1 --branch "$QC_INFRA_REF" https://github.com/dzackgarza/ai-review-ci.git "$HOME/ai-review-ci"
-
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.14'
-
       - name: Install uv
         uses: astral-sh/setup-uv@v6
-
+        with:
+          enable-cache: false
       - name: Install just
-        # Use the maintained action's authenticated resolver instead of the
-        # former hand-rolled release lookup, which could hit anonymous API
-        # limits and fail after downloading an error payload.
         uses: extractions/setup-just@v4
         with:
           github-token: ${{ github.token }}
-
+          just-version: '1.59.0'
       - name: Install QC system packages
-        # The QC file-discovery recipes (_python-qc-files etc.) shell out to `rg`.
-        # Dev machines have it on PATH; a bare runner does not, so install it
-        # explicitly — same contract for downstream consumers of this workflow.
-        #
-        # DEBIAN_FRONTEND=noninteractive is passed through sudo, not set on the step:
-        # apt otherwise blocks forever on a conffile or service-restart prompt with
-        # nothing to answer it. Observed on PR #380, where this step sat in_progress
-        # for over twelve hours and did not die when the run was cancelled.
-        # The timeout is the backstop: a package mirror that stalls should fail the
-        # job in minutes, not occupy a runner until the six-hour ceiling.
         timeout-minutes: 5
         run: |
+          set -euo pipefail
+          if [ "$(id -u)" -eq 0 ]; then
+            DEBIAN_FRONTEND=noninteractive apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends sudo
+          fi
           sudo DEBIAN_FRONTEND=noninteractive apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pandoc ripgrep
-
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pandoc ripgrep unzip jq
+      - name: Install pandoc-flowmark (pinned)
+        run: |
+          tag=flowmark-3.10.2-4
+          curl -sSL -o /tmp/pandoc-flowmark.tar.gz "https://github.com/dzackgarza/pandoc/releases/download/$tag/$tag-linux-amd64.tar.gz"
+          echo "50ce56aa651ce19e94a7c9f2d0376f3b09510396659f5e39a56fff9f3a83d2a9  /tmp/pandoc-flowmark.tar.gz" | sha256sum -c -
+          tar xzf /tmp/pandoc-flowmark.tar.gz -C /tmp
+          sudo install -m755 "/tmp/$tag-linux-amd64/pandoc-flowmark" /usr/local/bin/pandoc-flowmark
+          pandoc-flowmark --version | head -1
       - name: Install bun
-        # Some QC profiles (and ai-review-ci's own suite) drive JS tooling
-        # configs through bun; node ships on the runner, bun does not.
         uses: oven-sh/setup-bun@v2
-
+      - name: Install node in the job container
+        if: job.container.id != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install Rust in the Sage job container
+        if: job.container.id != ''
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: '1.88.0'
+      - name: Key the project CI environment cache
+        id: setup-cache-key
+        if: inputs.setup_cache_paths != ''
+        run: |
+          mapfile -t key_files < <(grep --invert-match "^[[:space:]]*$" <<< "$QC_SETUP_CACHE_KEY_FILES")
+          digest="$(sha256sum -- "${key_files[@]}" | sha256sum | cut --delimiter " " --fields 1)"
+          period=""
+          if [[ "$QC_SETUP_CACHE_PERIOD" == iso-week ]]; then
+            period="$(date --utc +%G-W%V)-"
+          fi
+          echo "key=qc-setup-${RUNNER_OS}-${QC_SETUP_RECIPE}-${period}${digest}" >> "$GITHUB_OUTPUT"
+      - name: Restore the project CI environment
+        id: setup-cache
+        if: inputs.setup_cache_paths != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ inputs.setup_cache_paths }}
+          key: ${{ steps.setup-cache-key.outputs.key }}
       - name: Provision project CI environment
-        # Ahead of setup-profile, because that step validates the toolchain
-        # this one installs. The sage profile asserts SAGE_BIN is executable
-        # and installs nothing, so with the old order no caller could ever
-        # satisfy it on a runner: Sage had to exist before the only hook
-        # that could provide it ran. Setup-then-validate is also the right
-        # order generally -- a validator that runs first can only pass on
-        # what the image already happened to carry.
         if: inputs.setup_recipe != ''
         run: just "$QC_SETUP_RECIPE"
-
+      - name: Save the project CI environment
+        if: inputs.setup_cache_paths != '' && steps.setup-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ inputs.setup_cache_paths }}
+          key: ${{ steps.setup-cache-key.outputs.key }}
       - name: Install project dependencies
         run: just -f "$HOME/ai-review-ci/ci/runner.just" setup-profile "$QC_PROFILE"
-
+        if: inputs.tier != 'ambient' || inputs.profile != 'sage'
+      - name: Restore prior branch diagnostic snapshot
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: .qc-triage/previous-results.json
+          key: qc-triage-${{ github.ref }}-${{ inputs.profile }}-${{ inputs.tier }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            qc-triage-${{ github.ref }}-${{ inputs.profile }}-${{ inputs.tier }}-
+      - name: Resolve diff base on first branch push
+        if: inputs.tier == 'test-ci'
+        run: |
+          if ! git cat-file -e "$DIFF_COVER_BASE^{commit}" 2>/dev/null; then
+            default_branch="${{ github.event.repository.default_branch }}"
+            git config --global --add safe.directory "$GITHUB_WORKSPACE"
+            git fetch --no-tags origin "+refs/heads/${default_branch}:refs/remotes/origin/${default_branch}"
+            if git show-ref --verify --quiet "refs/remotes/origin/${default_branch}"; then
+              if merge_base="$(git merge-base HEAD "origin/${default_branch}")"; then
+                DIFF_COVER_BASE="$merge_base"
+              elif git rev-parse HEAD^ >/dev/null 2>&1; then
+                DIFF_COVER_BASE="$(git rev-parse HEAD^)"
+              else
+                echo "No usable base commit for CI diff analysis" >&2
+                exit 1
+              fi
+            elif git rev-parse HEAD^ >/dev/null 2>&1; then
+              DIFF_COVER_BASE="$(git rev-parse HEAD^)"
+            else
+              echo "No usable base commit for CI diff analysis" >&2
+              exit 1
+            fi
+            echo "DIFF_COVER_BASE=$DIFF_COVER_BASE" >> "$GITHUB_ENV"
+          fi
       - name: Run QC tier
-        # No GH_TOKEN here (#218): the tier runs every QC recipe and every
-        # npx/uvx tool runner (semgrep, ai-slop, aislop), which must not execute
-        # with the token in their environment. The gh-dependent label tests are
-        # deselected from this run (gh_boundary marker) and run in the isolated
-        # token-scoped step below.
-        #
-        # Environment config (#300): every repo's .envrc is the declared config
-        # surface for constants factored out of code, inheriting the global
-        # ~/.envrc (which sets DIRENV_CONFIGURED_CORRECTLY on dev machines).
-        # Runners have no direnv, so reproduce the same chain for real:
-        # provision the global stub, then source the repo's .envrc into the QC
-        # environment so its constants are actually present — never just stamp
-        # the marker. A missing .envrc is reported by _check-envrc itself.
         run: |
           printf 'export DIRENV_CONFIGURED_CORRECTLY=1\n' > "$HOME/.envrc"
           source_up() { . "$HOME/.envrc"; }  # direnv builtin, mapped for bash
           set -a
           [ -f .envrc ] && . .envrc
           set +a
+          if [[ -n "${TMPDIR:-}" ]]; then
+            mkdir -p "$TMPDIR"
+          fi
           just "$QC_TIER"
-
+      - name: Preserve current diagnostics as next branch baseline
+        if: always()
+        id: triage-snapshot
+        run: |
+          if [ -s .qc-triage/results.json ]; then
+            cp .qc-triage/results.json .qc-triage/previous-results.json
+            echo 'present=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Cache branch diagnostic snapshot
+        if: always() && steps.triage-snapshot.outputs.present == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: .qc-triage/previous-results.json
+          key: qc-triage-${{ github.ref }}-${{ inputs.profile }}-${{ inputs.tier }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Retain development diagnostic triage
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: qc-triage-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.tier }}-${{ inputs.profile }}
+          path: .qc-triage/
+          include-hidden-files: true
+          if-no-files-found: error
+      - name: Retain test runner output
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: test-results-${{ github.run_id }}-${{ github.run_attempt }}
+          path: test-results/
+          if-no-files-found: ignore
+      - name: Retain Semgrep review input produced by the delegated profile
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: semgrep-review-${{ github.sha }}
+          path: .git/ai-review-ci/semgrep/
+          include-hidden-files: true
+          if-no-files-found: warn
       - name: Run gh-boundary tests
-        # Least privilege (#218): an explicit downstream opt-in scopes the
-        # token to this step alone. The canonical Python profile recipe runs
-        # exactly the gh_boundary-marked tests the standard tier deselects.
         env:
           GH_TOKEN: ${{ github.token }}
         run: just -f "$HOME/ai-review-ci/justfiles/python.just" -d . test-gh-boundary
         if: inputs.run_gh_boundary
+      - name: Retain python pytest history
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.tier }}-${{ inputs.profile }}-python-pytest-history
+          path: .ai-review-ci/python/pytest-history/*.jsonl
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 90
+      - name: Retain sage pytest history
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.tier }}-${{ inputs.profile }}-sage-pytest-history
+          path: .ai-review-ci/sage/pytest-history/*.jsonl
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 90
+    container: ${{ inputs.profile == 'sage' && inputs.tier == 'test-ci' && 'ghcr.io/dzackgarza/sage:develop' || '' }}
+    defaults:
+      run:
+        shell: bash

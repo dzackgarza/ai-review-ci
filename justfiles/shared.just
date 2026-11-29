@@ -1,65 +1,72 @@
-# justfile — Cross-language (shared) quality control recipes
-#
-# This file contains QC recipes that are language-agnostic.
-# Language-specific justfiles call this file explicitly and compose its
-# recipes into their `test` chain alongside language-specific recipes.
-#
-# Language justfiles:
-#   python.just  — Python QC (calls this file)
-#   bun.just     — TypeScript QC (calls this file)
-#   rust.just    — Rust QC (calls this file)
-#   sage.just    — SageMath QC (calls this file, delegates to Python)
-#
-# CONFIGS:
-#   tool-configs/semgrep.yml       → semgrep local rules (--config flag)
-#   tool-configs/jscpd.json        → jscpd (--config flag)
-#   tool-configs/slopconfig.yaml   → ai-slop-detector (--config flag)
-
 infra := justfile_directory() / ".."
 configs := infra / "tool-configs"
 artifacts := infra / "tool-artifacts"
 
-# ── Cross-language recipes ────────────────────────────────────────
+[private]
+_local-check mode:
+	@python3 {{infra}}/scripts/local-check.py {{mode}}
 
 _format-structured-text:
 	#!/usr/bin/env bash
 	set -euo pipefail
-	# Strip git env vars the pre-commit hook inherits from `git commit`; left
-	# set, they redirect uvx's git-sourced tool fetch (flowmark) at the host
-	# project's .git and it fails with "Git operation failed".
-	unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR
 	echo "============================="
 	echo "=== Running: structured text formatting ==="
 	echo "# Formats Markdown (flowmark), JSON, and YAML (prettier) before agents spend time on whitespace"
-	# Markdown is formatted by flowmark, NOT prettier. Prettier's CommonMark
-	# formatter corrupts pandoc markdown: it escapes underscores in attribute
-	# paths (path="_includes/x" -> path="\_includes/x"), rewrites emphasis
-	# delimiters (*x* -> _x_), and reformats embedded code blocks. flowmark is
-	# the canonical markdown formatter.
-	# Markdown under a test directory is fixture/spec data (golden inputs and
-	# expected outputs), not authored prose. Reformatting it would rewrite the
-	# very bytes a test asserts on -- corrupting the suite -- so it is never
-	# normalized. This is by artifact kind and applies to every project; the test
-	# directory's own source (e.g. .py) is still linted/type-checked as normal.
+	exclude_dirs_output="$(uv run {{artifacts}}/scripts/read_qc_excludes.py {{configs}}/qc-excludes.toml)"
+	exclude_pathspecs=()
+	if [ -n "$exclude_dirs_output" ]; then
+		while IFS= read -r dir; do
+			exclude_pathspecs+=(":(exclude,glob)**/$dir/**")
+		done <<<"$exclude_dirs_output"
+	fi
+	if just --variables | tr ' ' '\n' | grep -x ai_review_ci_format_scheduled_dirs >/dev/null; then
+		for dir in $(just --evaluate ai_review_ci_format_scheduled_dirs); do
+			exclude_pathspecs+=(":(exclude)$dir")
+		done
+	fi
 	md_files=()
 	data_files=()
 	while IFS= read -r -d '' file; do
 		case "$file" in
 			AGENTS.md|*/AGENTS.md) ;;
+			test/*|*/test/*|tests/*|*/tests/*) ;;
+			assets/attachments/extracted/*|assets/attachments/*_extracted.md) ;;
 			*.md|*.markdown) md_files+=("$file") ;;
 			*.json|*.jsonc|*.yaml|*.yml) data_files+=("$file") ;;
 		esac
-	done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+	done < <(git diff --cached --name-only --diff-filter=ACMR -z -- . "${exclude_pathspecs[@]}")
+	commit_index="${GIT_INDEX_FILE:-}"
+	restage=()
+	partial=()
+	for file in "${md_files[@]}" "${data_files[@]}"; do
+		if git diff --quiet -- "$file"; then
+			restage+=("$file")
+		else
+			partial+=("$file")
+		fi
+	done
+	repository_root="$(git rev-parse --show-toplevel)"
+	unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR
 	if [ "${#md_files[@]}" -eq 0 ] && [ "${#data_files[@]}" -eq 0 ]; then
 		echo "No staged Markdown, JSON, or YAML files found"
 		exit 0
 	fi
 	if [ "${#md_files[@]}" -gt 0 ]; then
-		uvx --from 'git+https://github.com/dzackgarza/flowmark.git' flowmark \
-			--inplace --nobackup --semantic --no-respect-gitignore "${md_files[@]}"
+		printf '%s\0' "${md_files[@]}" | xargs -0 \
+			uvx --from 'git+https://github.com/dzackgarza/flowmark.git' flowmark \
+			--inplace --nobackup --semantic --no-respect-gitignore
 	fi
 	if [ "${#data_files[@]}" -gt 0 ]; then
-		npx -y prettier --write --config {{configs}}/prettier-global.json "${data_files[@]}"
+		printf '%s\0' "${data_files[@]}" | xargs -0 \
+			npx -y prettier --write --config {{configs}}/prettier-global.json
+	fi
+	if [ "${#restage[@]}" -gt 0 ]; then
+		printf '%s\0' "${restage[@]}" | GIT_INDEX_FILE="${commit_index:-$(git -C "$repository_root" rev-parse --git-path index)}" \
+			xargs -0 git -C "$repository_root" add --
+	fi
+	if [ "${#partial[@]}" -gt 0 ]; then
+		echo "WARNING: formatted but not staged, since these files have unstaged changes:" >&2
+		printf '  %s\n' "${partial[@]}" >&2
 	fi
 
 _semgrep-autofix:
@@ -67,32 +74,60 @@ _semgrep-autofix:
 	set -euo pipefail
 	echo "============================="
 	echo "=== Running: semgrep auto-fix ==="
-	echo "# Applies Semgrep autofixes; CI-tier Semgrep verification owns remaining findings"
+	echo "# Applies Semgrep autofixes to the staged files; the ambient tier scans the whole tree"
 	exclude_dirs_output="$(uv run {{artifacts}}/scripts/read_qc_excludes.py {{configs}}/qc-excludes.toml)"
-	exclude_dirs=()
+	exclude_pathspecs=(":(exclude,glob)**/*.html")
+	exclude_args=("--exclude=*.html" "--exclude=**/*.html")
 	if [ -n "$exclude_dirs_output" ]; then
-		mapfile -t exclude_dirs <<<"$exclude_dirs_output"
+		while IFS= read -r dir; do
+			exclude_pathspecs+=(":(exclude,glob)**/$dir/**")
+			exclude_args+=("--exclude=$dir")
+		done <<<"$exclude_dirs_output"
 	fi
-	exclude_args=()
-	for dir in "${exclude_dirs[@]}"; do
-		exclude_args+=("--exclude=$dir")
-	done
-	exclude_args+=("--exclude=*.html")
-	exclude_args+=("--exclude=**/*.html")
-	if uvx --from semgrep semgrep scan \
+	if just --variables | tr ' ' '\n' | grep -x ai_review_ci_format_scheduled_dirs >/dev/null; then
+		for dir in $(just --evaluate ai_review_ci_format_scheduled_dirs); do
+			exclude_pathspecs+=(":(exclude)$dir")
+		done
+	fi
+	staged_manifest="$(mktemp -t semgrep-autofix-staged.XXXXXX)"
+	git diff --cached --name-only --diff-filter=ACMR -z -- . "${exclude_pathspecs[@]}" >"$staged_manifest"
+	if [ ! -s "$staged_manifest" ]; then
+		rm -f -- "$staged_manifest"
+		echo "semgrep autofix: no staged files."
+		exit 0
+	fi
+	restage=()
+	while IFS= read -r -d '' file; do
+		if git diff --quiet -- "$file"; then
+			restage+=("$file")
+		fi
+	done <"$staged_manifest"
+	scan_log="$(mktemp -t semgrep-autofix.XXXXXX)"
+	trap 'rm -f -- "$scan_log" "$staged_manifest"' EXIT
+	if xargs -0 "{{artifacts}}/scripts/semgrep-with-qc-ignores.sh" \
+		"{{artifacts}}/scripts/read_qc_excludes.py" \
+		"{{configs}}/qc-excludes.toml" \
+		-- \
+		uvx --from semgrep semgrep scan \
 		--config={{configs}}/semgrep.yml \
 		--config=p/ci \
 		--exclude=codeql-db \
 		"${exclude_args[@]}" \
 		--scan-unknown-extensions \
-		--autofix; then
-		:
+		--autofix <"$staged_manifest" >"$scan_log" 2>&1; then
+		grep -E '^(Ran [0-9]+ rules|.*files? (modified|left unchanged) by autofix)' "$scan_log" || true
+		findings="$(grep -cE '^\s+❯❯❱ ' "$scan_log" || true)"
+		echo "semgrep autofix: ${findings:-0} advisory finding group(s); CI-tier verification owns them"
+		if [ "${#restage[@]}" -gt 0 ]; then
+			printf '%s\0' "${restage[@]}" | xargs -0 git add --
+		fi
 	else
 		ec=$?
 		echo ""
 		echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
 		echo "  ERROR: semgrep auto-fix failed to run."
 		echo "  Fix the QC tooling or Semgrep invocation before rerunning project checks."
+		cat "$scan_log"
 		echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
 		"{{artifacts}}/scripts/emit-triage-directive.sh"
 		exit $ec
@@ -110,7 +145,6 @@ _check-envrc:
 	echo "=== Running: environment config check ==="
 	echo "# Validates .envrc presence and env var hygiene"
 	failed=0
-	# 1. .envrc must exist
 	if [ ! -f ".envrc" ]; then
 		echo "ERROR: No .envrc file in project root."
 		echo "       Create an .envrc with all required environment variables,"
@@ -118,7 +152,6 @@ _check-envrc:
 		"{{artifacts}}/scripts/emit-triage-directive.sh"
 		exit 1
 	fi
-	# 2. DIRENV_CONFIGURED_CORRECTLY must be set
 	if [ -z "${DIRENV_CONFIGURED_CORRECTLY:-}" ]; then
 		echo "ERROR: DIRENV_CONFIGURED_CORRECTLY is not set."
 		echo "       The repo's .envrc must either use 'source_up' to inherit"
@@ -131,7 +164,6 @@ _check-envrc:
 		"{{artifacts}}/scripts/emit-triage-directive.sh"
 		exit 1
 	fi
-	# 3. No .env files except *.example templates — real env var definitions belong in .envrc
 	if find . -maxdepth 3 -name '.env*' -not -name '.envrc' -not -name '*.example' -type f -not -path '*/.git/*' -not -path '*/node_modules/*' 2>/dev/null | grep -q .; then
 		echo "ERROR: Found .env files — these are env var definitions that belong in .envrc."
 		find . -maxdepth 3 -name '.env*' -not -name '.envrc' -not -name '*.example' -type f -not -path '*/.git/*' -not -path '*/node_modules/*' 2>/dev/null
@@ -139,7 +171,6 @@ _check-envrc:
 		"{{artifacts}}/scripts/emit-triage-directive.sh"
 		exit 1
 	fi
-	# 4. Shell scripts must not define env vars via 'export VAR=value'
 	for script in $(find . -maxdepth 3 -name '*.sh' -type f -not -path '*/.git/*' -not -path '*/node_modules/*' 2>/dev/null); do
 		if grep -n '^[[:space:]]*export [A-Za-z_][A-Za-z0-9_]*=' "$script" 2>/dev/null; then
 			echo "ERROR: $script defines environment variables via 'export VAR=value'."
@@ -149,7 +180,6 @@ _check-envrc:
 			exit 1
 		fi
 	done
-	# 5. Justfile must not define env vars — they belong in .envrc
 	for jf in "justfile" "Justfile"; do
 		[ ! -f "$jf" ] && continue
 		if grep -n '^export ' "$jf" 2>/dev/null; then
@@ -181,8 +211,6 @@ _check-no-local-qc-override:
 	echo "=== Running: local QC override detection ==="
 	echo "# Detects local config files that would override or duplicate global QC"
 	failed=0
-	# Shared tool configs that must NOT exist in project root.
-	# Global QC owns these tool configs — local copies are forbidden overrides.
 	for config in \
 		semgrep.yml \
 		.jscpd.json \
@@ -250,49 +278,35 @@ _ensure-qc-repo-current:
 _semgrep:
 	#!/usr/bin/env bash
 	set -euo pipefail
+	source "{{artifacts}}/scripts/heavy-gate-lock.sh"
 	echo "============================="
 	echo "=== Running: semgrep security pattern verification ==="
 	echo "# Static analysis for code quality and fraud patterns after normalization"
-	# #214: with no project .semgrepignore, semgrep falls back to its bundled
-	# default template, which excludes tests/ — silently killing the
-	# test-antipattern rules (py-no-monkeypatch and its NO_MOCK_PROOF /
-	# NO_SKIP_MASK siblings) that are designed to fire IN test files. Ship the
-	# QC-authoritative ignore set from the single-source-of-truth exclusion list
-	# (vendor/generated dirs only — it does NOT list tests/) so tests/ is scanned.
-	# This also overrides any repo-committed .semgrepignore for the scan
-	# (no-repo-writable-QC-suppression). Restore prior state on exit.
-	# "a tracked file pre-existed" and "we made a backup" are DISTINCT facts.
-	# The restore trap must never conflate them: an empty backup handle must
-	# not license rm-ing a tracked file we did not create. Back up BEFORE the
-	# overwrite below and fail loud if the backup cannot be made, rather than
-	# proceeding into a trap that could delete the user's tracked file.
-	ignore_file=".semgrepignore"
-	had_preexisting=0
-	ignore_backup=""
-	if [ -e "$ignore_file" ]; then
-		had_preexisting=1
-		if ! ignore_backup="$(mktemp)" || ! cp "$ignore_file" "$ignore_backup"; then
-			echo ""
-			echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
-			echo "  ERROR: failed to back up the existing $ignore_file."
-			echo "  Aborting before the QC exclude set overwrites it — the tracked file is untouched."
-			echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+	if revision="$(git rev-parse --verify HEAD 2>/dev/null)" && [ -z "$(git status --porcelain)" ]; then
+		report_dir="$(git rev-parse --git-path ai-review-ci/semgrep)/$revision"
+	else
+		if ! report_dir="$(mktemp -d -t ai-review-ci-semgrep.XXXXXX)"; then
+			echo "ERROR: semgrep cannot allocate its required review report directory" >&2
 			"{{artifacts}}/scripts/emit-triage-directive.sh"
 			exit 1
 		fi
 	fi
-	restore_semgrepignore() {
-		if [ "$had_preexisting" -eq 1 ]; then
-			# A tracked file pre-existed: restore it, never remove it.
-			mv -f "$ignore_backup" "$ignore_file"
+	mkdir -p "$report_dir"
+	report_dir="$(cd "$report_dir" && pwd -P)"
+	rm -f "$report_dir/head.raw.json" "$report_dir/head.json" "$report_dir/base.raw.json"
+	echo "semgrep review reports: $report_dir"
+	scan_semgrep() {
+		if "{{artifacts}}/scripts/semgrep-with-qc-ignores.sh" \
+			"{{artifacts}}/scripts/read_qc_excludes.py" \
+			"{{configs}}/qc-excludes.toml" \
+			-- uvx --from semgrep semgrep scan "$@"; then
+			return 0
 		else
-			# We created it ourselves; removing it is safe.
-			rm -f "$ignore_file"
+			local rc=$?
+			"{{artifacts}}/scripts/emit-triage-directive.sh" >&2
+			return "$rc"
 		fi
 	}
-	trap restore_semgrepignore EXIT
-	uv run {{artifacts}}/scripts/read_qc_excludes.py {{configs}}/qc-excludes.toml > "$ignore_file"
-	printf '%s\n' '*.html' '**/*.html' >> "$ignore_file"
 	if [[ ${QC_TIER:-} != ambient && -n ${DIFF_COVER_BASE:-} ]] && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
 		if ! git rev-parse --verify "${DIFF_COVER_BASE}^{commit}" >/dev/null 2>&1; then
 			echo "ERROR: semgrep: DIFF_COVER_BASE does not resolve: $DIFF_COVER_BASE" >&2
@@ -318,15 +332,21 @@ _semgrep:
 			esac
 			return 0
 		}
+		changed_manifest="$(mktemp)"
+		trap 'rm -f "$changed_manifest"' EXIT
+		git diff --name-only --diff-filter=ACMR -z "${DIFF_COVER_BASE}...HEAD" -- . > "$changed_manifest"
 		changed_files=()
 		while IFS= read -r -d '' file; do
 			[[ -f "$file" ]] || continue
 			is_excluded_qc_path "$file" && continue
 			is_semgrep_pr_target "$file" || continue
 			changed_files+=("$file")
-		done < <(git diff --name-only --diff-filter=ACMR -z "${DIFF_COVER_BASE}...HEAD" -- .)
+		done < "$changed_manifest"
+		rm -f "$changed_manifest"
 		if [ ${#changed_files[@]} -eq 0 ]; then
 			echo "semgrep: no changed authored files."
+			uv run {{artifacts}}/scripts/semgrep_report.py --empty-output "$report_dir/head.raw.json" --base "$DIFF_COVER_BASE"
+			cp "$report_dir/head.raw.json" "$report_dir/head.json"
 			exit 0
 		fi
 		head_json="$(mktemp)"
@@ -335,16 +355,22 @@ _semgrep:
 		cleanup_semgrep_diff() {
 			rm -f "$head_json" "$base_json"
 			git worktree remove --force "$base_tree" >/dev/null 2>&1 || rm -rf "$base_tree"
-			restore_semgrepignore
 		}
 		trap cleanup_semgrep_diff EXIT
-		uvx --from semgrep semgrep scan \
+		scan_rc=0
+		scan_semgrep \
 			--json \
 			--config={{configs}}/semgrep.yml \
 			--config=p/ci \
 			--exclude=codeql-db \
-			--scan-unknown-extensions \
-			"${changed_files[@]}" > "$head_json"
+			--skip-unknown-extensions \
+			"${changed_files[@]}" > "$head_json" || scan_rc=$?
+		cp "$head_json" "$report_dir/head.raw.json"
+		[ "$scan_rc" -eq 0 ] || exit "$scan_rc"
+		exceptions_rc=0
+		uv run {{artifacts}}/scripts/semgrep_exceptions.py {{configs}}/semgrep-exceptions.toml "$head_json" || exceptions_rc=$?
+		cp "$head_json" "$report_dir/head.json"
+		[ "$exceptions_rc" -le 1 ] || exit "$exceptions_rc"
 		git worktree add --detach "$base_tree" "$DIFF_COVER_BASE" >/dev/null
 		base_files=()
 		for file in "${changed_files[@]}"; do
@@ -353,26 +379,37 @@ _semgrep:
 		if [ ${#base_files[@]} -gt 0 ]; then
 			(
 				cd "$base_tree"
-				uvx --from semgrep semgrep scan \
+				scan_rc=0
+				scan_semgrep \
 					--json \
 					--config={{configs}}/semgrep.yml \
 					--config=p/ci \
 					--exclude=codeql-db \
-					--scan-unknown-extensions \
-					"${base_files[@]}" > "$base_json"
+					--skip-unknown-extensions \
+					"${base_files[@]}" > "$base_json" || scan_rc=$?
+				cp "$base_json" "$report_dir/base.raw.json"
+				exit "$scan_rc"
 			)
 		else
-			printf '{"results":[]}\n' > "$base_json"
+			uv run {{artifacts}}/scripts/semgrep_report.py --empty-output "$base_json" --base "$DIFF_COVER_BASE"
 		fi
-		uv run {{artifacts}}/scripts/semgrep_diff_gate.py --base-json "$base_json" --head-json "$head_json"
+		cp "$base_json" "$report_dir/base.raw.json"
+		uv run {{artifacts}}/scripts/semgrep_diff_gate.py --base-json "$base_json" --base-root "$base_tree" --head-json "$head_json" --head-root .
 		exit 0
 	fi
-	if uvx --from semgrep semgrep scan \
+	scan_rc=0
+	findings_json="$(mktemp)"
+	trap 'rm -f "$findings_json"' EXIT
+	scan_semgrep \
 		--config={{configs}}/semgrep.yml \
 		--config=p/ci \
 		--exclude=codeql-db \
 		--scan-unknown-extensions \
-		--error; then
+		--json-output="$findings_json" || scan_rc=$?
+	cp "$findings_json" "$report_dir/head.raw.json"
+	[ "$scan_rc" -eq 0 ] || exit "$scan_rc"
+	trap 'cp "$findings_json" "$report_dir/head.json"; rm -f "$findings_json"' EXIT
+	if uv run {{artifacts}}/scripts/semgrep_exceptions.py {{configs}}/semgrep-exceptions.toml "$findings_json"; then
 		:
 	else
 		ec=$?
@@ -428,16 +465,11 @@ _ast-grep:
 _vibecheck:
 	#!/usr/bin/env bash
 	set -euo pipefail
-	# Strip git env vars the pre-commit hook inherits from `git commit`; left
-	# set, they redirect uvx's git-sourced tool fetch (vibecheck) at the host
-	# project's .git and it fails with "Git operation failed".
+	source "{{artifacts}}/scripts/heavy-gate-lock.sh"
 	unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR
 	echo "============================="
 	echo "=== Running: vibecheck anti-slop pattern detection ==="
 	echo "# Runs qinnovates/vibecheck-slop-stopper via uvx against the project root"
-	# vibecheck delegates file discovery to ripgrep. Install the QC-owned
-	# exclusions as a temporary project-root .ignore file so ripgrep excludes
-	# user-authored research scripts and notebooks before it parses them.
 	ignore_file=".ignore"
 	had_preexisting_ignore=0
 	ignore_backup=""
@@ -539,7 +571,7 @@ _vibecheck:
 _slop:
 	#!/usr/bin/env bash
 	set -euo pipefail
-	# Preflight: verify the ML model file exists (centrally owned artifact)
+	source "{{artifacts}}/scripts/heavy-gate-lock.sh"
 	model_file="{{artifacts}}/models/slop_classifier.pkl"
 	if [ ! -f "$model_file" ]; then
 		echo "ERROR: ai-slop-detector ML model not found: $model_file"
@@ -551,7 +583,7 @@ _slop:
 	echo "============================="
 	echo "=== Running: ai-slop-detector ML-based quality check ==="
 	echo "# ML classifier for detecting AI-generated code patterns and low-quality implementations"
-	if ! uvx ai-slop-detector "$(pwd -P)" \
+	if uvx ai-slop-detector "$(pwd -P)" \
 		--project \
 		--js \
 		--config {{configs}}/slopconfig.yaml \
@@ -560,6 +592,8 @@ _slop:
 		--ci-claims-strict \
 		--ci-report \
 		--no-color; then
+		:
+	else
 		ec=$?
 		echo ""
 		echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
@@ -577,6 +611,7 @@ _slop:
 _aislop:
 	#!/usr/bin/env bash
 	set -euo pipefail
+	source "{{artifacts}}/scripts/heavy-gate-lock.sh"
 	echo "============================="
 	echo "=== Running: aislop AI-slop quality scan ==="
 	echo "# Runs scanaislop.com's aislop scanner; blocks on error-severity findings (warnings surface but do not block)"
@@ -621,10 +656,6 @@ _aislop:
 		"{{artifacts}}/scripts/emit-triage-directive.sh"
 		exit 1
 	fi
-	# Fail closed on an unexpected-but-parseable schema: if summary.errors /
-	# summary.warnings are not numbers, or diagnostics is not an array, the
-	# numeric guards below would silently fall through and treat the scan as
-	# clean. Treat a schema mismatch as a QC TOOLING failure, not a pass.
 	if ! printf '%s' "$raw_output" | jq -e '(.summary.errors | type == "number") and (.summary.warnings | type == "number") and (.diagnostics | type == "array")' >/dev/null 2>&1; then
 		printf '%s\n' "$raw_output"
 		echo ""
@@ -695,11 +726,6 @@ _aislop:
 		exit 1
 	fi
 
-# ── Config Sync ───────────────────────────────────────────────────
-# Sync qc-excludes.toml into every tool config (biome, eslint, knip,
-# jscpd, slop-scan, pyright, grain, and justfile-rust _rust-qc-files).
-
-# Run this whenever qc-excludes.toml changes.
 _sync-qc-excludes:
 	#!/usr/bin/env bash
 	set -euo pipefail
@@ -707,10 +733,12 @@ _sync-qc-excludes:
 	uv run {{artifacts}}/scripts/sync_qc_excludes.py {{configs}}/qc-excludes.toml
 	echo "Done. Commit the updated configs."
 
-# ── Entry Points ──────────────────────────────────────────────────
+_ambient-semgrep:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	export QC_TIER=ambient
+	just --justfile {{justfile()}} -d . _semgrep
 
-# Push/CI-tier cross-language stack. `_no-bypass` is NOT here — it is a
-# commit-tier check invoked directly by each language's `test-commit` recipe.
 _global-qc: _ensure-qc-repo-current _check-envrc _check-no-local-qc-override _semgrep _ast-grep _vibecheck _slop _aislop
 	#!/usr/bin/env bash
 	set -euo pipefail

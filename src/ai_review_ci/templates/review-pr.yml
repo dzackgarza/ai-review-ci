@@ -1,4 +1,4 @@
-name: PR Review
+name: PR QC
 on:
   pull_request: {}
 jobs:
@@ -9,6 +9,7 @@ jobs:
       issues: read
     with:
       tier: test-ci
+      enforcement: all
       profile: '{{ profile }}'
       infra_ref: '{{ ref }}'
   deterministic-diff:
@@ -52,39 +53,4 @@ jobs:
       issues: read
     with:
       gate: pr-description-checklist
-      profile: '{{ profile }}'
-  general:
-    uses: dzackgarza/ai-review-ci/.github/workflows/_review.yml@{{ ref }}
-    permissions:
-      contents: read
-      security-events: write
-      actions: read
-      pull-requests: write
-      issues: write
-    with:
-      report_type: general
-      scope: diff
-  slop:
-    uses: dzackgarza/ai-review-ci/.github/workflows/_review.yml@{{ ref }}
-    permissions:
-      contents: read
-      security-events: write
-      actions: read
-      pull-requests: write
-      issues: write
-    with:
-      report_type: slop
-      scope: diff
-  thread-resolution:
-    needs:
-      - general
-      - slop
-    uses: dzackgarza/ai-review-ci/.github/workflows/_gates.yml@{{ ref }}
-    permissions:
-      contents: read
-      pull-requests: read
-      actions: read
-      issues: read
-    with:
-      gate: thread-resolution
       profile: '{{ profile }}'
