@@ -33,6 +33,7 @@ jobs:
           enable-cache: false
       - name: Check QC package provisioning in the Sage container
         timeout-minutes: 6
+        shell: bash
         run: |
           set -euo pipefail
           test "$(id -u)" -eq 0
