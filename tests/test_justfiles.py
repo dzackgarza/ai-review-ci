@@ -5321,6 +5321,49 @@ def test_bun_normalize_preserves_generator_output(
         assert "generated-client.js format" in result.stdout + result.stderr
 
 
+@pytest.mark.parametrize("directory", [".claude/worktrees", ".worktrees"])
+def test_biome_checks_current_worktree_but_excludes_nested_worktrees(
+    tmp_path: pathlib.Path, directory: str
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    init_git_repo(project)
+    formatted = "export const value = { x: 1 };\n"
+    unformatted = "export const value={x:1}\n"
+    (project / "app.ts").write_text(formatted)
+    assert run_git(project, "add", "app.ts").returncode == 0
+    commit_without_hooks(project, "base")
+    worktree = project / directory / "feature"
+    added = run_git(project, "-c", "core.hooksPath=/dev/null", "worktree", "add", "--detach", str(worktree))
+    assert added.returncode == 0, added.stdout + added.stderr
+
+    result = run_just(ROOT / "justfiles" / "bun.just", worktree, "_biome")
+    assert result.returncode == 0, result.stdout + result.stderr
+    (worktree / "app.ts").write_text(unformatted)
+    result = run_just(ROOT / "justfiles" / "bun.just", worktree, "_biome")
+    assert result.returncode != 0
+    assert "app.ts format" in result.stdout + result.stderr
+    assert not (worktree / "biome.json").exists()
+
+    result = run_just(ROOT / "justfiles" / "bun.just", project, "_biome")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (worktree / "app.ts").read_text() == unformatted
+    assert not (project / "biome.json").exists()
+
+    assert run_git(worktree, "add", "app.ts").returncode == 0
+    config = ROOT / "tool-configs" / "biome.json"
+    version = json.loads(config.read_text())["$schema"].split("/")[-2]
+    normalized = subprocess.run(
+        [str(ROOT / "tool-artifacts" / "scripts" / "with-central-biome-config.sh"),
+         str(config), "bun", "x", "--package", f"@biomejs/biome@{version}",
+         "biome", "check", "--write", "--unsafe", "app.ts"],
+        cwd=worktree, text=True, capture_output=True, check=False,
+    )
+    assert normalized.returncode == 0, normalized.stdout + normalized.stderr
+    assert (worktree / "app.ts").read_text() == formatted
+    assert not (worktree / "biome.json").exists()
+
+
 def test_biome_still_blocks_unformatted_files(tmp_path: pathlib.Path) -> None:
     project = tmp_path / "biome-project"
     (project / "src").mkdir(parents=True)
