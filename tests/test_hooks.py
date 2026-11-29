@@ -60,6 +60,7 @@ def hook_source_repo(tmp_path: pathlib.Path) -> pathlib.Path:
     shutil.copy(ROOT / "repo-hooks" / "lfs-hooks.sh", target_dir / "lfs-hooks.sh")
     (repo / "scripts").mkdir()
     shutil.copy(ROOT / "scripts" / "local-check.py", repo / "scripts" / "local-check.py")
+    shutil.copy(ROOT / "scripts" / "qc-fork-snapshot.py", repo / "scripts" / "qc-fork-snapshot.py")
     shutil.copy(ROOT / "scripts" / "hook-timing.py", repo / "scripts" / "hook-timing.py")
     shutil.copy(ROOT / "scripts" / "check_staged_comments.py", repo / "scripts" / "check_staged_comments.py")
     shutil.copy(ROOT / "pyproject.toml", repo / "pyproject.toml")
@@ -95,7 +96,7 @@ def test_ai_review_ci_hooks_skip_linked_ai_review_ci_worktrees(
     )
     (worktree / "justfile").write_text(f"{recipe}:\n    @echo should-not-run\n")
 
-    env = git_test_env(PATH=path_with_only(tmp_path, "sh", "git", "readlink", "dirname", "date", "python3", "uv"))
+    env = git_test_env(PATH=path_with_only(tmp_path, "sh", "git", "readlink", "dirname", "date", "python3", "uv", "mktemp", "cat", "rm"))
     result = subprocess.run(
         hook_command(hook_source_repo / hook_dir / hook, worktree),
         cwd=worktree,
@@ -144,7 +145,8 @@ def test_ai_review_ci_hooks_still_run_in_downstream_repos(
 
 
 @pytest.mark.parametrize("installation", ["global", "repo"])
-def test_pre_commit_preserves_pathspec_temporary_index(hook_source_repo: pathlib.Path, tmp_path: pathlib.Path, installation: str) -> None:
+@pytest.mark.parametrize("fork", [False, True])
+def test_pre_commit_preserves_pathspec_temporary_index(hook_source_repo: pathlib.Path, tmp_path: pathlib.Path, installation: str, fork: bool) -> None:
     """The checker reads Git's temporary --only index without mutating other work."""
     hooks_path = hook_source_repo / "repo-hooks"
     if installation == "global":
@@ -156,6 +158,9 @@ def test_pre_commit_preserves_pathspec_temporary_index(hook_source_repo: pathlib
     downstream.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=downstream, env=git_test_env(), check=True)
     (downstream / "justfile").write_text(delegating_justfile(hook_source_repo))
+    if fork:
+        subprocess.run(["git", "remote", "add", "origin", "https://github.com/dzackgarza/fork.git"], cwd=downstream, env=git_test_env(), check=True)
+        _cache_upstream_owner(downstream, "jlevy")
     for key, value in (("user.name", "Test"), ("user.email", "test@example.invalid"), ("commit.gpgsign", "false")):
         subprocess.run(["git", "config", key, value], cwd=downstream, env=git_test_env(), check=True)
     for name in ("sibling.py", "mine.py"):
@@ -209,6 +214,18 @@ def test_pre_commit_preserves_pathspec_temporary_index(hook_source_repo: pathlib
         check=True,
     ).stdout.splitlines() == ["sibling.py"]
 
+    if fork:
+        (downstream / "justfile").write_text("build:\n    @true\n")
+        subprocess.run(["git", "add", "justfile"], cwd=downstream, env=git_test_env(), check=True)
+        mismatch = subprocess.run(
+            ["git", "commit", "--only", "mine.py", "-m", "wired temporary index"],
+            cwd=downstream, env=git_test_env(), text=True, capture_output=True,
+        )
+        assert mismatch.returncode != 0, mismatch.stdout + mismatch.stderr
+        assert "candidate Justfile recipe graph differs" in mismatch.stderr
+        staged = subprocess.check_output(["git", "diff", "--cached", "--name-only"], cwd=downstream, env=git_test_env(), text=True)
+        assert staged.splitlines() == ["justfile", "sibling.py"]
+
 
 def hook_command(hook: pathlib.Path, repo: pathlib.Path) -> list[str]:
     return [str(hook), str(repo), str(repo)] if hook.name == "pre-push" else [str(hook)]
@@ -248,7 +265,7 @@ BYPASS_HOOKS = [
 @pytest.mark.parametrize(("hook_dir", "hook", "recipe"), BYPASS_HOOKS)
 def test_hooks_skip_wiki_repositories(hook_source_repo: pathlib.Path, tmp_path: pathlib.Path, hook_dir: str, hook: str, recipe: str) -> None:
     wiki = _init_downstream(tmp_path / "research.wiki", recipe, "@echo should-not-run")
-    env = git_test_env(PATH=path_with_only(tmp_path, "sh", "git", "readlink", "dirname", "date", "python3", "uv"))
+    env = git_test_env(PATH=path_with_only(tmp_path, "sh", "git", "readlink", "dirname", "date", "python3", "uv", "mktemp", "cat", "rm"))
     result = subprocess.run(hook_command(hook_source_repo / hook_dir / hook, wiki), cwd=wiki, env=env, text=True, capture_output=True, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "should-not-run" not in result.stdout
@@ -258,7 +275,7 @@ def test_hooks_skip_wiki_repositories(hook_source_repo: pathlib.Path, tmp_path: 
 @pytest.mark.parametrize(("hook_dir", "hook", "recipe"), BYPASS_HOOKS)
 def test_hooks_skip_repos_not_under_dzackgarza(hook_source_repo: pathlib.Path, tmp_path: pathlib.Path, hook_dir: str, hook: str, recipe: str) -> None:
     foreign = _init_downstream(tmp_path / "foreign", recipe, "@echo should-not-run", remote="https://github.com/someoneelse/foo.git")
-    env = git_test_env(PATH=path_with_only(tmp_path, "sh", "git", "readlink", "dirname", "date", "python3", "uv"))
+    env = git_test_env(PATH=path_with_only(tmp_path, "sh", "git", "readlink", "dirname", "date", "python3", "uv", "mktemp", "cat", "rm"))
     result = subprocess.run(hook_command(hook_source_repo / hook_dir / hook, foreign), cwd=foreign, env=env, text=True, capture_output=True, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "should-not-run" not in result.stdout
@@ -490,7 +507,7 @@ def test_pre_push_rejects_configured_lfs_without_executable(
 ) -> None:
     repo = _init_downstream(tmp_path / "downstream", "test-push", "@echo should-not-run")
     subprocess.run(["git", "config", "filter.lfs.required", "true"], cwd=repo, env=git_test_env(), check=True)
-    env = git_test_env(PATH=path_with_only(tmp_path, "sh", "git", "readlink", "dirname", "date", "python3", "uv"))
+    env = git_test_env(PATH=path_with_only(tmp_path, "sh", "git", "readlink", "dirname", "date", "python3", "uv", "mktemp", "cat", "rm"))
     result = subprocess.run(
         hook_command(hook_source_repo / "repo-hooks" / "pre-push", repo),
         cwd=repo,
@@ -503,3 +520,97 @@ def test_pre_push_rejects_configured_lfs_without_executable(
     assert result.returncode == 1, result.stdout + result.stderr
     assert "Git LFS is configured but git-lfs is not installed" in result.stderr
     assert "should-not-run" not in result.stdout
+
+
+@pytest.mark.parametrize("mode", ["deleted", "unrelated", "noop"])
+@pytest.mark.parametrize("hook", ["pre-commit", "pre-push"])
+def test_wired_candidate_cannot_be_exempted_by_worktree_justfile(
+    hook_source_repo: pathlib.Path, tmp_path: pathlib.Path, mode: str, hook: str,
+) -> None:
+    remote = tmp_path / "dzackgarza" / "remote.git"
+    remote.parent.mkdir()
+    subprocess.run(["git", "init", "--bare", "-q", str(remote)], env=git_test_env(), check=True)
+    fork = _init_downstream(tmp_path / "fork", "build", "@true", remote=str(remote))
+    _cache_upstream_owner(fork, "jlevy")
+    justfile = fork / "justfile"
+    justfile.write_text(delegating_justfile(hook_source_repo))
+    (fork / "broken.py").write_text("def broken(:\n")
+    env = git_test_env()
+    subprocess.run(["git", "add", "justfile", "broken.py"], cwd=fork, env=env, check=True)
+    stdin = ""
+    if hook == "pre-push":
+        subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "core.hooksPath=/dev/null", "commit", "-qm", "candidate"], cwd=fork, env=env, check=True)
+        sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=fork, env=env, text=True).strip()
+        subprocess.run(["git", "branch", "candidate", sha], cwd=fork, env=env, check=True)
+        stdin = f"refs/heads/candidate {sha} refs/heads/candidate {'0' * 40}\n"
+    if mode == "deleted":
+        justfile.unlink()
+    elif mode == "unrelated":
+        justfile.write_text("build:\n    @true\n")
+    else:
+        justfile.write_text("test-commit:\n    @true\n\ntest-push:\n    @true\n")
+    result = subprocess.run(hook_command(hook_source_repo / "repo-hooks" / hook, fork), cwd=fork, env=env, input=stdin, text=True, capture_output=True, check=False)
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "no local QC gate recipes" not in result.stderr
+    assert "candidate Justfile" in result.stderr or "broken.py" in result.stderr
+
+
+@pytest.mark.parametrize("optional", [False, True])
+@pytest.mark.parametrize("hook", ["pre-commit", "pre-push"])
+def test_imported_candidate_gate_cannot_be_replaced(
+    hook_source_repo: pathlib.Path, tmp_path: pathlib.Path, optional: bool, hook: str,
+) -> None:
+    remote = tmp_path / "dzackgarza" / "remote.git"
+    remote.parent.mkdir()
+    subprocess.run(["git", "init", "--bare", "-q", str(remote)], env=git_test_env(), check=True)
+    fork = _init_downstream(tmp_path / "fork", "build", "@true", remote=str(remote))
+    _cache_upstream_owner(fork, "jlevy")
+    (fork / "justfile").write_text(f'import{"?" if optional else ""} "recipes"\n')
+    (fork / "recipes").write_text(delegating_justfile(hook_source_repo))
+    (fork / "broken.py").write_text("def broken(:\n")
+    env = git_test_env()
+    subprocess.run(["git", "add", "."], cwd=fork, env=env, check=True)
+    stdin = ""
+    if hook == "pre-push":
+        subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "core.hooksPath=/dev/null", "commit", "-qm", "candidate"], cwd=fork, env=env, check=True)
+        sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=fork, env=env, text=True).strip()
+        stdin = f"refs/heads/main {sha} refs/heads/main {'0' * 40}\n"
+    check = hook_command(hook_source_repo / "repo-hooks" / hook, fork)
+    matching = subprocess.run(check, cwd=fork, env=env, input=stdin, text=True, capture_output=True, check=False)
+    assert matching.returncode != 0, matching.stdout + matching.stderr
+    assert "broken.py" in matching.stderr
+    (fork / "recipes").write_text("build:\n    @true\n")
+    replaced = subprocess.run(check, cwd=fork, env=env, input=stdin, text=True, capture_output=True, check=False)
+    assert replaced.returncode != 0, replaced.stdout + replaced.stderr
+    assert "candidate Justfile recipe graph differs" in replaced.stderr
+
+
+def test_outgoing_wired_fork_ref_is_checked_when_head_is_unwired(hook_source_repo: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    remote = tmp_path / "dzackgarza" / "remote.git"
+    remote.parent.mkdir()
+    subprocess.run(["git", "init", "--bare", "-q", str(remote)], env=git_test_env(), check=True)
+    fork = _init_downstream(tmp_path / "fork", "build", "@true", remote=str(remote))
+    _cache_upstream_owner(fork, "jlevy")
+    env = git_test_env()
+    def git(*args: str) -> None:
+        subprocess.run(["git", *args], cwd=fork, env=env, check=True)
+    git("config", "user.name", "Test")
+    git("config", "user.email", "test@example.com")
+    (fork / "justfile").write_text(delegating_justfile(hook_source_repo))
+    (fork / "broken.py").write_text("def broken(:\n")
+    git("add", ".")
+    git("-c", "core.hooksPath=/dev/null", "commit", "-qm", "wired candidate")
+    git("branch", "candidate")
+    git("switch", "-c", "unwired")
+    (fork / "justfile").write_text("build:\n    @true\n")
+    git("rm", "broken.py")
+    git("add", "justfile")
+    git("-c", "core.hooksPath=/dev/null", "commit", "-qm", "unwired head")
+    git("config", "core.hooksPath", str(hook_source_repo / "repo-hooks"))
+    allowed = subprocess.run(["git", "push", "origin", "unwired:refs/heads/unwired"], cwd=fork, env=env, text=True, capture_output=True, check=False)
+    assert allowed.returncode == 0, allowed.stdout + allowed.stderr
+    assert "no local QC gate recipes" in allowed.stderr
+    rejected = subprocess.run(["git", "push", "origin", "unwired:refs/heads/another-unwired", "candidate:refs/heads/candidate"], cwd=fork, env=env, text=True, capture_output=True, check=False)
+    assert rejected.returncode != 0, rejected.stdout + rejected.stderr
+    assert "candidate Justfile recipe graph differs" in rejected.stderr
+    assert subprocess.run(["git", "--git-dir", str(remote), "show-ref", "--verify", "--quiet", "refs/heads/candidate"], env=env, check=False).returncode == 1

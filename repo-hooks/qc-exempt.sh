@@ -87,6 +87,12 @@ qc_should_gate() {
 		case "$qc_parent_owner" in
 			"" | dzackgarza) ;;
 			*)
+				if python3 "$qc_hook_repo/scripts/qc-fork-snapshot.py" "$@"; then
+					return 0
+				else
+					qc_snapshot_status=$?
+					[ "$qc_snapshot_status" -eq 1 ] || exit "$qc_snapshot_status"
+				fi
 				if qc_has_gate_recipes; then
 					return 0
 				fi
