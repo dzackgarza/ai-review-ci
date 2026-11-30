@@ -1,27 +1,39 @@
+> **Planning migration — Spec Kit and itree**
+>
+> Select the work-unit issue with itree. Use Spec Kit to plan and execute the work.
+> The issue body and comments hold the current plan, tasks, progress and evidence.
+> Earlier instructions that assign this work to vault cards or a separate task list
+> identify records to migrate. Match each obligation to its owning issue. Preserve
+> task IDs, order, prerequisites, acceptance criteria and evidence. Verify the transfer
+> on the issue before retiring the old tracker. An open obligation stays open.
+
 # Agent Rules
 
-## Issue-Scoped PR Lifecycle
+## Development is the default phase
 
-Policy, QC, reviewer, workflow, and gate changes must be issue-first.
-Do not accumulate local changes and then invent a PR scope around them.
-The work-unit issue is the draft: keep the story, scope, acceptance criteria, proof obligations, implementation checklist, blocker state, and planning decisions in the issue body or comments.
-Do not open a draft PR to hold planning state.
-Before writing code:
+Produce the intended executable capability and its acceptance behavior first.
+Do not open PRs, write policy prohibitions, profile, optimize, reorganize,
+deduplicate, reduce LOC, refactor styles, or fix unrelated type errors as an
+alternative to completing the active implementation. A CI finding is evidence
+for a later maintenance phase, not a command to interrupt the current one.
 
-- identify the existing triaged issue or create one with the original problem, policy risk, and acceptance criteria;
-- update that issue with the plan, proof obligations, checklist, and expected review evidence before broad implementation continues;
-- keep the PR diff limited to that work-unit issue and its evidence; unrelated reopened issues require separate branches/PRs;
-- open the PR when implementation starts, synthesize its body from the issue acceptance criteria and the Policy Alignment Gate, and refresh that synthesis before review;
-- use the first coherent push to enter the automated PR review loop; `test-ci` and slop review run in parallel so architectural feedback arrives before local polishing drifts;
-- request review only after tests/evidence and adversarial policy review are complete;
-- route returned review feedback through [[pr-feedback-triage/SKILL|pr-feedback-triage]]: every substantive item receives a visible thread- or surface-local disposition, and accepted or modified feedback receives committed, proven remediation before any positive reply.
+Local commit hooks inspect staged-source syntax. Push hooks inspect outgoing committed-tree syntax, rather than an empty post-commit index. Run
+focused tests for the behavior being implemented as needed. Complete suites,
+type analysis, stylistic rules, review and performance diagnostics run on
+GitHub CI and are retained in independently inspectable logs.
 
-If a branch is discovered to contain a broad, untriaged, or policy-poisoned diff, close or abandon the PR rather than trying to salvage it by summary wording.
-Recreate the work from `origin/main` on an issue-scoped branch.
+A stabilized phase requires a deliberate human adoption of a frozen baseline.
+Until then, the issue-first PR lifecycle, PR review and quality-enforcement
+sections later in this document are inactive. There is no implicit promotion
+to stabilization when an agent believes code looks ready.
 
 ## QC Delegation
 
-The stance behind this section — QC is not opt-in, local overrides are banned, a rule is right for all repositories or wrong for all of them — is stated in [CONTRIBUTING.md](./CONTRIBUTING.md). What follows is the mechanics.
+Shared diagnostic implementations remain centralized; consumers delegate
+their local syntax check and CI diagnostics here. Local and CI intentionally
+have different enforcement standards.
+
+- The gates cover reusable code that someone must maintain. One-off computations (computation reports, exploratory scripts, notebooks) are out of scope and are excluded in `tool-configs/qc-excludes.toml`. When a consumer gets findings in a directory of one-off computations, add the directory to that file. Do not fix the code.
 
 - Treat `~/ai-review-ci` as the authoritative QC implementation.
   Downstream repositories carry only thin `test-commit`, `test-push`, and `test-ci` gate recipes that delegate to this repo.
@@ -85,9 +97,39 @@ That analogy is the triage rule: classify every claimed false positive by *whose
 
 4. **Never create per-repo suppression surfaces.** A repo-writable whitelist, ignore file, or override hook is self-service validator silence: the gated agent appends its own finding and pushes.
    All suppression stays in this repo, owner-gated.
+   `ai-review-ci doctor` reports each tracked suppression file it names (`QC_SUPPRESSION_FILES` in `src/ai_review_ci/doctor.py`) as a `qc_suppression` error.
    The boundary-crossing friction is the control.
 
 The one-line test: *if the fact is about an external framework's dispatch, declare it here once; if the fact is about the downstream repo's own types, the repo fixes its types.*
+
+## First-Party Dependencies Are Not Defects
+
+Every component of this system is bespoke, single-user and pre-launch, and internal
+dependencies are routed through GitHub rather than a package index by design. A requirement
+spelled `name @ git+https://github.com/dzackgarza/...`, or a plugin absent from PyPI, is the
+house pattern working as intended — not an unreleased dependency to be removed, pinned to a
+registry, or vendored.
+
+Generic open-source packaging hygiene does not transfer here. "This package is not
+published", "this depends on an unreleased plugin", and "a shared config references a
+first-party tool" are observations about a deliberate architecture, not findings. Before
+writing any of them up, establish that something actually broke.
+
+Do not open an issue that names no observed failure. An issue against QC configuration
+needs the command, the output, and the downstream symptom. Reading a config line and
+inferring a problem from where the package lives is not a finding, and it costs an owner
+the triage that discovers there was never anything to fix.
+
+Establish that the surface is live before proposing changes to it. A config file with no
+reference anywhere in this repository injects nothing into any downstream, whatever it
+contains.
+
+Precedent: `#406` proposed removing a first-party Sage mypy plugin from
+`tool-configs/mypy-sage.ini` as an "unreleased" dependency. It recorded no error, no
+reproducer and no downstream symptom; the plugin is a first-party tool correctly sourced
+from git; and `mypy-sage.ini` turned out to be referenced by nothing, so the injection it
+described could not occur. Closed invalid after twelve days open. The live defect on that
+same path, found by running the gate and reading its output, is `#409`.
 
 ## Semgrep Findings
 
@@ -99,22 +141,37 @@ The one-line test: *if the fact is about an external framework's dispatch, decla
 - A downstream report that “Semgrep found issues about CI files” is a cwd/provenance triage problem until target paths prove otherwise.
   Reproduce the run from the target repository and inspect the exact reported paths before editing rules or suppressions.
 
-## Hook Tiers
+## Hook and CI boundaries
 
-- The three gate boundaries are intentional: `pre-commit` runs `just test-commit`, `pre-push` runs `just test-push`, and required PR CI runs `just test-ci`.
+- test-commit: staged syntax; test-push: outgoing committed syntax; no dependency installation,
+  complete suite, mypy, clippy, formatting, complexity, performance, slop, or
+  PR policy checks.
+- A successful hook run also prints the hook's agent directive: pre-commit prints
+  `hooks/pre-commit.md` and pre-push prints `hooks/pre-push.md` from the ai vault
+  repository (`~/ai`). The directives are version-controlled there; the hooks only
+  print them. A missing document is reported loudly but does not change the gate's
+  verdict. The pre-push directive requires the agent to compare the published work
+  against the review skills it names and remediate before claiming the task complete.
+  The directives are advisory; hooks do not run those reviews locally.
+- Every hook run, in every repository including exempt ones, prints how long its
+  checks took for that one commit or push and appends the measured duration and
+  exit code to `<git-common-dir>/ai-review-ci/timing/hooks.jsonl`.
+  `repo-hooks/hook-timing.sh` and `scripts/hook-timing.py` own this. A failure to
+  record fails the hook.
+- test-ci and ambient: independent checks and full suites that write structured
+  diagnostic artifacts, including failures, without blocking MVP publication.
+- CI diagnostic output is evidence, not a workstream instruction. Failure
+  emitters must not order implementation agents to pivot into remediation,
+  spawn subagents, dump raw logs to users, or seek policy exceptions.
+- Do not remediate unrelated CI debt during a feature implementation. A
+  distinct cleanup/refactoring phase with a fresh agent owns it.
+- A stabilized-phase project may explicitly enforce a frozen baseline. Nothing
+  in a development project's CI output constitutes authorization to add a
+  local gate or mandatory PR review.
 
-- Commit failures are direct local repair and push failures are ordinary project/test repair.
-  Neither enters the PR-feedback triage workflow or requires an independent remediation role.
+# Stabilized-phase policy alignment (inactive for development)
 
-- Slop/style/coverage findings during commit or push indicate a gate-tier or delegation problem.
-  Policy-sensitive findings belong in `test-ci`, where independent anti-golfing triage and PR review run as separate acceptance channels.
-  Do not reinstall hooks or weaken QC until the active hook path, hook contents, and delegated cwd have been verified.
-
-> Optimized tool-use workflow for agents: see [SDL.md](./SDL.md).
-
-# Policy Alignment Gate
-
-Every PR against this repo must reconcile against the burned-bridge policy before review is requested or before it merges.
+Only after explicit stabilization, every PR against this repo must reconcile against the burned-bridge policy before review is requested or before it merges.
 
 Why the burden sits in the definition of done rather than in CI, why an argument for relaxing a rule carries no weight by default, and the PR #143 case where a merged "fix" silenced a detector for every downstream consumer: [CONTRIBUTING.md](./CONTRIBUTING.md).
 
@@ -134,7 +191,7 @@ The `automated-reviews` checkout is the contract.
 Before requesting review or merging, the PR body must state:
 
 - Which `POLICY.*` records the change touches or risks.
-- That no **Invalid local fix** from those records was introduced — no new fallback, runtime default, optional core-state, swallowed error, or partial-success path added to make required work look successful after it should have failed loudly.
+- That no invalid local fix from those records was introduced — no new fallback, runtime default, optional core-state, swallowed error, or partial-success path added to make required work look successful after it should have failed loudly.
 
 Empty and falsy literals are not exceptions.
 A fallback whose value is a placeholder — the canonical `POLICY.FAIL_OPEN` record names `None`, `[]`, `{}`, and `false`; empty strings behave the same way — is a `POLICY.FAIL_OPEN` violation, not "safe boundary normalization."
@@ -142,17 +199,17 @@ Genuinely optional product state is represented as an explicit typed/semantic st
 
 ## Tier 1 — PRs that change the QC tooling itself
 
-Any PR touching `tool-configs/`, the detectors, or QC `justfiles/` additionally must carry an **adversarial regression-lock**:
+Any PR touching `tool-configs/`, the detectors, or QC `justfiles/` also carries an adversarial regression-lock:
 
-- A fixture (`// ruleid:` or equivalent) proving each previously-flagged banned pattern **still fires** after the change.
-  A precision fix narrows by **position** — excluding genuine boolean/control-flow uses — never by **value**. No fallback value is reclassified as safe.
+- A fixture (`// ruleid:` or equivalent) proving each previously-flagged banned pattern still fires after the change.
+  A precision fix narrows by position (excluding genuine boolean/control-flow uses), not by value. No fallback value is reclassified as safe.
 - An explicit statement that the change weakens no `POLICY.*` and converts no true finding into scanner silence.
 
 This is the gate PR #143 would have failed: a `ruleid` fixture on `?? ""` / `?? []` / `?? {}` makes any future empty-literal whitelist a red test.
 
 See `# Review Guidelines` → Evidence Expectations for the reviewer-side counterpart, and the wiki page [Policy Alignment Gate](https://github.com/dzackgarza/ai-review-ci/wiki/Policy-Alignment-Gate) for the full rationale.
 
-# Review Guidelines
+# Stabilized-phase review guidelines (inactive for development)
 
 These are additional requirements for reviewing agent work.
 They do not replace the reviewer’s normal role, repo-specific standards, or technical judgment.
@@ -286,8 +343,7 @@ agent-memory add --scope project --type context --title <title> --content <conte
 agent-memory add --scope project --type reference --title <title> --content <content>
 ```
 
-Plan work is card-backed.
-Create and update plan cards with `agent-memory plan add` and `agent-memory plan update`, not `agent-memory add --type plan`.
+Use Spec Kit to plan each itree work unit. Its GitHub issue owns the current plan, tasks and progress.
 
 Use `agent-memory retrieve <key>`, `agent-memory update <key>`, and `agent-memory delete <key>` for memory CRUD.
 

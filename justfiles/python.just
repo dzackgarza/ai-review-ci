@@ -1,35 +1,10 @@
-# justfile-python — Python-specific quality control
-#
-# Imports cross-language QC recipes from `justfile` (shared) and adds
-# Python-specific recipes. Python projects delegate to this file:
-#   just -f ~/ai-review-ci/justfiles/python.just -d . test-commit
-#
-# Shared recipes (imported from justfile):
-#   _no-bypass, _semgrep, _vibecheck, _slop
-#
-# Python-specific recipes:
-#   _python-qc-files, _python-syntax, _mypy, _normalize (ruff),
-#   _pytest_with_coverage, _diff-cover, _vulture, _deptry,
-#   _import-linter, _ast-grep, _jscpd, _lizard, _codeql
-#
-# WORKFLOW (three-tier):
-#   just test-commit — preflight, normalization, syntax, mypy, bypass check.
-#   just test-push   — commit checks, the full pytest suite, and the cheap
-#                      deterministic gates (deptry, ast-grep).
-#   just test-ci     — push checks plus the threshold metrics (coverage,
-#                      duplication) and the minutes-long import graph.
-#
-# HOOKS: pre-commit blocks on `just test-commit`; pre-push blocks on `just test-push`.
-#   Run `just install-global-hooks` from ~/ai-review-ci to activate them globally.
-#
-# CONFIG: this justfile resolves configs and artifacts from the ai-review-ci repo.
 
 infra := justfile_directory() / ".."
 configs := infra / "tool-configs"
 artifacts := infra / "tool-artifacts"
 justfiles := infra / "justfiles"
+pytest_history := "-p qc_test_history --qc-history-dir .ai-review-ci/python/pytest-history"
 
-# public: print the wiring contract for putting a Python project on this QC
 setup:
 	@echo "Python QC wiring contract (what _check-python-project enforces):"
 	@echo ""
@@ -51,14 +26,12 @@ setup:
 	@echo ""
 	@echo "4. Tests must exist (test_*.py / *_test.py / tests/*.py)."
 	@echo ""
-	@echo "5. Gates: pre-commit runs 'just test-commit' (syntax and mypy);"
-	@echo "   pre-push runs 'just test-push' (adds pytest and the cheap"
-	@echo "   deterministic gates); CI runs 'just test-ci' (threshold metrics)."
-	@echo "   Commit/push failures are direct repair; CI policy findings are triaged."
+	@echo "5. Local commit/push checks inspect staged/outgoing syntax only."
+	@echo "   CI runs the complete suite, typing, formatting and other diagnostic checks."
+	@echo "   Correctness failures block development CI; quality debt remains diagnostic."
 	@echo ""
 	@echo "Sage projects: use sage.just instead ('just -f ~/ai-review-ci/justfiles/sage.just setup')."
 
-# private recipes (prefix with _ — never run individually)
 _python-qc-files:
 	#!/usr/bin/env bash
 	set -euo pipefail
@@ -100,22 +73,30 @@ _python-qc-files:
 	}
 	if [[ ${QC_TIER:-} != ambient ]] && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
 		changed_files=()
+		diff_paths="$(mktemp)"
+		trap 'rm -f -- "$diff_paths"' EXIT
+		git diff --cached --name-only --diff-filter=ACMR -z -- . >"$diff_paths"
 		while IFS= read -r -d '' file; do
 			[[ -f "$file" ]] || continue
 			is_python_qc_target "$file" || continue
 			changed_files+=("$file")
-		done < <(git diff --cached --name-only --diff-filter=ACMR -z -- .)
+		done <"$diff_paths"
 		if [ ${#changed_files[@]} -eq 0 ]; then
 			base_ref="${DIFF_COVER_BASE:-}"
 			if [ -z "$base_ref" ]; then
 				base_ref="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"
 			fi
-			if [ -n "$base_ref" ] && git rev-parse --verify "${base_ref}^{commit}" >/dev/null 2>&1; then
+			if [ -n "$base_ref" ]; then
+				if ! base_commit="$(git rev-parse --verify --end-of-options "${base_ref}^{commit}")"; then
+					printf 'QC diff base does not resolve to a commit: %s\n' "$base_ref" >&2
+					exit 1
+				fi
+				git diff --name-only --diff-filter=ACMR -z "${base_commit}...HEAD" -- . >"$diff_paths"
 				while IFS= read -r -d '' file; do
 					[[ -f "$file" ]] || continue
 					is_python_qc_target "$file" || continue
 					changed_files+=("$file")
-				done < <(git diff --name-only --diff-filter=ACMR -z "${base_ref}...HEAD" -- .)
+				done <"$diff_paths"
 			fi
 		fi
 		if [ ${#changed_files[@]} -gt 0 ]; then
@@ -132,8 +113,6 @@ _python-qc-files:
 		:
 	else
 		status=$?
-		# rg uses 1 for an empty selection. Callers decide whether a selected
-		# language is required; source-discovery errors still propagate.
 		if [ "$status" -ne 1 ]; then
 			exit "$status"
 		fi
@@ -220,20 +199,25 @@ _doctor-preflight:
 _mypy: _install-tools
 	#!/usr/bin/env bash
 	set -euo pipefail
+	source "{{artifacts}}/scripts/test-file-paths.sh"
 	echo "============================="
 	echo "=== Running: mypy type checking ==="
 	echo "# Checks static typing after syntax validation and before lint/style normalization"
+	echo "# Test files are never mypy targets"
 	python_files_output="$(just --justfile {{justfile()}} -d . _python-qc-files)"
 	python_files=()
 	if [ -n "$python_files_output" ]; then
-		mapfile -t python_files <<<"$python_files_output"
+		while IFS= read -r python_file; do
+			is_test_file "$python_file" && continue
+			python_files+=("$python_file")
+		done <<<"$python_files_output"
 	fi
 	if [ "${#python_files[@]}" -eq 0 ]; then
 		echo "mypy: no changed Python files."
 		exit 0
 	fi
-	effective_config="{{configs}}/mypy-global.ini"
-	# Shared stub library, owned here so downstream repos never grow their own.
+	source "{{artifacts}}/scripts/heavy-gate-lock.sh"
+	effective_config="${AI_REVIEW_CI_MYPY_CONFIG:-{{configs}}/mypy-global.ini}"
 	export MYPYPATH="{{infra}}/typings${MYPYPATH:+:$MYPYPATH}"
 	with_args=(--with-editable .)
 	dependency_requirements_output="$(uv run --no-project python "{{artifacts}}/scripts/python_qc_metadata.py" dependency-group-requirements .)"
@@ -270,19 +254,15 @@ _check-python-project:
 	echo "=== Running: Python project preflight check ==="
 	echo "# Validates project structure, Python version target, test presence, and QC config isolation"
 	failed=0
-	# 1. pyproject.toml must exist
 	if [ ! -f "pyproject.toml" ]; then
 		echo "ERROR: Python project must have a pyproject.toml file."
 		failed=1
 	else
-		# 2. must target Python >=3.14
 		if ! grep -qP 'requires-python\s*=\s*"[^"]*3\.14' pyproject.toml 2>/dev/null; then
 			echo "ERROR: pyproject.toml must target Python >=3.14 (requires-python string)."
 			echo "       Add: requires-python = \">=3.14\""
 			failed=1
 		fi
-		# 3. Check for local QC tool overrides in pyproject.toml sections.
-		#    These tools' configs are owned by global QC — projects must not set them locally.
 		for section in \
 			'\[tool\.ruff' \
 			'\[tool\.mypy' \
@@ -302,7 +282,6 @@ _check-python-project:
 			fi
 		done
 	fi
-	# 4. Check for standalone Python tool config files (also QC overrides)
 	for config in ruff.toml .ruff.toml mypy.ini .mypy.ini .coveragerc .importlinter; do
 		if [ -f "$config" ]; then
 			echo "ERROR: Local QC override detected: $config — global QC owns this tool config."
@@ -314,11 +293,6 @@ _check-python-project:
 			failed=1
 		fi
 	done
-	# 5. setup.cfg and tox.ini are config-discovery surfaces too, and went unaudited.
-	#    Each tool's own rules decide which sections count here: mypy reads setup.cfg
-	#    (mypy.defaults.SHARED_CONFIG_NAMES), import-linter reads setup.cfg, coverage.py
-	#    reads both. pytest and pyright are absent on purpose — global QC passes them no
-	#    config, so a project-local one overrides nothing.
 	audit_shared_manifest() {
 		manifest="$1"
 		shift
@@ -337,7 +311,6 @@ _check-python-project:
 	}
 	audit_shared_manifest setup.cfg '\[mypy\]' '\[coverage:' '\[importlinter\]'
 	audit_shared_manifest tox.ini '\[coverage:'
-	# 6. Tests must exist
 	if ! rg --files -g 'test_*.py' -g '*_test.py' -g 'tests/*.py' -g '!*.sage.py' >/dev/null 2>&1; then
 		echo "ERROR: Python project must have tests. No test files found with patterns: test_*.py, *_test.py, tests/*.py"
 		"{{artifacts}}/scripts/emit-test-writing-directive.sh"
@@ -364,26 +337,74 @@ _normalize: _install-tools
 		echo "ruff normalization: no changed Python files."
 		exit 0
 	fi
-	if ! uvx --from ruff ruff check --fix \
+	restage=()
+	partial=()
+	for file in "${python_files[@]}"; do
+		if git diff --cached --quiet -- "$file"; then
+			continue
+		elif git diff --quiet -- "$file"; then
+			restage+=("$file")
+		else
+			partial+=("$file")
+		fi
+	done
+	if uvx --from ruff ruff check --fix \
 		--config {{configs}}/ruff-global.toml \
 		"${python_files[@]}"; then
+		:
+	else
 		ec=$?
 		echo "ERROR: ruff check found issues in project code."
 		"{{artifacts}}/scripts/emit-triage-directive.sh"
 		exit $ec
 	fi
-	if ! uvx --from ruff ruff format \
+	if uvx --from ruff ruff format \
 		--config {{configs}}/ruff-global.toml \
 		"${python_files[@]}"; then
+		:
+	else
 		ec=$?
 		echo "ERROR: ruff format found issues in project code."
 		"{{artifacts}}/scripts/emit-triage-directive.sh"
 		exit $ec
 	fi
+	if [ "${#restage[@]}" -gt 0 ]; then
+		git add -- "${restage[@]}"
+	fi
+	if [ "${#partial[@]}" -gt 0 ]; then
+		echo "WARNING: ruff fixes not staged, since these files have unstaged changes:" >&2
+		printf '  %s\n' "${partial[@]}" >&2
+	fi
 
-_pytest: _install-tools
+_ci-ruff-check:
 	#!/usr/bin/env bash
 	set -euo pipefail
+	mapfile -t python_files < <(just --justfile {{justfile()}} -d . _python-qc-files)
+	[ "${#python_files[@]}" -gt 0 ] || exit 0
+	uvx --from ruff ruff check --config {{configs}}/ruff-global.toml "${python_files[@]}"
+
+_ci-ruff-format:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	mapfile -t python_files < <(just --justfile {{justfile()}} -d . _python-qc-files)
+	[ "${#python_files[@]}" -gt 0 ] || exit 0
+	uvx --from ruff ruff format --check --config {{configs}}/ruff-global.toml "${python_files[@]}"
+
+_python-pytest-history:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	mkdir -p .ai-review-ci
+	ignore=.ai-review-ci/.gitignore
+	if [ ! -e "$ignore" ]; then
+		printf '*\n' >"$ignore"
+	elif ! grep -Fxq -e '*' -e '/python/pytest-history/' "$ignore"; then
+		printf '\n/python/pytest-history/\n' >>"$ignore"
+	fi
+
+_pytest: _install-tools _python-pytest-history
+	#!/usr/bin/env bash
+	set -euo pipefail
+	source "{{artifacts}}/scripts/heavy-gate-lock.sh"
 	echo "============================="
 	echo "=== Running: pytest (push tier — no coverage gate) ==="
 	echo "# Runs the project's own test suite; coverage thresholds are enforced in CI."
@@ -405,7 +426,8 @@ _pytest: _install-tools
 			with_args+=(--with "$requirement")
 		done
 	fi
-	if uvx --python 3.14 --from pytest "${with_args[@]}" pytest; then
+	export PYTHONPATH="{{artifacts}}/pytest_plugins${PYTHONPATH:+:$PYTHONPATH}"
+	if uvx --python 3.14 --from pytest "${with_args[@]}" pytest -p qc_xfail_issues {{pytest_history}}; then
 		:
 	else
 		ec=$?
@@ -414,11 +436,10 @@ _pytest: _install-tools
 		exit $ec
 	fi
 
-# public: isolated real-GitHub boundary tests; caller scopes GH_TOKEN to this recipe
-# and the downstream project owns gh_boundary marker registration and default deselection.
-test-gh-boundary: _install-tools
+test-gh-boundary: _install-tools _python-pytest-history
 	#!/usr/bin/env bash
 	set -euo pipefail
+	source "{{artifacts}}/scripts/heavy-gate-lock.sh"
 	echo "============================="
 	echo "=== Running: pytest gh_boundary tests ==="
 	if ! rg --files tests -g 'test_*.py' -g '*_test.py' -g '!*.sage.py' >/dev/null 2>&1; then
@@ -439,7 +460,8 @@ test-gh-boundary: _install-tools
 			with_args+=(--with "$requirement")
 		done
 	fi
-	if uvx --python 3.14 --from pytest "${with_args[@]}" pytest -m gh_boundary; then
+	export PYTHONPATH="{{artifacts}}/pytest_plugins${PYTHONPATH:+:$PYTHONPATH}"
+	if uvx --python 3.14 --from pytest "${with_args[@]}" pytest -p qc_xfail_issues {{pytest_history}} -m gh_boundary; then
 		:
 	else
 		ec=$?
@@ -448,9 +470,10 @@ test-gh-boundary: _install-tools
 		exit $ec
 	fi
 
-_pytest_with_coverage: _install-tools
+_pytest_with_coverage: _install-tools _python-pytest-history
 	#!/usr/bin/env bash
 	set -euo pipefail
+	source "{{artifacts}}/scripts/heavy-gate-lock.sh"
 	echo "============================="
 	echo "=== Running: pytest with coverage measurement ==="
 	echo "# Runs pytest with coverage.py and generates coverage.xml for diff-cover"
@@ -481,7 +504,8 @@ _pytest_with_coverage: _install-tools
 			with_args+=(--with "$requirement")
 		done
 	fi
-	if uvx --python 3.14 --from coverage "${with_args[@]}" coverage run -m pytest; then
+	export PYTHONPATH="{{artifacts}}/pytest_plugins${PYTHONPATH:+:$PYTHONPATH}"
+	if uvx --python 3.14 --from coverage "${with_args[@]}" coverage run -m pytest -p qc_xfail_issues {{pytest_history}}; then
 		:
 	else
 		ec=$?
@@ -499,7 +523,7 @@ _pytest_with_coverage: _install-tools
 	fi
 	echo "Coverage XML report: $coverage_xml"
 
-_diff-cover: _pytest_with_coverage
+_diff-cover:
 	#!/usr/bin/env bash
 	set -euo pipefail
 	echo "============================="
@@ -514,9 +538,6 @@ _diff-cover: _pytest_with_coverage
 		exit 1
 	fi
 	base="${DIFF_COVER_BASE:-main}"
-	# A clone that checked out a feature branch directly has no local `main`, only
-	# the remote-tracking ref. Both spellings name the same base branch; try each and
-	# name every one tried when none resolves, rather than reporting only the first.
 	compare=""
 	for candidate in "$base" "origin/$base"; do
 		if git rev-parse --verify "$candidate^{commit}" >/dev/null 2>&1; then
@@ -545,10 +566,6 @@ _vulture: _install-tools
 	echo "============================="
 	echo "=== Running: vulture dead code detection ==="
 	echo "# Finds unused code (functions, classes, variables) that can be safely removed"
-	# Whole tree, never the diff. A symbol is dead only if nothing anywhere
-	# calls it, so a file subset cannot answer the question: every definition
-	# whose callers sit in an unchanged file reads as unused, and the false
-	# positives grow as the diff shrinks.
 	all_python_files_output="$(QC_TIER=ambient just --justfile {{justfile()}} -d . _python-qc-files)"
 	all_python_files=()
 	if [ -n "$all_python_files_output" ]; then
@@ -570,7 +587,7 @@ _vulture: _install-tools
 		exit 0
 	fi
 
-	if uvx --python 3.14 --from vulture vulture \
+	if uv run --no-project --python 3.14 --with vulture python "{{artifacts}}/scripts/vulture-frameworks.py" \
 		--config {{configs}}/pyproject.toml \
 		"${python_files[@]}" \
 		"$whitelist_file"; then
@@ -599,17 +616,7 @@ _deptry: _install-tools
 		mapfile -t python_files <<<"$python_files_output"
 	fi
 	package_module_name_map="$(uv run --no-project python "{{artifacts}}/scripts/deptry_package_module_name_map.py" "{{configs}}/pyproject.toml")"
-	# DEP001 sage/fpylll: provided by the Sage interpreter environment, not pip
-	# dependency definitions (sage.just wiring contract runs projects under
-	# SAGE_BIN; fpylll ships inside the Sage distribution — extend on first use).
-	# tree_sitter_sage: first-party inside the tree-sitter-sage repo itself
-	# (the binding module lives in the QC-excluded generated bindings/ tree);
-	# consumers declaring tree-sitter-sage resolve it via the module map.
-	# Harmless for pure-Python repos, which do not import them.
 	deptry_args=(. --package-module-name-map "$package_module_name_map" --ignore DEP002 --per-rule-ignores "DEP001=sage|fpylll|tree_sitter_sage")
-	# qc-excludes.toml is the single source of truth for never-scanned
-	# directories; deptry takes path regexes, so literal dots are escaped
-	# and glob stars widen to `.*`.
 	exclude_dirs_output="$(uv run --no-project python "{{artifacts}}/scripts/read_qc_excludes.py" "{{configs}}/qc-excludes.toml")"
 	exclude_dirs=()
 	if [ -n "$exclude_dirs_output" ]; then
@@ -626,9 +633,13 @@ _deptry: _install-tools
 			deptry_args+=(--known-first-party "$first_party_module")
 		done
 	fi
+	pep723_candidates=("${python_files[@]}")
+	if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+		mapfile -t pep723_candidates < <(git ls-files -- '*.py' | while IFS= read -r file; do [[ -f "$file" ]] && printf '%s\n' "$file"; done)
+	fi
 	pep723_scripts_output=""
-	if [ "${#python_files[@]}" -gt 0 ]; then
-		pep723_scripts_output="$(uv run --no-project python "{{artifacts}}/scripts/python_qc_metadata.py" pep723-scripts "${python_files[@]}")"
+	if [ "${#pep723_candidates[@]}" -gt 0 ]; then
+		pep723_scripts_output="$(uv run --no-project python "{{artifacts}}/scripts/python_qc_metadata.py" pep723-scripts "${pep723_candidates[@]}")"
 	fi
 	if [ -n "$pep723_scripts_output" ]; then
 		mapfile -t pep723_scripts <<<"$pep723_scripts_output"
@@ -666,17 +677,18 @@ _ast-grep: _install-tools
 		echo "ast-grep: no changed Python files."
 		exit 0
 	fi
+	project_rule_arguments=()
+	project_rule_output="$(uv run --project {{infra}} python -m ai_review_ci.project_policy)"
+	if [ -n "$project_rule_output" ]; then
+		mapfile -t project_rule_arguments <<<"$project_rule_output"
+	fi
 	findings_file=$(mktemp)
 	trap 'if [ -e "$findings_file" ]; then rm -f "$findings_file"; fi' EXIT
 	npx -y --package @ast-grep/cli ast-grep scan \
 		--config {{configs}}/sgconfig.yml \
+		"${project_rule_arguments[@]}" \
 		--report-style short \
 		"${python_files[@]}" | tee "$findings_file"
-	# Fail on error-severity findings. Every central rule routes to a POLICY.*
-	# code and thence to a remediation (enforced in tests/test_policy_index.py);
-	# there are no non-policy rules. A bridge-burning policy BANS its pattern
-	# rather than emitting an ignorable warning, so every rule is error-tier and
-	# blocks here — `error[` matches all of them.
 	if grep -q "error\[" "$findings_file"; then
 		echo "Blocking just test-ci: error-severity findings must be resolved against repository audit guidelines."
 		"{{artifacts}}/scripts/emit-triage-directive.sh"
@@ -704,19 +716,18 @@ _jscpd-python:
 		echo "jscpd: no changed Python files."
 		exit 0
 	fi
-	if ! npx -y jscpd \
+	if npx -y jscpd \
 		--config {{configs}}/jscpd.json \
 		--format python \
 		"${python_files[@]}"; then
+		:
+	else
 		ec=$?
 		echo "ERROR: jscpd found code duplication in project."
 		"{{artifacts}}/scripts/emit-triage-directive.sh"
 		exit $ec
 	fi
 
-# ccn: cyclomatic-complexity threshold. Sage projects pass 15 (lizard's own
-# default): mathematical case analysis (axiom stratification, decision
-# procedures) is irreducibly branchy; 7 stays the pure-Python default.
 _lizard-python ccn="7": _install-tools
 	#!/usr/bin/env bash
 	set -euo pipefail
@@ -738,9 +749,6 @@ _lizard-python ccn="7": _install-tools
 		echo "lizard: no changed Python files."
 		exit 0
 	fi
-	# lexicon subtrees are declared Sage reflection boundaries; their stub
-	# verifiers are recursive AST dispatch (dev tooling), not product code.
-	# Filter the array: lizard -x does not apply to explicitly passed files.
 	scan_files=()
 	for python_file in "${python_files[@]}"; do
 		case "$python_file" in */lexicon/*|lexicon/*) continue ;; esac
@@ -770,7 +778,7 @@ _import-linter: _install-tools
 	else
 		ec=$?
 		if [ "$ec" -eq 3 ]; then
-			echo "import-linter: skipped — no first-party packages (single-file modules only; #249)."
+			echo "import-linter: fewer than two first-party packages — package independence is vacuous."
 			exit 0
 		fi
 		echo "ERROR: import-linter could not build the central config for this project."
@@ -793,6 +801,7 @@ _import-linter: _install-tools
 _codeql:
 	#!/usr/bin/env bash
 	set -euo pipefail
+	source "{{artifacts}}/scripts/heavy-gate-lock.sh"
 	echo "============================="
 	echo "=== Running: codeql security analysis ==="
 	echo "# GitHub's static analysis engine for code quality and security vulnerabilities"
@@ -858,42 +867,22 @@ _codeql:
 		print(f"- ... {len(findings) - 50} more findings omitted; see SARIF report above.")
 	PY
 
-# public: COMMIT gate — immediate, directly repairable feedback
 test-commit:
-	#!/usr/bin/env bash
-	set -euo pipefail
-	export AI_REVIEW_CI_FAILURE_MODE=direct
-	just --justfile {{justfile()}} -d . _doctor-preflight _check-python-project _normalize-common _normalize _python-syntax _mypy
-	just -f {{justfiles}}/shared.just -d . _no-bypass
-	echo "Commit quality checks completed"
+    @just -f {{justfiles}}/shared.just -d . _local-check staged
 
-# public: PUSH gate — commit checks, the project-owned test suite, and the
-# deterministic checks a developer can answer without leaving the local loop.
-#
-# A gate belongs here when it names a specific defect at a specific location and
-# costs about a second: banned patterns, missing dependencies, dead code and
-# prose rules. Each reports the same verdict locally and in CI, so discovering
-# it here costs one edit and discovering it there costs a CI round trip.
 test-push:
-	#!/usr/bin/env bash
-	set -euo pipefail
-	export AI_REVIEW_CI_FAILURE_MODE=direct
-	just --justfile {{justfile()}} -d . test-commit _pytest _deptry _ast-grep
-	echo "Push quality checks completed"
+    @just -f {{justfiles}}/shared.just -d . _local-check push
 
-# private: ambient broad-debt audit — not push-blocking for unrelated diffs
-_ambient-python-debt: _lizard-python _vulture
-
-# public: CI gate — push checks plus gameable and long-running acceptance gates
-#
-# What remains here earns it on one of two counts. Coverage, duplication and
-# complexity are threshold metrics: run them in the local loop and they become
-# a number to golf rather than a defect to fix. `_import-linter` builds the
-# whole import graph and takes minutes, which no push gate can carry.
-test-ci:
+_ci-checks:
 	#!/usr/bin/env bash
 	set -euo pipefail
 	export AI_REVIEW_CI_FAILURE_MODE=triage
-	just --justfile {{justfile()}} -d . test-push _pytest_with_coverage _diff-cover _import-linter _jscpd-python
-	just -f {{justfiles}}/shared.just -d . _global-qc
-	echo "CI quality checks completed"
+	just --justfile {{justfile()}} -d . test-commit _pytest_with_coverage _deptry _ast-grep _diff-cover _import-linter _jscpd-python
+
+_ambient-python-debt: _lizard-python _vulture
+
+test-ci:
+    @python3 "{{justfile_directory()}}/../scripts/ci-triage.py" python
+
+ambient:
+    @python3 "{{justfile_directory()}}/../scripts/ci-triage.py" python --tier ambient
