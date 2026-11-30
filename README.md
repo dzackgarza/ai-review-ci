@@ -93,9 +93,11 @@ comments. It recognizes complete GHC pragma delimiters and known directive names
 It also preserves an unchanged, already tracked leading Haddock module header
 containing structured copyright and recognized license fields, including Pandoc's
 GPL notice. Compare the header against the prior Git blob, not the working tree:
-new or modified mixed prose headers do not qualify. All other ordinary comments,
-including pre-existing upstream explanatory prose, remain subject to the same
-staged comment rule; there is no Haskell or fork-wide exemption.
+new or modified mixed prose headers do not qualify. The eight pinned Spec Kit
+1.4.4 scaffold assets are recognized only at their exact upstream paths and
+SHA256 contents; altered assets, forged manifests and authored copies remain
+checked. Other ordinary comments, including upstream explanatory prose, remain
+subject to the staged comment rule; there is no language or repository exemption.
 
 At push, the hook sets `AI_REVIEW_CI_PRE_PUSH_REMOTE` and passes Git's ref list on stdin for that recipe.
 
@@ -141,6 +143,14 @@ in the command and use the matching `--junit-report PATH` (default
 prepared `.venv/bin/python` is exposed through `AI_REVIEW_CI_TEST_PYTHON`;
 test source comes from the staged snapshot. Ignored environments are not copied
 or linked into that snapshot.
+
+Vitest requires its native JSON report beside JUnit at `JUNIT_PATH.json`.
+The shared focused runner emits both automatically. A direct Vitest invocation
+must also use `--reporter=json --outputFile.json=red-proof.xml.json` (adjust the
+path to match `--junit-report`). JUnit alone can describe a collection error as
+a synthetic failing testcase. The validator requires actual native test records
+and rejects file errors or disagreement between those records and JUnit.
+Both reports must be fresh and are retained with the complete command output.
 
 A successful proof records the issue, command and result, then runs ordinary
 `git commit` with the installed hooks active. Proof-time writes stay in the
@@ -188,6 +198,8 @@ JUnit report, and takes a
 nonblocking repository lock. A timeout kills its owned process group and returns
 124. Logs include the exact command, working directory, budget, exit status and
 elapsed time. Logs and reports are retained under `<git-common-dir>/ai-review-ci/test-focus/`.
+Native fixtures can write child-process logs and screenshots to the supplied
+`AI_REVIEW_CI_ARTIFACTS_DIR`; Playwright uses that directory for its traces.
 Use `--junit-report PATH` for an explicit native report path and `--timeout SECONDS`
 for a justified longer budget.
 

@@ -127,6 +127,13 @@ Python interpreter is exposed through `AI_REVIEW_CI_TEST_PYTHON`; test source
 comes from the staged snapshot. Ignored environments are not copied or linked
 into that snapshot.
 
+Vitest also requires its native JSON output at `JUNIT_PATH.json`; the shared
+runner emits it automatically. Direct invocations add `--reporter=json` and
+`--outputFile.json=red-proof.xml.json`, adjusting the path for a different JUnit
+destination. This distinguishes actual failed test records from synthetic JUnit
+cases produced for collection errors. Both native reports must be fresh; file
+errors and disagreement between the reports reject the proof.
+
 A verified proof gets an issue trailer and the actual command/result, then uses
 ordinary `git commit` with hooks active. Proof-time mutations stay in the
 temporary worktree. HEAD and the staged tree must still match the verified

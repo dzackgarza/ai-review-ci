@@ -2,6 +2,7 @@
 
 import argparse
 import fcntl
+import json
 import math
 import os
 import re
@@ -18,6 +19,7 @@ from tempfile import mkdtemp
 
 
 def junit_counts(report: Path) -> tuple[int, int, bool]:
+    """Count native test cases, disambiguating Vitest's synthetic suite failures."""
     root = ET.parse(report).getroot()
     if root.tag not in {"testsuites", "testsuite"}:
         raise ValueError(f"{report}: expected a native JUnit testsuite report")
@@ -28,6 +30,21 @@ def junit_counts(report: Path) -> tuple[int, int, bool]:
         for suite in root.iter()
         if suite.tag in {"testsuite", "testsuites"}
     )
+    if root.get("name") == "vitest tests":
+        native = json.loads(Path(f"{report}.json").read_text())
+        try:
+            results = native["testResults"]
+            statuses = [case["status"] for result in results for case in result["assertionResults"]]
+            if any(status not in {"passed", "failed", "pending", "skipped", "todo", "disabled"} for status in statuses):
+                raise ValueError("Vitest reported an unknown test status")
+            count = sum(status in {"passed", "failed"} for status in statuses)
+            failed = statuses.count("failed")
+            if native["numTotalTests"] != len(statuses) or native["numFailedTests"] != failed:
+                raise ValueError("Vitest native assertion records and totals disagree")
+            errors = errors or any(result["message"] for result in results) or (count, failed) != (len(cases), failures)
+        except (KeyError, TypeError) as error:
+            raise ValueError("Invalid native Vitest JSON evidence") from error
+        return count, failed, errors
     return len(cases), failures, errors
 
 
@@ -129,7 +146,8 @@ def main() -> int:
             if args.case is not None:
                 command.extend(["--grep", "^" + re.escape(args.case) + "$"])
         elif args.runner == "vitest":
-            command = ["bun", "run", "--no-install", "vitest", "run", str(source), "--no-file-parallelism", "--maxWorkers=1", "--reporter=default", "--reporter=junit", f"--outputFile.junit={report}"]
+            Path(f"{report}.json").unlink(missing_ok=True)
+            command = ["bun", "run", "--no-install", "vitest", "run", str(source), "--no-file-parallelism", "--maxWorkers=1", "--reporter=default", "--reporter=junit", "--reporter=json", f"--outputFile.junit={report}", f"--outputFile.json={report}.json"]
             if args.case is not None:
                 command.extend(["--testNamePattern", "^" + re.escape(args.case) + "$"])
         elif args.runner == "playwright":
@@ -142,6 +160,9 @@ def main() -> int:
                 command.extend(["--import", module])
             command.append(str(source))
         environment = dict(os.environ)
+        artifacts = run / "artifacts"
+        artifacts.mkdir()
+        environment["AI_REVIEW_CI_ARTIFACTS_DIR"] = str(artifacts)
         if args.runner == "playwright":
             environment["PLAYWRIGHT_JUNIT_OUTPUT_FILE"] = str(report)
         try:
