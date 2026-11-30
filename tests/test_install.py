@@ -508,7 +508,7 @@ def test_qc_workflow_installs_flowmark_runtime_dependencies() -> None:
     ]
     assert commands[commands.index("fi") + 1 :] == [
         "sudo DEBIAN_FRONTEND=noninteractive apt-get update",
-        "sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pandoc ripgrep unzip jq",
+        "sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pandoc ripgrep unzip jq gh",
     ]
 
 

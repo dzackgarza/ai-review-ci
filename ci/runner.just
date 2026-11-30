@@ -6,6 +6,11 @@ infra := justfile_directory() / ".."
 install-gate-tools:
     curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
 
+[doc("Prepare installed QC commands and export them to subsequent CI steps.")]
+setup-infra:
+    uv sync --locked --project "{{infra}}"
+    printf '%s\n' "{{infra}}/.venv/bin" >> "$GITHUB_PATH"
+
 check-semantic-diff base_ref:
     #!/usr/bin/env bash
     set -euo pipefail

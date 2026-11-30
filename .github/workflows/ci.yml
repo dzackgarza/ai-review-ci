@@ -31,6 +31,9 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: false
+      - name: Install QC commands
+        timeout-minutes: 5
+        run: just -f ci/runner.just setup-infra
       - name: Check installed focused test commands
         run: ai-test-focus --runner pytest --file tests/test_local_check_scope.py --case 'test_hook_reports_checked_and_unexamined_candidates[cli-staged]'
       - name: Check QC package provisioning in the Sage container
