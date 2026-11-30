@@ -140,3 +140,24 @@ def test_missing_owning_issue_is_rejected_with_remediation(repo: pathlib.Path) -
     assert "positive owning-issue number" in result.stderr
     assert "git-integration-workflow" in result.stderr
     assert _git(repo, "rev-parse", "HEAD").stdout.strip() == before
+
+
+def test_real_red_proof_commits_when_syntax_hook_passes(repo: pathlib.Path) -> None:
+    profile = shlex.quote(str(ROOT / "justfiles" / "python.just"))
+    (repo / "justfile").write_text(f"test-commit:\n    @just -f {profile} -d . test-commit\n")
+    source = "def add(left, right):\n    return left - right\n\ndef test_addition():\n    assert add(2, 3) == 5\n"
+    (repo / "test_red.py").write_text(source)
+    _git(repo, "add", "justfile", "test_red.py")
+    red = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "test_red.py", "--junitxml=.git/red.xml"],
+        cwd=repo, capture_output=True, text=True,
+    )
+    assert red.returncode == 1, red.stdout + red.stderr
+    syntax = subprocess.run(["just", "test-commit"], cwd=repo, capture_output=True, text=True)
+    assert syntax.returncode == 0, syntax.stdout + syntax.stderr
+
+    result = _red_commit(repo, "--issue", "222", "-m", "reproduce addition defect")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _git(repo, "show", "HEAD:test_red.py").stdout == source
+    assert "Red-Proof: #222" in _git(repo, "log", "-1", "--pretty=%B").stdout
