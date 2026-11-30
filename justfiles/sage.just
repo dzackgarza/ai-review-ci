@@ -618,16 +618,13 @@ _sage-diff-cover:
 		exit $ec
 	fi
 
-_sage-mypy: _sage-qc-files
+_sage-mypy:
 	#!/usr/bin/env bash
 	set -euo pipefail
 	echo "============================="
 	echo "=== Running: mypy static type analysis (Sage-aware) ==="
 	echo "# Type checks Python and preparsed Sage files; test files are never targets"
 	source "{{artifacts}}/scripts/test-file-paths.sh"
-	sage_python="$(just --justfile {{justfile()}} -d . _sage-python)"
-	export PATH="$(dirname "$sage_python"):$PATH"
-	export MYPYPATH="{{infra}}/typings${MYPYPATH:+:$MYPYPATH}"
 	python_files_output="$(just -f {{justfiles}}/python.just -d . _python-qc-files)"
 	python_files=()
 	if [ -n "$python_files_output" ]; then
@@ -644,6 +641,13 @@ _sage-mypy: _sage-qc-files
 		is_test_file "$pf" && continue
 		mypy_targets+=("$pf")
 	done
+	if [ "${#mypy_targets[@]}" -eq 0 ] && [ "${#sage_files[@]}" -eq 0 ]; then
+		echo "mypy: no Python or Sage files to check."
+		exit 0
+	fi
+	sage_python="$(just --justfile {{justfile()}} -d . _sage-python)"
+	export PATH="$(dirname "$sage_python"):$PATH"
+	export MYPYPATH="{{infra}}/typings${MYPYPATH:+:$MYPYPATH}"
 	if [ "${#sage_files[@]}" -gt 0 ]; then
 		sage_preparse="$(just --justfile {{justfile()}} -d . _sage-preparse-bin)"
 		sage_preparse_dir="$(mktemp -d "${TMPDIR:-/tmp}/qc-mypy-sage.XXXXXX")"
@@ -708,7 +712,7 @@ _sage-mypy: _sage-qc-files
 		exit 0
 	fi
 	effective_config="{{configs}}/mypy-sage.ini"
-	plugin_packages="$(yq -p toml -oy '.tool."sage-mypy-category-plugin".packages[]' pyproject.toml)"
+	plugin_packages="$(uv run --no-project python "{{artifacts}}/scripts/python_qc_metadata.py" sage-plugin-packages .)"
 	if [ -n "$plugin_packages" ]; then
 		plugin_config_dir="$(mktemp -d "${TMPDIR:-/tmp}/qc-mypy-config.XXXXXX")"
 		effective_config="$plugin_config_dir/mypy-sage.ini"
@@ -779,7 +783,16 @@ _sage-file-length:
 	if [ ! -x "$linecheck_bin" ]; then
 		cargo install --locked --version 1.2.1 --root "$linecheck_root" linecheck
 	fi
-	git ls-files -z --cached --others --exclude-standard | \
+	exclude_dirs_output="$(uv run {{artifacts}}/scripts/read_qc_excludes.py {{configs}}/qc-excludes.toml)"
+	exclude_dirs=()
+	if [ -n "$exclude_dirs_output" ]; then
+		mapfile -t exclude_dirs <<<"$exclude_dirs_output"
+	fi
+	exclude_pathspecs=()
+	for dir in "${exclude_dirs[@]}"; do
+		exclude_pathspecs+=(":(exclude,glob)**/$dir/**")
+	done
+	git ls-files -z --cached --others --exclude-standard -- "${exclude_pathspecs[@]}" | \
 		python3 {{infra}}/scripts/source-paths.py | \
 		xargs -0 -r -- "$linecheck_bin" --config {{configs}}/linecheck.yml --
 

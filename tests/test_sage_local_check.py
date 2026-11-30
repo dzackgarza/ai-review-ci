@@ -71,3 +71,61 @@ def test_sage_gate_fails_if_configured_runtime_missing(tmp_path: Path) -> None:
     )
     assert result.returncode != 0, result.stdout
     assert "SAGE_BIN" in result.stderr
+
+
+@pytest.mark.sage_boundary
+@pytest.mark.parametrize("mode", ["staged", "temporary-index", "outgoing"])
+def test_native_grammar_highlight_data_is_not_executable_sage(tmp_path: Path, mode: str) -> None:
+    git(tmp_path, "init", "-q", "-b", "main")
+    git(tmp_path, "commit", "--allow-empty", "-qm", "base")
+    base = git(tmp_path, "rev-parse", "HEAD")
+    env = os.environ.copy()
+    env.pop("AI_REVIEW_CI_PRE_PUSH_REMOTE", None)
+    env.pop("GIT_INDEX_FILE", None)
+    if mode == "temporary-index":
+        env["GIT_INDEX_FILE"] = str(tmp_path / ".git" / "candidate-index")
+        git(tmp_path, "read-tree", "HEAD", env=env)
+    if mode == "outgoing":
+        env["AI_REVIEW_CI_PRE_PUSH_REMOTE"] = "origin"
+    tier = "test-push" if mode == "outgoing" else "test-commit"
+    manifest = tmp_path / "tree-sitter.json"
+    valid_manifest = '{"grammars":[{"name":"sage","path":".","file-types":["sage"],"highlights":"queries/highlights.scm"}]}\n'
+    invalid_manifest = '{"grammars":[]}\n'
+    manifest.write_text(valid_manifest)
+    fixture = tmp_path / "test/highlight/lazy_imports.sage"
+    fixture.parent.mkdir(parents=True)
+    fixture.write_text("lazy import lazy\n# <- keyword\n")
+    grammar = tmp_path / "grammar.js"
+    grammar.write_text('module.exports = grammar({name:"sage",rules:{source:$=>"lazy import lazy"}});\n')
+    query = tmp_path / "queries/highlights.scm"
+    query.parent.mkdir()
+    query.write_text('(source) @keyword\n')
+    source = tmp_path / "owned.sage"
+    source.write_text(VALID)
+    paths = [str(path.relative_to(tmp_path)) for path in (manifest, fixture, grammar, query, source)]
+
+    def check(worktree_manifest: str) -> subprocess.CompletedProcess[str]:
+        git(tmp_path, "add", *paths, env=env)
+        refs = ""
+        if mode == "outgoing":
+            git(tmp_path, "commit", "-qm", "candidate", env=env)
+            refs = f"refs/heads/main {git(tmp_path, 'rev-parse', 'HEAD')} refs/heads/main {base}\n"
+        manifest.write_text(worktree_manifest)
+        return subprocess.run(
+            ["just", "-f", str(SAGE_JUSTFILE), "-d", ".", tier],
+            cwd=tmp_path, env=env, input=refs, capture_output=True, text=True,
+        )
+
+    result = check(invalid_manifest)
+    assert result.returncode == 0, result.stdout + result.stderr
+    manifest.write_text(valid_manifest)
+    source.write_text(INVALID)
+    result = check(invalid_manifest)
+    assert result.returncode != 0
+    assert source.name in result.stderr
+    assert fixture.name not in result.stderr
+    source.write_text(VALID)
+    manifest.write_text(invalid_manifest)
+    result = check(valid_manifest)
+    assert result.returncode != 0
+    assert fixture.name in result.stderr

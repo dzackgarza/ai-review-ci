@@ -86,6 +86,17 @@ just install-global-hooks
 ```
 
 The pre-commit hook runs exactly the repository's `just test-commit`, and the pre-push hook runs exactly its `just test-push` for QC. Every central profile's `test-commit` and `test-push` call the private `_local-check` recipe in `justfiles/shared.just`, which runs `scripts/local-check.py` to parse the candidate Git index at commit and every outgoing ref at push.
+
+The staged comment check distinguishes Haskell compiler pragmas from ordinary
+comments. It recognizes complete GHC pragma delimiters and known directive names
+([GHC pragmas](https://downloads.haskell.org/ghc/latest/docs/users_guide/exts/pragmas.html)).
+It also preserves an unchanged, already tracked leading Haddock module header
+containing structured copyright and recognized license fields, including Pandoc's
+GPL notice. Compare the header against the prior Git blob, not the working tree:
+new or modified mixed prose headers do not qualify. All other ordinary comments,
+including pre-existing upstream explanatory prose, remain subject to the same
+staged comment rule; there is no Haskell or fork-wide exemption.
+
 At push, the hook sets `AI_REVIEW_CI_PRE_PUSH_REMOTE` and passes Git's ref list on stdin for that recipe.
 
 Global hooks also preserve Git LFS behavior.
@@ -107,6 +118,12 @@ On machines using LFS, configure its filters with `git lfs install --skip-repo` 
 Existing global installations should rerun `just install-global-hooks` to install the three post hooks.
 
 A project adds its own cheap checks as extra lines in its root `test-commit` and `test-push` recipes, after the delegated line.
+
+For an intentionally failing commit gate, `ai-review-ci red-commit --issue <number> -m "<message>"` tests the staged candidate in a temporary Git worktree.
+The route rejects exempt repositories, missing or unavailable gates, and passing candidates without running formatters in the original checkout.
+An isolated failure with ignored local checkout content (such as a virtual environment) omitted is not a red verdict: use a clean checkout with the gate runtime provisioned outside it. Ignored local content is never linked into the candidate, where a mutating recipe could modify it.
+A failing candidate commits the original staged content with the issue's `Red-Proof` trailer; unstaged changes and gate-generated edits are not included.
+Use an ordinary commit for a failing test that nevertheless passes the development syntax gate.
 There is no side-channel script.
 The hooks have no tool installation step.
 Full suites and broad diagnostics remain in CI.
@@ -149,9 +166,40 @@ The tiers are:
 
 - ambient: scheduled full-tree maintenance diagnostics, also recorded rather than block publication.
 
+Bun complexity checks compare warnings in changed authored files against the
+common ancestor of HEAD and `DIFF_COVER_BASE`. For local runs without that
+input, the comparison ref is the locally known remote default (`origin/HEAD`),
+`origin/main`, or local `main`, in that order. Set `DIFF_COVER_BASE` explicitly
+for other targets; an unresolvable comparison fails rather than silently
+passing. The working tree, including non-ignored untracked source, is checked
+against that ancestor. The ambient tier continues to report all complexity
+warnings throughout the tree.
+
 During implementation, use narrowly targeted tests for the active capability.
 Complete suites are CI work.
 Refactoring, typing, optimization, deduplication and style cleanup are later roadmap phases, executed by fresh agents rather than interrupting implementation.
+
+### Bun implementation details
+
+The central Bun justfile owns tool configuration and exclusions from
+`qc-excludes.toml`. Configuration filename checks follow the tools' own
+discovery rules (Biome's `ConfigName::BIOME_JSON`, ESLint's
+`FLAT_CONFIG_FILENAMES`, Knip's configuration documentation and lint-staged's
+`CONFIG_FILE_NAMES`); Knip and lint-staged can also read package.json keys.
+ESLint plugins are installed next to the central flat config because ESM
+imports resolve relative to that file, not NODE_PATH or global installs.
+Other tools run ephemerally through Bun or uv.
+
+Bun CI runs the suite once through the coverage recipe, including in composed
+language profiles. A project with separate test scripts may select its full
+suite through `test:ci`; the script must produce the root `lcov.info`.
+A failing suite still delivers measured coverage to diff-cover and retains
+its own failure status. Playwright projects prove coverage through the
+app-boot end-to-end run instead of unit lcov. Source discovery distinguishes
+ripgrep's empty selection (exit 1) from actual errors. The slop-scan recipe
+places the central configuration at the scan root and evaluates its JSON
+output, since the scan command itself has no fail-on flag; scanner errors
+remain visible.
 
 ### Pytest timing history
 

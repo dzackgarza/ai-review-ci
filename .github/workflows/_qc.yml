@@ -120,12 +120,15 @@ jobs:
           github-token: ${{ github.token }}
           just-version: '1.59.0'
       - name: Install QC system packages
+        timeout-minutes: 5
         run: |
+          set -euo pipefail
           if [ "$(id -u)" -eq 0 ]; then
-            apt-get update
-            apt-get install -y sudo
+            DEBIAN_FRONTEND=noninteractive apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends sudo
           fi
-          sudo apt-get update && sudo apt-get install -y pandoc ripgrep unzip
+          sudo DEBIAN_FRONTEND=noninteractive apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pandoc ripgrep unzip jq
       - name: Install pandoc-flowmark (pinned)
         run: |
           tag=flowmark-3.10.2-4
@@ -141,6 +144,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Install Rust in the Sage job container
+        if: job.container.id != ''
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: '1.88.0'
       - name: Key the project CI environment cache
         id: setup-cache-key
         if: inputs.setup_cache_paths != ''
@@ -202,6 +210,10 @@ jobs:
             fi
             echo "DIFF_COVER_BASE=$DIFF_COVER_BASE" >> "$GITHUB_ENV"
           fi
+      - name: Fetch repository policy metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method GET "repos/$GITHUB_REPOSITORY/topics" > "$RUNNER_TEMP/ai-review-ci-repository-topics.json"
       - name: Run QC tier
         run: |
           printf 'export DIRENV_CONFIGURED_CORRECTLY=1\n' > "$HOME/.envrc"

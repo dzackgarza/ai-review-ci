@@ -499,7 +499,30 @@ def test_qc_workflow_installs_flowmark_runtime_dependencies() -> None:
 
     assert install_index < run_index
     assert isinstance(install, dict)
-    assert "sudo apt-get update && sudo apt-get install -y pandoc ripgrep" in install["run"]
+    assert install["timeout-minutes"] == 5
+    commands = [line.strip() for line in install["run"].splitlines()]
+    assert "set -euo pipefail" in commands
+    assert commands[commands.index('if [ "$(id -u)" -eq 0 ]; then') + 1 : commands.index("fi")] == [
+        "DEBIAN_FRONTEND=noninteractive apt-get update",
+        "DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends sudo",
+    ]
+    assert commands[commands.index("fi") + 1 :] == [
+        "sudo DEBIAN_FRONTEND=noninteractive apt-get update",
+        "sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pandoc ripgrep unzip jq",
+    ]
+
+
+def test_sage_container_provisions_qc_tool_dependencies() -> None:
+    job = _workflow_jobs("_qc.yml")["qc"]
+    steps = job["steps"]
+    names = [step.get("name") for step in steps]
+    install = steps[names.index("Install QC system packages")]
+    rust = steps[names.index("Install Rust in the Sage job container")]
+
+    assert "jq" in install["run"].split()
+    assert rust["if"] == "job.container.id != ''"
+    assert rust["with"]["toolchain"] == "1.88.0"
+    assert names.index("Install Rust in the Sage job container") < names.index("Run QC tier")
 
 
 def test_qc_workflow_installs_project_profile_before_running_acceptance() -> None:
@@ -640,11 +663,13 @@ def test_qc_workflow_accepts_only_remote_acceptance_tiers() -> None:
     assert "test|test-ci|ambient" not in validation["run"]
 
 
-def test_qc_scopes_gh_token_to_explicitly_opted_in_gh_boundary_step() -> None:
+def test_qc_scopes_gh_token_to_metadata_and_explicitly_opted_in_gh_boundary_steps() -> None:
     job = _workflow_jobs("_qc.yml")["qc"]
     token_steps = [step for step in job["steps"] if isinstance(step, dict) and (step.get("env") or {}).get("GH_TOKEN") == "${{ github.token }}"]
-    assert len(token_steps) == 1, token_steps
-    step = token_steps[0]
+    assert [step["name"] for step in token_steps] == ["Fetch repository policy metadata", "Run gh-boundary tests"]
+    metadata, step = token_steps
+    assert metadata["run"] == 'gh api --method GET "repos/$GITHUB_REPOSITORY/topics" > "$RUNNER_TEMP/ai-review-ci-repository-topics.json"'
+    assert job["steps"].index(metadata) < next(i for i, item in enumerate(job["steps"]) if item.get("name") == "Run QC tier")
     run = step.get("run", "")
     assert 'just -f "$HOME/ai-review-ci/justfiles/python.just" -d . test-gh-boundary' == run
     assert '"$QC_TIER"' not in run
