@@ -78,6 +78,16 @@ temporary index for pathspec commits; it does not normalize or restage files.
 Installers prepare this environment once. Hooks never install it during commits.
 Git LFS handling and timing records remain part of the installed hooks.
 
+The comment guard preserves the exact upstream assets installed by Specify 1.4.4
+with the generic integration and Bash scripts. The central path and SHA-256 table
+is verified against GitHub Spec Kit commit
+`c8133f463a586879e3af6dfd2864beb8995a8764`, including its native command-name
+rendering in `src/specify_cli/shared_infra.py`. The guard compares the staged blob
+with those bytes. It does not trust a consumer's manifest or exclude `.specify/`.
+Modified assets and authored files in that directory remain subject to the rule.
+For a new upstream release, verify the release source and native installation
+before updating the central table; preserve the rejecting regression cases.
+
 Git invokes the appropriate hook during the actual commit or push. Do not invoke
 the same hook recipe manually immediately before that operation. Do not bypass
 hooks. A hook success does not require repeating its check or manually running

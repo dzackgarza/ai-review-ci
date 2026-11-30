@@ -16,6 +16,16 @@ from pygments.token import Comment
 from pygments.util import ClassNotFound
 
 SEMGREP_RULE_FIXTURES = Path("tests/fixtures/semgrep")
+SPECKIT_1_4_4_ASSETS = {
+    ".specify/scripts/bash/check-prerequisites.sh": "ac3d9bfd836c4e873bfb8fb5d898ba4c1d2f80d3488c2298148408a3830ac8d1",
+    ".specify/scripts/bash/setup-tasks.sh": "cf6e99575a24b64ac01ffa3a50a40971ba95e3c1ec269b9a6dc3e35bbbb09191",
+    ".specify/scripts/bash/common.sh": "821b60c2b6d60cfbb8acda35b5d7fdbfd692375e65164446e2f2de68020ce952",
+    ".specify/scripts/bash/resolve-template.sh": "829e227096abc8bf0889889ec9f792f503ca5d395b7836a8a7eb739ee75214e7",
+    ".specify/scripts/bash/setup-plan.sh": "d378ec66ba20d2da01c71dad8935062c1c27f0bba890be9a6d3dda52ea056a4e",
+    ".specify/scripts/bash/create-new-feature.sh": "1e422acb000ab106b63ba1f9f9258bbcdc5b5c93f4e9f88588c0e671ad61b872",
+    ".specify/scripts/bash/markdown_sections.py": "189e980b7c86f54c0886be57e3113cf47fc474467a08dff851144b5cc5e1fe39",
+    ".specify/workflows/speckit/workflow.yml": "dc0409237d62f267b2d496022cbafadb1fcebe2c1335127fead51dbcd5acbd84",
+}
 INLINE_METADATA = re.compile(
     r"^# /// (?P<type>[a-zA-Z0-9-]+)\n(?P<content>(?:^#(?: .*)?\n)*)^# ///$",
     re.MULTILINE,
@@ -201,6 +211,9 @@ def main() -> int:
         except (OSError, ValueError, subprocess.CalledProcessError) as error:
             print(f"{path}: cannot inspect staged LFS payload: {error}", file=sys.stderr)
             failed = True
+            continue
+        if SPECKIT_1_4_4_ASSETS.get(path.as_posix()) == hashlib.sha256(data).hexdigest():
+            print(f"Verified unchanged upstream Specify 1.4.4 asset: {path}")
             continue
         if b"\0" in data:
             continue

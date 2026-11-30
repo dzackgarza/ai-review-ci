@@ -11,3 +11,10 @@ real managed Git hook. It also stages modified bytes and a forged local manifest
 then checks that copying native content to an authored path does not exempt it.
 The `.txt` suffix identifies fixture data, not a source program in this repository.
 The upstream MIT license is retained in `LICENSE.txt`.
+
+The guard's other accepted assets were compared to that same upstream commit.
+`check-prerequisites.sh` and `setup-tasks.sh` use the upstream
+`shared_infra._resolve_dynamic_command_refs` rendering for the generic integration:
+`$(format_speckit_command NAME "$REPO_ROOT")` becomes `/speckit.NAME`.
+All other recognized asset bytes are unchanged. Repository-local manifests are
+not the source of the accepted hashes.
