@@ -219,30 +219,32 @@ _mypy: _install-tools
 	source "{{artifacts}}/scripts/heavy-gate-lock.sh"
 	effective_config="${AI_REVIEW_CI_MYPY_CONFIG:-{{configs}}/mypy-global.ini}"
 	export MYPYPATH="{{infra}}/typings${MYPYPATH:+:$MYPYPATH}"
-	with_args=(--with-editable .)
-	dependency_requirements_output="$(uv run --no-project python "{{artifacts}}/scripts/python_qc_metadata.py" dependency-group-requirements .)"
-	if [ -n "$dependency_requirements_output" ]; then
-		mapfile -t dependency_requirements <<<"$dependency_requirements_output"
-		for requirement in "${dependency_requirements[@]}"; do
-			with_args+=(--with "$requirement")
-		done
-	fi
+	uv_run_args=(--project . --all-groups --with mypy)
 	pep723_requirements_output="$(uv run --no-project python "{{artifacts}}/scripts/python_qc_metadata.py" pep723-requirements "${python_files[@]}")"
 	if [ -n "$pep723_requirements_output" ]; then
 		mapfile -t pep723_requirements <<<"$pep723_requirements_output"
 		for requirement in "${pep723_requirements[@]}"; do
-			with_args+=(--with "$requirement")
+			uv_run_args+=(--with "$requirement")
 		done
 	fi
-	if uvx --python 3.14 --from mypy \
-		"${with_args[@]}" \
-		mypy \
+	mypy_started="$(mktemp)"
+	trap 'rm -f -- "$mypy_started"' EXIT
+	if uv run "${uv_run_args[@]}" bash -c '
+		mypy --version || exit $?
+		printf "%s\n" started > "$1" || exit $?
+		shift
+		exec mypy "$@"
+	' mypy-launcher "$mypy_started" \
 		--config-file "$effective_config" \
 		"${python_files[@]}"; then
 		:
 	else
 		ec=$?
-		echo "ERROR: mypy found type errors in project code."
+		if [ -s "$mypy_started" ]; then
+			echo "ERROR: mypy type checking failed after mypy started."
+		else
+			echo "ERROR: mypy environment setup failed before type checking."
+		fi
 		"{{artifacts}}/scripts/emit-triage-directive.sh"
 		exit $ec
 	fi
