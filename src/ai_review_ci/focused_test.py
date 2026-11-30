@@ -142,6 +142,9 @@ def main() -> int:
                 command.extend(["--import", module])
             command.append(str(source))
         environment = dict(os.environ)
+        artifacts = run / "artifacts"
+        artifacts.mkdir()
+        environment["AI_REVIEW_CI_ARTIFACTS_DIR"] = str(artifacts)
         if args.runner == "playwright":
             environment["PLAYWRIGHT_JUNIT_OUTPUT_FILE"] = str(report)
         try:
