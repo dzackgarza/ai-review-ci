@@ -24,6 +24,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+      - name: Trust the CI checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - uses: extractions/setup-just@v4
         with:
           github-token: ${{ github.token }}
@@ -31,6 +33,11 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: false
+      - name: Install QC commands
+        timeout-minutes: 5
+        run: just -f ci/runner.just setup-infra
+      - name: Check installed focused test commands
+        run: ai-test-focus --runner pytest --file tests/test_local_check_scope.py --case 'test_hook_reports_checked_and_unexamined_candidates[cli-staged]'
       - name: Check QC package provisioning in the Sage container
         timeout-minutes: 6
         shell: bash
@@ -46,7 +53,7 @@ jobs:
           step, = (step for step in workflow['jobs']['qc']['steps'] if step.get('name') == 'Install QC system packages')
           subprocess.run(['bash', '-e', '-c', step['run']], check=True, timeout=60 * step['timeout-minutes'])
           PYTHON
-          for package in sudo pandoc ripgrep unzip jq; do
+          for package in sudo pandoc ripgrep unzip jq gh; do
             test "$(dpkg-query -W -f='${db:Status-Status}' "$package")" = installed
           done
       - name: Check real Sage syntax gates

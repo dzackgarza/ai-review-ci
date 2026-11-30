@@ -66,6 +66,9 @@ jobs:
         with:
           fetch-depth: 0
           submodules: true
+      - name: Trust the CI checkout
+        if: job.container.id != ''
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Validate inputs
         run: |
           case "$QC_TIER" in
@@ -119,6 +122,9 @@ jobs:
         with:
           github-token: ${{ github.token }}
           just-version: '1.59.0'
+      - name: Install QC commands
+        timeout-minutes: 5
+        run: just -f "$HOME/ai-review-ci/ci/runner.just" setup-infra
       - name: Install QC system packages
         timeout-minutes: 5
         run: |
@@ -128,7 +134,7 @@ jobs:
             DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends sudo
           fi
           sudo DEBIAN_FRONTEND=noninteractive apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pandoc ripgrep unzip jq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pandoc ripgrep unzip jq gh
       - name: Install pandoc-flowmark (pinned)
         run: |
           tag=flowmark-3.10.2-4
