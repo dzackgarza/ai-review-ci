@@ -1,24 +1,3 @@
-# Development: local commit/push check staged syntax only; CI owns suites and quality debt.
-# justfile-rust — Rust-specific quality control
-#
-# Imports cross-language QC recipes from `justfile` (shared) and adds
-# Rust-specific recipes. Rust projects delegate to this file:
-#   just -f ~/ai-review-ci/justfiles/rust.just -d . test-commit
-#
-# Shared recipes (imported from justfile):
-#   _no-bypass, _semgrep, _ast-grep, _jscpd, _vibecheck, _slop
-#
-# Rust-specific recipes:
-#   _clippy, _rustfmt, _cargo-test, _lizard, _codeql
-#
-# WORKFLOW (three-tier):
-#   just test-commit — preflight, formatting, clippy, bypass check.
-#   just test-push   — commit checks plus the full Cargo test suite.
-#   just test-ci     — push checks plus policy, complexity, and security gates.
-#
-# HOOKS: pre-commit blocks on `just test-commit`; pre-push blocks on `just test-push`.
-#   Run `just install-global-hooks` from ~/ai-review-ci to activate them globally.
-
 infra := justfile_directory() / ".."
 configs := infra / "tool-configs"
 artifacts := infra / "tool-artifacts"
@@ -63,7 +42,6 @@ _check-rust-project:
 	echo "# Validates project structure, test presence, and QC config isolation"
 	failed=0
 	missing_tests=0
-	# 1. At least one Cargo.toml must exist in the repository.
 	cargo_manifests_output="$(just --justfile {{justfile()}} -d . _rust-cargo-manifests)"
 	cargo_manifests=()
 	if [ -n "$cargo_manifests_output" ]; then
@@ -73,7 +51,6 @@ _check-rust-project:
 		echo "ERROR: Rust project must have at least one Cargo.toml file."
 		failed=1
 	fi
-	# 2. Tests must exist (either a tests/ directory or #[test] functions in source)
 	if ! find . -type d -name tests -not -path '*/target/*' -not -path '*/.git/*' | grep -q .; then
 		if ! rg -l '#\[test\]' --glob '*.rs' --glob '!**/target/**' >/dev/null 2>&1; then
 			echo "ERROR: Rust project must have tests. No tests/ directory and no #[test] functions found."
@@ -288,22 +265,18 @@ _doctor-preflight:
 	set -euo pipefail
 	uv run --project {{infra}} ai-review-ci doctor-preflight --target .
 
-# public: COMMIT gate — immediate, directly repairable feedback
+[doc("Check supported staged syntax and report every unexamined file kind.")]
 test-commit:
     @just -f {{justfiles}}/shared.just -d . _local-check staged
 
-# public: PUSH gate — commit checks plus the full project-owned test suite
+[doc("Check supported outgoing committed syntax and report every unexamined file kind.")]
 test-push:
     @just -f {{justfiles}}/shared.just -d . _local-check push
 
-# public: CI gate — push checks plus gameable and long-running acceptance gates
+[doc("Run the full profile correctness and quality checks in CI.")]
 test-ci:
     @python3 "{{justfile_directory()}}/../scripts/ci-triage.py" rust
 
-# Scheduled, never in the PR/push gate: the whole-tree scans. The commit tier
-# scans staged files and test-ci the diff, so this is the only whole-tree semgrep.
-# Every step runs; the audit fails if any did.
-#
-# public: AMBIENT audit — whole-tree semgrep and debt scan
+[doc("Report whole-repository quality debt on the scheduled audit.")]
 ambient:
     @python3 "{{justfile_directory()}}/../scripts/ci-triage.py" rust --tier ambient

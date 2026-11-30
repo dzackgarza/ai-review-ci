@@ -408,8 +408,8 @@ _pytest: _install-tools _python-pytest-history
 	set -euo pipefail
 	source "{{artifacts}}/scripts/heavy-gate-lock.sh"
 	echo "============================="
-	echo "=== Running: pytest (push tier — no coverage gate) ==="
-	echo "# Runs the project's own test suite; coverage thresholds are enforced in CI."
+	echo "=== Running: pytest without a coverage gate ==="
+	echo "# This explicit suite subrecipe runs the project's own tests."
 	if ! rg --files tests -g 'test_*.py' -g '*_test.py' -g '!*.sage.py' >/dev/null 2>&1; then
 		echo "ERROR: pytest: no test files found in a Python project."
 		"{{artifacts}}/scripts/emit-test-writing-directive.sh"

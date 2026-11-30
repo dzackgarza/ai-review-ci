@@ -179,8 +179,13 @@ except (ValueError, UnicodeError, subprocess.CalledProcessError) as error:
 
 checked = errors = 0
 sage_candidates = []
+unexamined = []
 for path, version in dict.fromkeys(changes):
-	if not path.endswith(SYNTAX_SUFFIXES) or is_highlight_input(path, version):
+	if not path.endswith(SYNTAX_SUFFIXES):
+		unexamined.append((path, "unsupported syntax"))
+		continue
+	if is_highlight_input(path, version):
+		unexamined.append((path, "grammar highlighting input"))
 		continue
 	try:
 		content = git("show", f":{path}" if version == "index" else f"{version}:{path}")
@@ -192,6 +197,7 @@ for path, version in dict.fromkeys(changes):
 		print(f"{path}: {error}", file=sys.stderr)
 		errors += 1
 	checked += 1
+	print(f"Checked: {path}")
 if sage_candidates:
 	try:
 		if parse_sage(sage_candidates):
@@ -199,6 +205,8 @@ if sage_candidates:
 	except (OSError, ValueError) as error:
 		print(f"Sage syntax checking failed: {error}", file=sys.stderr)
 		errors += 1
-if errors:
-	sys.exit(1)
-print(f"{'Push' if MODE == 'push' else 'Staged'} syntax: {checked} file(s) checked; no errors.")
+for path, reason in unexamined:
+	print(f"Not checked ({reason}): {path}")
+print(f"{'Push' if MODE == 'push' else 'Staged'} syntax: {checked} file(s) checked; {errors} syntax error(s); {len(unexamined)} file(s) not checked.")
+print("Parsers: Python, Sage, JSON, TOML. Behavioral tests were not run; full language checks and suites run in CI.")
+sys.exit(bool(errors))
