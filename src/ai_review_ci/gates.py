@@ -271,8 +271,10 @@ def delegates_to_installed_local_check(output: str, recipe: str) -> bool:
 
 
 def delegates_to_global_qc(output: str, project_profile: ProjectProfile, recipe: str) -> bool:
-    """Require the declared profile delegation, plus Lean scans at push/CI tiers and Lean
-    compilation (a build, or the axiom audit of a built environment) at the CI tier only."""
+    """Recognize installed local checks or the profile's shared recipes.
+
+    Reject Lean compilation and axiom auditing outside the CI tier.
+    """
     if delegates_to_installed_local_check(output, recipe):
         return True
     observed = set(re.findall(r"ai-review-ci/justfiles/([a-z-]+\.just)", output))
