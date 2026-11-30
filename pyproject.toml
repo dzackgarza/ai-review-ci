@@ -16,6 +16,7 @@ dependencies = [
 
 [project.scripts]
 ai-review-ci = "ai_review_ci.cli:main"
+ai-test-focus = "ai_review_ci.focused_test:main"
 
 [dependency-groups]
 dev = [
