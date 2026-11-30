@@ -12,8 +12,8 @@ def _load_pyproject(project_root: Path) -> dict[str, object]:
     pyproject_path = project_root / "pyproject.toml"
     if not pyproject_path.is_file():
         raise SystemExit(
-            f"ERROR: no pyproject.toml at {pyproject_path.resolve()} — QC installs the project\n"
-            "       editable and reads dependency groups from it. Create a minimal one:\n"
+            f"ERROR: no pyproject.toml at {pyproject_path.resolve()} — QC reads project metadata from it.\n"
+            "       Create a minimal one:\n"
             "         [project]\n"
             '         name = "<project-name>"\n'
             '         version = "0.0.1"\n'
@@ -83,25 +83,8 @@ def _hatch_wheel_packages(pyproject: dict[str, object]) -> list[str]:
     return [Path(package_path).name for package_path in package_paths]
 
 
-def _hatch_package_roots(project_root: Path, pyproject: dict[str, object]) -> list[Path]:
-    tool = _optional_table(pyproject, "tool", "tool")
-    hatch = _optional_table(tool, "hatch", "tool.hatch")
-    build = _optional_table(hatch, "build", "tool.hatch.build")
-    targets = _optional_table(build, "targets", "tool.hatch.build.targets")
-    wheel = _optional_table(targets, "wheel", "tool.hatch.build.targets.wheel")
-    packages = wheel.get("packages")
-    if packages is None:
-        return []
-
-    package_paths = _string_list(packages, "tool.hatch.build.targets.wheel.packages")
-    return [project_root / Path(package_path).parent for package_path in package_paths]
-
-
 def _setuptools_explicit_packages(pyproject: dict[str, object]) -> list[str]:
-    # setuptools accepts packages as an explicit list of dotted package names
-    # (the alternative to the {find = {where = [...]}} table). The top-level
-    # segment of each name is the first-party module; sub-packages collapse
-    # into their root.
+    """Collapse explicitly declared dotted setuptools package names to their roots."""
     tool = _optional_table(pyproject, "tool", "tool")
     setuptools = _optional_table(tool, "setuptools", "tool.setuptools")
     packages = setuptools.get("packages")
@@ -112,30 +95,88 @@ def _setuptools_explicit_packages(pyproject: dict[str, object]) -> list[str]:
 
 
 def _setuptools_package_roots(project_root: Path, pyproject: dict[str, object]) -> list[Path]:
+    """Resolve source roots; explicit package lists declare names, not roots."""
     tool = _optional_table(pyproject, "tool", "tool")
     setuptools = _optional_table(tool, "setuptools", "tool.setuptools")
-    roots: list[Path] = []
-    package_dir = setuptools.get("package-dir")
-    if package_dir is not None:
-        assert isinstance(package_dir, dict), "tool.setuptools.package-dir must be a TOML table"
-        package_directories = cast("dict[str, object]", package_dir)
-        root_directory = package_directories.get("")
-        if root_directory is not None:
-            assert isinstance(root_directory, str) and root_directory, 'tool.setuptools.package-dir."" must be a non-empty string'
-            roots.append(project_root / root_directory)
-
-    # The explicit-list form declares package names. Its common source root is
-    # the empty-name package-dir entry above, when one is present.
+    mapping = _optional_table(setuptools, "package-dir", "tool.setuptools.package-dir")
+    roots = []
+    if "" in mapping:
+        root = mapping[""]
+        assert isinstance(root, str) and root, "package-dir root must be a non-empty path"
+        roots.append(project_root / root)
     if isinstance(setuptools.get("packages"), list):
         return roots
     packages = _optional_table(setuptools, "packages", "tool.setuptools.packages")
     find = _optional_table(packages, "find", "tool.setuptools.packages.find")
     where = find.get("where")
-    if where is None:
-        return roots
-
-    roots.extend(project_root / path for path in _string_list(where, "tool.setuptools.packages.find.where"))
+    if where is not None:
+        roots.extend(project_root / path for path in _string_list(where, "tool.setuptools.packages.find.where"))
     return roots
+
+
+def package_source_roots(project_root: Path) -> list[Path]:
+    project_root = project_root.resolve()
+    metadata = _load_pyproject(project_root)
+    tool = _optional_table(metadata, "tool", "tool")
+    hatch = _optional_table(tool, "hatch", "tool.hatch")
+    build = _optional_table(hatch, "build", "tool.hatch.build")
+    targets = _optional_table(build, "targets", "tool.hatch.build.targets")
+    wheel = _optional_table(targets, "wheel", "tool.hatch.build.targets.wheel")
+    roots = [project_root]
+    if (project_root / "src").is_dir():
+        roots.append(project_root / "src")
+    roots.extend(_setuptools_package_roots(project_root, metadata))
+    if "packages" in wheel:
+        roots.extend(project_root / Path(path).parent for path in _string_list(wheel["packages"], "tool.hatch.build.targets.wheel.packages"))
+    resolved = list(dict.fromkeys(root.resolve() for root in roots))
+    for root in resolved:
+        assert root.is_relative_to(project_root) and root.is_dir(), f"invalid package source root: {root}"
+    return resolved
+
+
+def named_package_directories(project_root: Path) -> dict[Path, Path]:
+    project_root = project_root.resolve()
+    tool = _optional_table(_load_pyproject(project_root), "tool", "tool")
+    setuptools = _optional_table(tool, "setuptools", "tool.setuptools")
+    mapping = _optional_table(setuptools, "package-dir", "tool.setuptools.package-dir")
+    result: dict[Path, Path] = {}
+    for name, value in mapping.items():
+        if not name:
+            continue
+        assert all(part.isidentifier() for part in name.split(".")), f"invalid package name: {name}"
+        assert isinstance(value, str) and value, f"invalid package directory for {name}"
+        source = (project_root / value).resolve()
+        assert source.is_relative_to(project_root) and source.is_dir(), f"invalid package directory: {source}"
+        relative = source.relative_to(project_root)
+        assert relative not in result, f"multiple packages use {source}"
+        result[relative] = Path(*name.split("."))
+    return result
+
+
+def relocate_named_packages(project_root: Path, snapshot: Path, targets: list[str]) -> list[str]:
+    mapping = named_package_directories(project_root)
+    if not mapping:
+        return targets
+    logical_root = Path(".qc-package-dirs")
+    assert not (snapshot / logical_root).exists(), "package staging directory collides with project"
+    roots = sorted(mapping, key=lambda root: len(root.parts), reverse=True)
+
+    def destination(path: Path) -> Path:
+        for root in roots:
+            if path.is_relative_to(root):
+                return logical_root / mapping[root] / path.relative_to(root)
+        return path
+
+    files = [path for path in snapshot.rglob("*") if path.is_file() and path.suffix in (".py", ".pyi")]
+    (snapshot / logical_root).mkdir()
+    for source in files:
+        relative = source.relative_to(snapshot)
+        target = snapshot / destination(relative)
+        if target != source:
+            assert not target.exists(), f"package module collision: {target}"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            source.rename(target)
+    return [str(destination(Path(target))) for target in targets]
 
 
 def _setuptools_py_modules(pyproject: dict[str, object]) -> list[str]:
@@ -159,21 +200,13 @@ def first_party_modules(project_root: Path) -> list[str]:
     return list(dict.fromkeys(modules))
 
 
-def package_source_roots(project_root: Path) -> list[Path]:
-    """Return package bases declared by the project's build configuration."""
-    pyproject = _load_pyproject(project_root)
-    roots = [project_root]
-    conventional_src = project_root / "src"
-    if conventional_src.is_dir():
-        roots.append(conventional_src)
-    roots.extend(_setuptools_package_roots(project_root, pyproject))
-    roots.extend(_hatch_package_roots(project_root, pyproject))
-    resolved_project_root = project_root.resolve()
-    unique_roots = list(dict.fromkeys(root.resolve() for root in roots))
-    for root in unique_roots:
-        assert root.is_relative_to(resolved_project_root), f"package source root must be inside the project: {root}"
-        assert root.is_dir(), f"package source root does not exist: {root}"
-    return unique_roots
+def _candidate_source_roots(project_root: Path, pyproject: dict[str, object]) -> list[Path]:
+    roots = [
+        project_root / "src",
+        *_setuptools_package_roots(project_root, pyproject),
+        project_root,
+    ]
+    return list(dict.fromkeys(roots))
 
 
 def _first_party_packages(project_root: Path, modules: list[str]) -> list[str]:
@@ -183,8 +216,19 @@ def _first_party_packages(project_root: Path, modules: list[str]) -> list[str]:
     so only true packages are lintable.
     """
     pyproject = _load_pyproject(project_root)
-    roots = [project_root / "src", *_setuptools_package_roots(project_root, pyproject), project_root]
+    roots = _candidate_source_roots(project_root, pyproject)
     return [m for m in modules if any((root / m / "__init__.py").is_file() for root in roots)]
+
+
+def first_party_source_roots(project_root: Path) -> list[str]:
+    pyproject = _load_pyproject(project_root)
+    packages = _first_party_packages(project_root, first_party_modules(project_root))
+    roots = _candidate_source_roots(project_root, pyproject)
+    return [
+        str(root.resolve())
+        for root in roots
+        if any((root / package / "__init__.py").is_file() for package in packages)
+    ]
 
 
 def import_linter_config(project_root: Path) -> str | None:
@@ -192,29 +236,63 @@ def import_linter_config(project_root: Path) -> str | None:
     modules = first_party_modules(project_root)
     assert modules, "import-linter: no first-party modules discovered"
     packages = _first_party_packages(project_root, modules)
-    if not packages:
+    if len(packages) < 2:
         return None
 
-    lines = [
-        "[tool.importlinter]",
-        f"root_packages = {json.dumps(packages)}",
-        "",
-    ]
-    if len(packages) > 1:
-        lines.extend(
-            [
-                "[[tool.importlinter.contracts]]",
-                'name = "First-party packages are independent"',
-                'type = "independence"',
-                f"modules = {json.dumps(packages)}",
-                "",
-            ]
-        )
-    return "\n".join(lines)
+    return "\n".join(
+        [
+            "[tool.importlinter]",
+            f"root_packages = {json.dumps(packages)}",
+            "",
+            "[[tool.importlinter.contracts]]",
+            'name = "First-party packages are independent"',
+            'type = "independence"',
+            f"modules = {json.dumps(packages)}",
+            "",
+        ]
+    )
+
+
+def sage_plugin_packages(project_root: Path) -> list[str]:
+    pyproject = _load_pyproject(project_root)
+    tool = _optional_table(pyproject, "tool", "tool")
+    plugin = _optional_table(tool, "sage-mypy-category-plugin", "tool.sage-mypy-category-plugin")
+    return _string_list(plugin.get("packages", []), "tool.sage-mypy-category-plugin.packages")
 
 
 def dependency_group_requirements(project_root: Path) -> list[str]:
     pyproject = _load_pyproject(project_root)
+    tool = pyproject.get("tool", {})
+    uv = tool.get("uv", {}) if isinstance(tool, dict) else {}
+    sources = uv.get("sources", {}) if isinstance(uv, dict) else {}
+    workspace = uv.get("workspace", {}) if isinstance(uv, dict) else {}
+    members = workspace.get("members", ()) if isinstance(workspace, dict) else ()
+    workspace_projects: dict[str, Path] = {}
+    if isinstance(members, list):
+        for member in members:
+            if not isinstance(member, str):
+                continue
+            member_root = project_root / member
+            member_pyproject = _load_pyproject(member_root)
+            project = member_pyproject.get("project", {})
+            name = project.get("name") if isinstance(project, dict) else None
+            if isinstance(name, str) and name:
+                workspace_projects[name.replace("_", "-").lower()] = member_root
+
+    def resolve_workspace_requirement(requirement: str) -> str:
+        name = requirement.split(";", 1)[0].strip()
+        for separator in (" @ ", "[", "<", ">", "=", "!", "~"):
+            if separator in name:
+                name = name.split(separator, 1)[0].strip()
+        normalized = name.replace("_", "-").lower()
+        source = sources.get(name, sources.get(normalized)) if isinstance(sources, dict) else None
+        if not (isinstance(source, dict) and source.get("workspace") is True):
+            return requirement
+        member_root = workspace_projects.get(normalized)
+        if member_root is None:
+            raise AssertionError(f"workspace source {name!r} has no matching project member")
+        return f"{name} @ {member_root.resolve().as_uri()}"
+
     groups = pyproject.get("dependency-groups")
     if groups is None:
         return []
@@ -232,7 +310,7 @@ def dependency_group_requirements(project_root: Path) -> list[str]:
         for index, item in enumerate(group):
             if isinstance(item, str):
                 assert item, f"dependency-groups.{group_name}[{index}] must be non-empty"
-                requirements.append(item)
+                requirements.append(resolve_workspace_requirement(item))
             elif isinstance(item, dict):
                 include = cast("dict[str, object]", item)
                 assert set(include) == {"include-group"}, f"dependency-groups.{group_name}[{index}] must be an include-group table"
@@ -306,23 +384,32 @@ def main() -> None:
     if command == "first-party-modules":
         assert len(sys.argv) == 3
         _print_lines(first_party_modules(Path(sys.argv[2])))
+    elif command == "package-source-roots":
+        assert len(sys.argv) == 3
+        project = Path(sys.argv[2]).resolve()
+        _print_lines(str(root.relative_to(project)) for root in package_source_roots(project))
+    elif command == "relocate-named-packages":
+        assert len(sys.argv) >= 4
+        _print_lines(relocate_named_packages(Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4:]))
+    elif command == "first-party-source-roots":
+        assert len(sys.argv) == 3
+        _print_lines(first_party_source_roots(Path(sys.argv[2])))
     elif command == "import-linter-config":
         assert len(sys.argv) == 3
         config = import_linter_config(Path(sys.argv[2]))
         if config is None:
             print(
-                "import-linter: no first-party packages (single-file modules only) — import layering is vacuous.",
+                "import-linter: fewer than two first-party packages — package independence is vacuous.",
                 file=sys.stderr,
             )
             raise SystemExit(3)
         print(config, end="")
+    elif command == "sage-plugin-packages":
+        assert len(sys.argv) == 3
+        _print_lines(sage_plugin_packages(Path(sys.argv[2])))
     elif command == "dependency-group-requirements":
         assert len(sys.argv) == 3
         _print_lines(dependency_group_requirements(Path(sys.argv[2])))
-    elif command == "package-source-roots":
-        assert len(sys.argv) == 3
-        project_root = Path(sys.argv[2]).resolve()
-        _print_lines(str(root.relative_to(project_root)) or "." for root in package_source_roots(project_root))
     elif command == "pep723-scripts":
         _print_lines(pep723_scripts(sys.argv[2:]))
     elif command == "pep723-requirements":

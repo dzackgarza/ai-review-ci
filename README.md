@@ -1,223 +1,57 @@
 # ai-review-ci
 
-## Doctrine
+`ai-review-ci` owns deterministic quality control for the repositories it governs.
+It supplies fast local syntax checks and separate CI diagnostics.
+Development CI blocks on correctness failures and retains quality-debt failures as nonblocking evidence.
+A stabilized release may additionally enforce all findings through PR review and branch protection.
 
-The durable doctrine for global QC and review behavior lives in the [Global QC and Review Doctrine](https://github.com/dzackgarza/ai-review-ci/wiki/Global-QC-and-Review-Doctrine) wiki page.
-Use it when changing gates, scaffolds, review runners, reviewer state, or downstream enforcement contracts.
+Development is the default phase; see [CONTRIBUTING.md](./CONTRIBUTING.md) for the later stabilization policy.
 
-Centrally-managed, OpenCode-powered review CI. Target repositories carry three thin trigger workflows plus explicit `ai_review_ci_*` contract variables in their root `justfile`; everything else — the reusable workflow, the review runner, the validator, the reviewer home template, the prompt corpus — lives here and is cloned inside the CI runner at execution time.
-Updating this repo updates every consumer on their next run.
+## Install into a repository
 
-Two review types:
-
-- **General review** — structural code quality audit: architectural decay, dead code, test quality, dependency mismanagement, semantic regressions.
-- **Slop review** — AI-generated-code audit: bridge-burning violations, runtime control-flow defects, test/text antipatterns, validation-evasion constructs, defaults/fallbacks/mocks/skips.
-
-Each type runs in two scopes: **repo** (full-repository sweep) and **diff** (PR review focused on the diff against the base branch).
-
-## Installing the skills
-
-This repo is the canonical home of the skills under `skills/` — each top-level directory there is one skill.
-Install them by cloning this repo and symlinking every skill into your skills directory:
+Run this command from the target repository:
 
 ```bash
-# In ~/.envrc (direnv): point at your harness's skills directory
-export AI_SKILLS_DIR="$HOME/ai/opencode/skills"
-
-cd /path/to/clone/of/ai-review-ci
-just install-skills
+uvx --from git+https://github.com/dzackgarza/ai-review-ci \
+  ai-review-ci install \
+  --repo owner/repo \
+  --branch main \
+  --profile python
 ```
 
-Each `skills/<name>` becomes a symlink `$AI_SKILLS_DIR/<name>` pointing into the clone, so `git pull` updates every installed skill in place.
-The recipe refuses to replace a non-symlink (a real directory already at that name) and is idempotent otherwise.
+Supported profiles are `python`, `bun`, `bun-playwright`, `bun-python`, `docs-and-configs`, `rust`, and `sage`.
 
-## Installing into a repo
+For Sage, the reusable workflow runs `test-ci` inside `ghcr.io/dzackgarza/sage:develop` (Python 3.14) and installs the consuming project into its Sage interpreter.
+A caller's `setup_recipe` runs inside that container, with bun and node installed, and uses the image's Sage.
+Sage `ambient` runs whole-tree Semgrep on the Ubuntu runner and requires no Sage installation.
 
-```bash
-cd /path/to/your/repo
-uvx --from git+https://github.com/dzackgarza/ai-review-ci ai-review-ci install --repo owner/repo --branch main --profile bun-playwright
-```
+A Sage repository's `tests/acceptance/` suite runs in neither `test-push` nor `test-ci`. It runs on every push in the reusable `.github/workflows/_acceptance.yml`, each file sharded across hosted-runner jobs; its header shows the caller workflow.
+The doctor fails a repository that has `tests/acceptance/` and no `.github/workflows/acceptance.yml` calling it.
 
-Pass `--profile <profile>` with one of `python`, `bun`, `bun-playwright`, `bun-python`, `rust`, or `sage`. The profile is the enforced project bin: it selects the required project shape, the central justfile delegation target, the installed PR gates, and the branch-protection checks.
+The default installer writes a root justfile, a push-triggered development.yml workflow, an optional scheduled ambient.yml workflow, and the CI scanner configuration.
+The default does not install a pull-request review workflow, PR policy template or branch protection.
 
-This installs the complete QC enforcement surface: it writes the root `justfile` contract, writes the three trigger workflows, and applies branch protection requiring the installed PR gate jobs for the declared profile.
+Only an explicit --phase stabilized installs those release-era controls.
+The caller must decide to freeze a baseline and address existing quality debt before adopting that phase.
 
-| File | Triggers |
-| --- | --- |
-| `review-general.yml` | weekly cron, push to main, manual dispatch |
-| `review-slop.yml` | weekly cron, push to main, manual dispatch |
-| `review-pr.yml` | every pull request (both types, diff-scoped) |
+Existing repository-owned files are not overwritten.
+Use `--skip-scaffold` when a repository already has a root `justfile`.
 
-The three files are minimally-correct base configuration and become **repo-owned** the moment they are installed: edit crons, branches, thresholds, and the upstream `@ref` directly in the YAML — that is the whole downstream surface.
-The installer never overwrites them.
-All review *behavior* lives upstream and needs no reinstall: every run clones this repo fresh.
-Branch protection is not optional setup; without it the workflows can run without enforcing the merge gate.
+For a new repository on the `bun-python` profile, especially one with a Tauri crate, read [RUST-TAURI-SETUP.md](RUST-TAURI-SETUP.md) first: it lists every layout, script, installer and CI-tier expectation the gates enforce, in the order that lands the first CI run green.
 
-What an installed trigger looks like (`review-general.yml` — pure configuration pointing at the upstream reusable workflow):
+## QC contract
 
-```yaml
-name: General Review
-on:
-  workflow_dispatch:
-  schedule:
-    - cron: '0 8 * * 1'
-  push:
-    branches: [main]
-jobs:
-  general:
-    uses: dzackgarza/ai-review-ci/.github/workflows/_review.yml@main
-    permissions:
-      contents: read
-      security-events: write
-      actions: read
-      pull-requests: write
-    with:
-      report_type: general
-      scope: repo
-```
-
-The canonical templates live in [`src/ai_review_ci/templates/`](src/ai_review_ci/templates/).
-
-The reusable workflow also accepts three optional repo-owned configuration inputs:
-
-- `advisory` (boolean, default `false`): advisory runs upload the full SARIF ledger snapshot but never let findings determine the workflow conclusion — the tier-1 enforcement step is skipped while every infrastructure step still fails loudly.
-  Use this for a continuous, non-blocking stream of review reports on `main`; findings are then triaged as code scanning alerts (dismissed with reason, or fixed), and dispositions feed later reviewer context as do-not-re-raise instructions.
-- `policy_paths` (string, default empty): newline-delimited repo-relative document paths inlined into the reviewer prompt in every scope (`#` comments and blank lines are skipped; a missing path fails the run).
-  Use it to hand the reviewer a repo-local policy catalogue — style guides, terminology dictionaries, mathematical specifications — beyond the README/AGENTS docs that repo sweeps auto-collect.
-- `focus_prompt` (string, default empty): short repo-specific instructions inlined into the reviewer prompt, for narrowing the review to particular concerns (for example, mathematical correctness against a named specification).
-- `context_archive` (string, default empty): repo-relative path to a tar archive — the repo-assembled **review packet**. The runner explodes it into `.review-context/` inside the reviewer repo; a top-level `PROMPT.md` leads the inlined section, every other `*.md` document is inlined in sorted path order, and non-Markdown files are listed by path for the reviewer to read from disk.
-  This is the extensible context surface: the consumer repo owns a recipe that assembles the packet (from tracked files, untracked vault documents, other repos — anything), and the archive itself is the only thing tracked.
-
-Report schemas accept an honest empty report: `findings: []` is valid, and the substantive-finding requirement only rejects padding in non-empty reports.
-A reviewer that finds nothing must submit an empty report rather than invent debt.
-
-Requirements in the target repo: GitHub code scanning enabled (free for public repos), GitHub CLI auth with permission to edit branch protection, the target branch named in `--branch`, and a repo shape that satisfies the declared `--profile`. LLM review jobs are signal-only process checks: they upload SARIF and post review threads, but they do not compute or fail on a health score.
-The merge gate is deterministic QC plus evidence-backed resolution of reviewer-authored PR threads.
-
-### QC justfile contract and doctor
-
-Each installed target repo carries an executable QC contract in its repository-root `justfile`. The `ai_review_ci_*` variables are the declaration surface that `doctor` evaluates, and the public recipes are the execution surface that `doctor` cross-checks:
+Each governed repository declares its profile and release reference in the root `justfile`:
 
 ```justfile
 ai_review_ci_schema_version := "1"
-ai_review_ci_profile := "bun-playwright"
+ai_review_ci_profile := "python"
 ai_review_ci_ref := "main"
 ai_review_ci_release_channel := "main"
 ai_review_ci_workflow_template_version := "1"
 ai_review_ci_local_delegation := "global-justfile"
 ai_review_ci_default_branch := "main"
 
-test-commit:
-    @just -f ~/ai-review-ci/justfiles/bun.just -d . test-commit
-
-test-push:
-    @just -f ~/ai-review-ci/justfiles/bun.just -d . test-push
-
-test-ci:
-    @just -f ~/ai-review-ci/justfiles/bun.just -d . test-ci
-
-app-boot:
-    @just -f ~/ai-review-ci/justfiles/bun.just -d . app-boot
-```
-
-`ai_review_ci_schema_version`, `ai_review_ci_profile`, `ai_review_ci_ref`, `ai_review_ci_release_channel`, `ai_review_ci_workflow_template_version`, `ai_review_ci_local_delegation`, and `ai_review_ci_default_branch` are required.
-A repo declares its executable QC contract; there is no local opt-out of global QC. A repo with active findings is noncompliant — extra justfile variables do not suppress findings.
-
-Inspect a target repo with:
-
-```bash
-uvx --from git+https://github.com/dzackgarza/ai-review-ci ai-review-ci version
-uvx --from git+https://github.com/dzackgarza/ai-review-ci ai-review-ci doctor --target /path/to/repo --json
-uvx --from git+https://github.com/dzackgarza/ai-review-ci ai-review-ci doctor-preflight --target /path/to/repo
-uvx --from git+https://github.com/dzackgarza/ai-review-ci ai-review-ci doctor-schema
-```
-
-The doctor reports the tool and schema version, target root, origin remote, HEAD, justfile declaration hash, declared and effective profile, required and observed workflow refs, required and observed justfile delegation, branch-protection requirements and observations, canonical label-set alignment (missing, drifted, and case/spelling-variant labels against `data/labels.json`; extra repo-specific labels are allowed), profile proof requirements, findings, remediation commands, invalidation inputs, installation state, and dashboard `global_status`. Consumers should use `global_status` rather than re-infer status from workflow filenames.
-
-Status mapping is fixed:
-
-| Doctor observation | `installation_state` | Dashboard `global_status` |
-| --- | --- | --- |
-| justfile contract, workflows, delegation, profile proof, branch protection, and canonical label alignment satisfy the declared contract | `compliant` | `current` |
-| installed workflow refs differ from the justfile contract's required ref | `outdated` | `stale` |
-| justfile contract missing, required workflow missing, wrong profile, wrong delegation, missing `bun-playwright` app boot, missing branch-protection contexts, or canonical labels missing/drifted/present only as a case or spelling variant | `uninstalled` or `noncompliant` | `misconfigured` |
-| branch protection or canonical label alignment cannot be verified from the target remote/API state | `unknown` | `unverifiable` |
-
-Only `current` exits zero.
-All other statuses fail the command and the `qc-doctor` PR gate.
-
-Every public `just test-commit` begins with `doctor-preflight`. It is the local, no-network subset of doctor: it requires a valid justfile contract and the declared profile's required project shape before normalization or type checking runs.
-Composite project shapes are centrally defined profiles; `bun-python` requires both Python and Bun project evidence and delegates to all three central gates.
-A preflight failure is project initialization work, not a policy-triage finding.
-
-## Installing QC Surfaces
-
-Clone this repository once on the machine that should own the shared QC stack:
-
-```bash
-cd ~
-git clone git@github.com:dzackgarza/ai-review-ci.git
-cd ~/ai-review-ci
-```
-
-### Global Git hooks
-
-Global hooks are user-level Git hooks.
-The QC stack has three gates: `pre-commit` runs `just test-commit` for immediate local correctness, `pre-push` runs `just test-push` for the full project-owned suite, and pull-request CI runs `just test-ci` for long, hosted, and policy-sensitive acceptance checks.
-General and slop review start on the first coherent push in parallel with `test-ci`, so architectural drift is reviewed before the branch is polished around the wrong design.
-The install recipe requires `GIT_GLOBAL_HOOKS_DIR` to name the explicit hooks directory, symlinks `global-hooks/pre-commit` and `global-hooks/pre-push` into that directory, and sets the user's global `core.hooksPath` to the same value:
-
-```bash
-cd ~/ai-review-ci
-direnv allow
-just install-global-hooks
-```
-
-Verify the active global hook path with:
-
-```bash
-git config --global core.hooksPath
-```
-
-### Repo-local Git hooks
-
-Repo-local hooks are installed into one repository's `.git/hooks` directory.
-They do not change global Git configuration:
-
-```bash
-cd ~/ai-review-ci
-just install-repo-hooks /path/to/target/repo
-```
-
-Use this when a repository needs local hook files without changing the user's global hook path.
-
-### Repo-local QC delegation
-
-Target repositories should not copy QC configs, tool pins, or hook scripts.
-Their local `justfile` should delegate the public `test` and `test-ci` recipes to the central justfile for the repository's enforced profile in `~/ai-review-ci`.
-
-For new projects, install the tracked scaffold instead of hand-writing the delegation surface:
-
-```bash
-cd ~/ai-review-ci
-# choose one enforced project profile for the target repository
-just install-qc-scaffold python /path/to/new/repo
-just install-qc-scaffold bun /path/to/new/repo
-just install-qc-scaffold bun-playwright /path/to/new/repo
-just install-qc-scaffold rust /path/to/new/repo
-just install-qc-scaffold sage /path/to/new/repo
-```
-
-The recipe copies files from `scaffolds/<profile>/` and refuses to overwrite existing files.
-Edit the tracked scaffold here when the standard project surface changes; do not copy sample snippets into downstream repos by hand.
-Because installed justfiles are repo-owned, changing a public gate recipe is an atomic rollout rather than an installer upgrade: update the central justfiles, scaffolds, doctor, and hooks, then commit the matching thin delegation recipes to every governed downstream default branch before the hook starts calling the new names.
-
-The scaffold contents are intentionally small.
-They install the repo-local command surface; the actual QC behavior remains global.
-
-Python:
-
-```justfile
 test-commit:
     @just -f ~/ai-review-ci/justfiles/python.just -d . test-commit
 
@@ -228,203 +62,247 @@ test-ci:
     @just -f ~/ai-review-ci/justfiles/python.just -d . test-ci
 ```
 
-TypeScript/Bun:
-
-```justfile
-test-commit:
-    @just -f ~/ai-review-ci/justfiles/bun.just -d . test-commit
-
-test-push:
-    @just -f ~/ai-review-ci/justfiles/bun.just -d . test-push
-
-test-ci:
-    @just -f ~/ai-review-ci/justfiles/bun.just -d . test-ci
-```
-
-TypeScript/Bun project with mandatory Playwright GUI proof:
-
-```justfile
-test-commit:
-    @just -f ~/ai-review-ci/justfiles/bun.just -d . test-commit
-
-test-push:
-    @just -f ~/ai-review-ci/justfiles/bun.just -d . test-push
-
-test-ci:
-    @just -f ~/ai-review-ci/justfiles/bun.just -d . test-ci
-
-app-boot:
-    @just -f ~/ai-review-ci/justfiles/bun.just -d . app-boot
-```
-
-`bun-playwright` repositories must keep `package.json`, `bun.lock` or `bun.lockb`, and the Playwright configuration at repository-root `playwright.config.ts`. The local justfile delegates the invocation to global QC; it must not call Playwright directly.
-
-Rust:
-
-```justfile
-test-commit:
-    @just -f ~/ai-review-ci/justfiles/rust.just -d . test-commit
-
-test-push:
-    @just -f ~/ai-review-ci/justfiles/rust.just -d . test-push
-
-test-ci:
-    @just -f ~/ai-review-ci/justfiles/rust.just -d . test-ci
-```
-
-SageMath:
-
-```justfile
-test-commit:
-    @just -f ~/ai-review-ci/justfiles/sage.just -d . test-commit
-
-test-push:
-    @just -f ~/ai-review-ci/justfiles/sage.just -d . test-push
-
-test-ci:
-    @just -f ~/ai-review-ci/justfiles/sage.just -d . test-ci
-```
-
-Project-specific checks may be added only as private recipes composed after the global gate.
-Generic linting, formatting, typechecking, coverage, complexity, copy-paste, slop detection, tool configs, and tool versions stay owned by this repository.
-
-## Canonical Operations
-
-### Running repo-wide reviews
-
-- **Automatic:** every push to the default branch runs both review types; weekly crons re-run them on schedule.
-- **On demand:** `gh workflow run "General Review"` or `gh workflow run "Slop Review"` (or the Actions UI).
-
-### Finding all outstanding reported issues
-
-The single ledger is **GitHub code scanning alerts**, under tool names `ai-review/general` and `ai-review/slop`:
-
-- Agent/CLI, formatted (the same context document CI reviewers receive — open / dismissed-with-reason / fixed, each with `path:line` and alert URL):
-
-  ```bash
-  uvx --from git+https://github.com/dzackgarza/ai-review-ci ai-review-ci fetch-context --repo owner/repo
-  ```
-
-- Raw API:
-
-  ```bash
-  gh api "repos/owner/repo/code-scanning/alerts?state=open&tool_name=ai-review/slop"
-  ```
-
-- Humans: the repo's Security tab → Code scanning.
-
-Disposition semantics: each run uploads a complete ledger snapshot for its tool/category.
-The snapshot is the union of existing open, non-dismissed alerts carried forward by automation and new findings from the current reviewer.
-Reviewer omission is not a disposition.
-Dismissed/fixed alerts feed future reviewer context as do-not-re-raise instructions, but only open alerts are carried into the next SARIF upload.
-
-### PR findings
-
-Diff-scoped findings surface twice, deliberately:
-
-- **Code scanning**: uploaded under the same SARIF categories as repo-wide runs, so GitHub natively computes "new alerts introduced by this PR" and annotates the diff.
-  The review job itself is signal-only; branch protection should block on deterministic gates and thread-resolution.
-- **Resolvable review threads**: one review block per run (summary + metadata) with one inline, individually-resolvable comment per finding, for later disposition/remediation by separate agents.
-  Off-diff findings are listed in the review body only — they are already in the ledger.
-- **Required deterministic gates**: the installed PR workflow calls the reusable `_gates.yml` workflow for `deterministic-diff`, `delegation-conformance`, and `thread-resolution`; `bun-playwright` also installs `app-boot`. `install` applies branch protection; `ai-review-ci protect-branch --repo owner/repo --branch main --profile <profile>` exists to reapply or repair the required-check contract.
-
-## Architecture
-
-```
-target repo                          this repo (cloned at CI time)
-.github/workflows/review-*.yml  -->  .github/workflows/_review.yml (reusable)
-                                       ci/runner.just        all runner recipes
-                                       ai_review_ci.harness  prompt assembly + opencode loop
-                                       ci/private/           root-owned validator (pydantic)
-                                       ci/reviewer_home/     static /home/reviewer template
-                                       ai_review_ci.sarif    artifact -> SARIF
-                                       ai_review_ci.context  alert/thread context
-                                       ai_review_ci.threads  PR review poster
-                                       reviews/              templates, manifests, scopes
-```
-
-## QC Layout
-
-The non-CI quality-control stack is split by operational concern:
-
-| Directory | Owns |
-| --- | --- |
-| `global-hooks/` | User-level Git hooks installed with `just install-global-hooks`. |
-| `repo-hooks/` | Per-repository hook templates installed with `just install-repo-hooks`. |
-| `scaffolds/` | Repo-local QC delegation scaffolds copied with `just install-qc-scaffold`. |
-| `tool-configs/` | Static tool configuration and QC planning notes. |
-| `tool-artifacts/` | Scripts, generated model artifacts, and helper code consumed by QC recipes. |
-| `justfiles/` | Shared and language-specific QC recipe hierarchy. |
-| `skills/` | Canonical skills owned by this repo, symlink-installed via `just install-skills`. |
-| `ci/` | Review CI runner, reviewer home, and private validator surface. |
-| `reviews/` | Review prompt templates, manifests, and scopes (policy text is inlined from `skills/`). |
-
-Use the migrated quality gate directly from a target repo:
+Run `doctor` to inspect this contract:
 
 ```bash
-just -f ~/ai-review-ci/justfiles/python.just -d . test-commit
+ai-review-ci doctor --target .
+ai-review-ci doctor --target . --json
 ```
 
-The gates are split by failure ownership, runtime, and gaming surface:
+The doctor checks the development workflow and delegation without requiring branch protection or label alignment.
+For every ai-review-ci reusable workflow job it checks the caller's `with:` keys against
+the callee's `workflow_call.inputs`, reporting missing required inputs and undeclared
+inputs. For `@main` it uses the canonical workflows from the installed tool version
+(the source checkout for an editable install); other refs are resolved through
+`gh api` at the specified ref. An unresolvable contract is an error, not a successful check.
+Stabilized installations retain the stricter release checks.
 
-- `just test-commit` (pre-commit) runs preflight, deterministic normalization, syntax/compile checks, type checking, and bypass detection.
-  Its failures are immediate local repair: fix the reported object and recommit.
-  They do not enter the returned-PR-feedback triage workflow.
-- `just test-push` (pre-push) includes the commit gate and runs the full project-owned test suite.
-  Ordinary build and test failures remain direct implementation work.
-- `just test-ci` (required PR context) includes the push gate and adds coverage/diff-cover, dependency and import boundaries, dead-code, duplication, complexity, policy, slop, security, and hosted checks.
-  Policy-sensitive findings retain independent triage because agents can game them by suppressing diagnostics, weakening thresholds, or golfing error counts.
+## Global Git hooks
 
-The first coherent push starts deterministic CI and general/slop review in parallel.
-Review is a separate acceptance channel, not a final step postponed until every CI detail is already green.
+Install the hooks once:
 
-Every language-specific tier runs shared normalization first: Markdown/JSON/YAML formatting and Semgrep autofix happen before language-specific checks and before verification gates.
-
-The root recipes for this repo route through that same hierarchy.
-
-### How a run works
-
-```
-trigger -> _review.yml (cross-repo reusable workflow)
-  -> checkout target repo; clone this repo into $RUNNER_TEMP
-  -> install tools; fetch reviewer context (existing alerts; on PRs also
-     existing review threads)
-  -> prepare: create `reviewer` user, install root-owned validator to
-     /opt/ai-review/private, install static home + review definitions to
-     /home/reviewer, narrow sudo rule, copy sanitized repo
-  -> [diff scope] stage the PR diff into the reviewer repo
-  -> `ai-review-ci run-review` (as reviewer): assemble prompt (context + scope +
-     manifest-inlined guides + repo docs + template), loop `opencode run`
-     until `ai-review-ci validate-report` accepts a submitted artifact
-       agent: analyze -> write report JSON to fixed path ->
-              `/home/reviewer/bin/submit-candidate --help` for schema ->
-              `/home/reviewer/bin/submit-candidate` -> fix on
-              FIX-guided rejection -> repeat until exit 0
-  -> `ai-review-ci to-sarif` -> upload to code scanning
-  -> [diff scope] `ai-review-ci post-threads` posts resolvable review threads to the PR
-  -> [diff scope] thread-resolution gate verifies resolved review threads carry complete thread-local disposition evidence
+```bash
+just install-global-hooks
 ```
 
-### The agent contract
+The pre-commit hook runs exactly the repository's `just test-commit`, and the pre-push hook runs exactly its `just test-push` for QC. Every central profile's `test-commit` and `test-push` call the private `_local-check` recipe in `justfiles/shared.just`, which runs `scripts/local-check.py` to parse the candidate Git index at commit and every outgoing ref at push.
 
-The reviewer agent's only job is intelligent analysis producing a data file that fits a validated schema, retrying on rejection.
-Everything else is automation.
-The agent never supplies infrastructure facts: provenance (commit, repo) is attached runner-side from the CI environment; the validator (root-owned, unreadable and unmodifiable by the reviewer) checks schema, semantic field rules, and the trivial hallucination surfaces — every cited path must exist in the real checkout, every line range must lie within the file.
-Reports are diagnosis-only: no remediation fields exist.
+The staged comment check distinguishes Haskell compiler pragmas from ordinary
+comments. It recognizes complete GHC pragma delimiters and known directive names
+([GHC pragmas](https://downloads.haskell.org/ghc/latest/docs/users_guide/exts/pragmas.html)).
+It also preserves an unchanged, already tracked leading Haddock module header
+containing structured copyright and recognized license fields, including Pandoc's
+GPL notice. Compare the header against the prior Git blob, not the working tree:
+new or modified mixed prose headers do not qualify. All other ordinary comments,
+including pre-existing upstream explanatory prose, remain subject to the same
+staged comment rule; there is no Haskell or fork-wide exemption.
 
-### Security model
+At push, the hook sets `AI_REVIEW_CI_PRE_PUSH_REMOTE` and passes Git's ref list on stdin for that recipe.
 
-The CI workflow runs as `runner`. The agent runs as a dedicated `reviewer` user with exactly one sudo rule: the private submit command.
-It reads a sanitized repo copy (no `.git`, no `.github`), cannot see this infrastructure, and discovers the report schema only through `/home/reviewer/bin/submit-candidate --help`.
+Global hooks also preserve Git LFS behavior.
+When Git LFS is installed, the pre-push hook gives the unchanged ref list and original remote arguments to `git lfs pre-push` after QC succeeds (or immediately in a QC-exempt repo).
+Failure in either check prevents publishing refs.
+The global post-checkout, post-commit, and post-merge hooks forward Git's arguments to their native LFS counterparts, including in QC-exempt repos.
+If LFS filters are configured but the executable is missing, the hook reports the broken installation rather than silently skipping LFS.
 
-### Finding identity
+The staged comment check recognizes canonical LFS pointers with
+[`git lfs pointer --check --strict`](https://github.com/git-lfs/git-lfs/blob/main/docs/man/git-lfs-pointer.adoc).
+It reads the exact staged object from Git LFS's reported local media directory and verifies its size and SHA-256 identity,
+following the [Git LFS object layout](https://github.com/git-lfs/git-lfs/blob/main/docs/spec.md).
+It then checks the payload using the original source filename; unstaged working-tree changes cannot hide or introduce a staged finding.
+Pointers with [LFS extensions](https://github.com/git-lfs/git-lfs/blob/main/docs/extensions.md) are decoded by Git LFS before checking.
+A missing or corrupt local object fails the check before any smudge operation, without fetching from a remote.
+Pointer metadata is never treated as source code, and LFS tracking does not exempt source comments from the check.
 
-`sha256(category|path)` is the stable identity for both SARIF alerts (`partialFingerprints.reviewFindingKey`) and PR threads (an `ai-review-fingerprint` marker in the thread body).
-Labels, line numbers, and SHAs are excluded so the same defect class in the same file maps to one tracked item across runs.
-During SARIF conversion, existing open alerts are re-emitted unless the current reviewer report contains the same fingerprint, in which case the current report replaces the carried copy.
-Resolved PR threads and dismissed/fixed code-scanning alerts are dispositions, not carry-forward entries.
+On machines using LFS, configure its filters with `git lfs install --skip-repo` so LFS does not replace the managed hooks.
+Existing global installations should rerun `just install-global-hooks` to install the three post hooks.
 
-## Developing
+A project adds its own cheap checks as extra lines in its root `test-commit` and `test-push` recipes, after the delegated line.
 
-Edit here, push to `main`, and every consumer's next run uses the new behavior (consumers that pinned a different `@ref` in their trigger files update on their chosen ref).
-The reusable workflow and the runner recipes take all paths from the CI-time clone, so downstream repos contain only their trigger files and root `justfile` contract.
+For an intentionally failing commit gate, `ai-review-ci red-commit --issue <number> -m "<message>"` tests the staged candidate in a temporary Git worktree.
+The route rejects exempt repositories, missing or unavailable gates, and passing candidates without running formatters in the original checkout.
+An isolated failure with ignored local checkout content (such as a virtual environment) omitted is not a red verdict: use a clean checkout with the gate runtime provisioned outside it. Ignored local content is never linked into the candidate, where a mutating recipe could modify it.
+A failing candidate commits the original staged content with the issue's `Red-Proof` trailer; unstaged changes and gate-generated edits are not included.
+Use an ordinary commit for a failing test that nevertheless passes the development syntax gate.
+There is no side-channel script.
+The hooks have no tool installation step.
+Full suites and broad diagnostics remain in CI.
+
+### Hook timing
+
+Every run of the global `pre-commit` and `pre-push` hooks appends one JSON line to `<git-common-dir>/ai-review-ci/timing/hooks.jsonl` in the repository that ran it.
+A commit runs the pre-commit checks and a push runs the pre-push checks, so the record's duration is the time those checks took.
+Timing is unconditional: repositories the gate exempts still record how long the check they ran took, and linked worktrees write into the shared common directory.
+No threshold is applied -- the log holds raw measurements.
+
+At exit each hook also prints the duration to standard error, for example `pre-commit: checks took 2.3s`, so a commit or push shows how long its checks took.
+
+Each record has:
+
+| Field | Meaning |
+| --- | --- |
+| `schema` | record format version |
+| `hook` | `pre-commit` or `pre-push` |
+| `started_at` | hook start, ISO 8601 UTC |
+| `duration_ms` | wall-clock hook duration, milliseconds |
+| `exit_code` | hook exit status |
+| `worktree` | absolute worktree the hook ran in, or null outside one |
+
+The log lives under `.git/`, so Git never tracks it.
+`repo-hooks/hook-timing.sh` does the timing; `scripts/hook-timing.py` writes the record.
+
+The tiers are:
+
+- test-commit: validate staged Python, Sage, JSON and TOML syntax; test-push: validate outgoing committed changes only, with no type checker, formatter, external dependency installation, test suite, code-style scanner, or performance restriction.
+  Changed .sage blobs are preparsed and syntax-compiled (never executed) using the installed Sage launcher: SAGE_BIN if set, otherwise sage on PATH. No Sage invocation is needed when no .sage blob changed.
+  Lean, Rust and Bun source is not subjected to a compile or type gate locally.
+
+- test-ci: run the complete project test suite and individual correctness and code-quality checks on CI; retain each result as a JSON record, individual log, and GitHub job summary.
+  Recognized test failures and source-location diagnostics receive stable finding IDs in results.json; unrecognized tool output remains a check-level failure linked to its full log.
+  A branch-scoped prior CI snapshot is cached to produce burndown.json with newly failing, persistent, resolved, and currently open check IDs.
+  A missing baseline is explicitly reported as unavailable, not treated as zero failures.
+  In development, correctness failures block publication.
+  Quality-debt failures remain failures in the report without blocking publication.
+
+- ambient: scheduled full-tree maintenance diagnostics, also recorded rather than block publication.
+
+Bun complexity checks compare warnings in changed authored files against the
+common ancestor of HEAD and `DIFF_COVER_BASE`. For local runs without that
+input, the comparison ref is the locally known remote default (`origin/HEAD`),
+`origin/main`, or local `main`, in that order. Set `DIFF_COVER_BASE` explicitly
+for other targets; an unresolvable comparison fails rather than silently
+passing. The working tree, including non-ignored untracked source, is checked
+against that ancestor. The ambient tier continues to report all complexity
+warnings throughout the tree.
+
+During implementation, use narrowly targeted tests for the active capability.
+Complete suites are CI work.
+Refactoring, typing, optimization, deduplication and style cleanup are later roadmap phases, executed by fresh agents rather than interrupting implementation.
+
+### Bun implementation details
+
+The central Bun justfile owns tool configuration and exclusions from
+`qc-excludes.toml`. Configuration filename checks follow the tools' own
+discovery rules (Biome's `ConfigName::BIOME_JSON`, ESLint's
+`FLAT_CONFIG_FILENAMES`, Knip's configuration documentation and lint-staged's
+`CONFIG_FILE_NAMES`); Knip and lint-staged can also read package.json keys.
+ESLint plugins are installed next to the central flat config because ESM
+imports resolve relative to that file, not NODE_PATH or global installs.
+Other tools run ephemerally through Bun or uv.
+
+Bun CI runs the suite once through the coverage recipe, including in composed
+language profiles. A project with separate test scripts may select its full
+suite through `test:ci`; the script must produce the root `lcov.info`.
+A failing suite still delivers measured coverage to diff-cover and retains
+its own failure status. Playwright projects prove coverage through the
+app-boot end-to-end run instead of unit lcov. Source discovery distinguishes
+ripgrep's empty selection (exit 1) from actual errors. The slop-scan recipe
+places the central configuration at the scan root and evaluates its JSON
+output, since the scan command itself has no fail-on flag; scanner errors
+remain visible.
+
+### Pytest timing history
+
+Keep timing history out of Git: timings are observations of executions, not
+source files. Local runs accumulate independently in the caller's ignored
+`.ai-review-ci/python/pytest-history/` and `.ai-review-ci/sage/pytest-history/`
+directories; they remain there until removed locally. CI distributes its own
+records as GitHub Actions artifacts, not as repository commits or branch caches.
+
+This covers the Python and bun-python profiles, the Sage profile (including
+coverage and focused runs), the optional Python GitHub-boundary test step
+regardless of caller profile, and Sage acceptance shards. Other profiles and
+tiers do not gain a pytest run merely by enabling history retention.
+
+The reusable workflows `.github/workflows/_qc.yml` and
+`.github/workflows/_acceptance.yml` publish the JSONL records from the central
+pytest recipes after testing, including after test failures when the upload
+step can execute. QC artifacts are named
+`RUN_ID-RUN_ATTEMPT-TIER-PROFILE-python-pytest-history` or
+`RUN_ID-RUN_ATTEMPT-TIER-PROFILE-sage-pytest-history`.
+Acceptance shards publish
+`RUN_ID-RUN_ATTEMPT-sage-pytest-history-SHARD_NAME-SHARD_INDEX` independently
+of the JUnit summary artifacts. The requested retention period is 90 days,
+subject to GitHub's repository and organization limits and earlier deletion.
+No artifact is created if no history was produced. Cancellation, runner
+failure or upload failure can prevent retention.
+
+From a fresh checkout, find the consuming repository's workflow run for the
+revision of interest (for push runs, filter by the tested commit):
+
+```bash
+gh run list --repo OWNER/REPO --commit SHA
+# Select RUN_ID and the exact history artifact name from the run's Artifacts.
+history="$(mktemp -d)"
+gh run download RUN_ID --repo OWNER/REPO --name ARTIFACT_NAME --dir "$history"
+uv run "$HOME/ai-review-ci/tool-artifacts/scripts/pytest_history.py" "$history"
+```
+
+Download the other relevant artifacts into the same history directory to
+compare runs; the reader accepts optional test-node substrings after the
+directory argument. The Actions run page identifies the run and attempt;
+for a pull request the actual checkout can be a merge commit rather than
+the PR head. Check the full `commit` in each JSONL session record to identify
+the tested revision. A dirty session records its base HEAD, not a unique
+identity for the modified tree; an unversioned session has no commit.
+An interrupted session lacks a finish record. Neither dirty runs nor
+unfinished tests establish a complete result for an exact revision.
+Compare durations under comparable runner, dependency and test-selection
+conditions: the history itself does not establish environment equivalence.
+
+This is a finite cross-checkout retention policy, not a permanent archive:
+local-only runs, runs before adoption, and expired or deleted CI artifacts
+cannot be retrieved through this mechanism. Keep a downloaded copy outside
+Git if longer retention is needed.
+
+### Lean QC prerequisites
+
+`lean-no-sorry` and the composed `lean-qc` require ripgrep (`rg`) on `PATH`.
+The reusable `_qc.yml` workflow installs ripgrep; callers outside that workflow must provide it themselves.
+The shared `lean-no-sorry` recipe checks this dependency before discovery, including when invoked through `lean-qc`.
+Missing ripgrep and discovery errors are operational failures, not clean scans.
+Keep this check at the scanner entry point, rather than adding a global installation requirement to local syntax-only gates that do not run the scanner.
+
+## Canonical operations
+
+Install or update the label taxonomy:
+
+```bash
+ai-review-ci install-labels --repo owner/repo
+```
+
+Only after an explicit stabilized-phase baseline, apply required branch protection:
+
+```bash
+ai-review-ci protect-branch --repo owner/repo --branch main --profile python
+```
+
+Inspect deterministic policy tripwires:
+
+```bash
+ai-review-ci tripwire-index
+ai-review-ci check-tripwire-index
+```
+
+## Repository layout
+
+```text
+.github/workflows/_qc.yml       reusable QC workflow
+.github/workflows/_gates.yml    reusable deterministic PR gates
+ci/runner.just                  workflow-side deterministic commands
+justfiles/                      central profile recipes
+scaffolds/                      root justfiles installed into consumers
+src/ai_review_ci/               installer, doctor, gates, labels, and tripwires
+tool-configs/                   central deterministic tool configuration
+tool-artifacts/                 scripts and rules used by QC recipes
+```
+
+The policy index lives in [`automated-reviews`](https://github.com/dzackgarza/automated-reviews).
+
+## Development
+
+Create focused commits.
+The Git hooks run the applicable QC tier.
+Use targeted tests only during iteration.
+
+The central recipes must inspect the caller repository passed with `-d .`. Tests for a recipe must use a real temporary caller repository.

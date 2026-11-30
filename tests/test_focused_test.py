@@ -1,0 +1,107 @@
+"""Exercise selected-file execution, native evidence and process ownership."""
+
+import fcntl
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+RUNNER = ROOT / "scripts/test-focus.py"
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Path:
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_selected.py").write_text(
+        "from pathlib import Path\nimport pytest\n"
+        "@pytest.mark.parametrize('value', [5], ids=['a|b.*'])\n"
+        "def test_selected(value):\n"
+        "    Path('executed').write_text('selected')\n"
+        "    assert value == 5\n"
+        "def test_unselected():\n"
+        "    Path('executed').write_text('unselected')\n"
+        "    assert False\n"
+    )
+    (tmp_path / "tests/unrelated.test.ts").write_text('throw new Error("unrelated file ran");\n')
+    return tmp_path
+
+
+def focus(project: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([sys.executable, RUNNER, *args], cwd=project, text=True, capture_output=True, timeout=15)
+
+
+def test_pytest_selects_one_literal_case_and_retains_native_output(project: Path) -> None:
+    report = project / "selected.xml"
+    result = focus(
+        project, "--runner", "pytest", "--python", sys.executable,
+        "--file", "tests/test_selected.py", "--case", "test_selected[a|b.*]",
+        "--junit-report", str(report),
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (project / "executed").read_text() == "selected"
+    assert [case.attrib["name"] for case in ET.parse(report).iter("testcase")] == ["test_selected[a|b.*]"]
+    logs = list((project / ".git/ai-review-ci/test-focus").glob("*/output.log"))
+    assert len(logs) == 1
+    assert "1 passed" in logs[0].read_text()
+
+
+def test_bun_selects_literal_name_and_rejects_no_match(project: Path) -> None:
+    source = project / "tests/selected.test.ts"
+    source.write_text(
+        'import {test, expect} from "bun:test";\n'
+        'import {writeFileSync} from "node:fs";\n'
+        'test("selected (a|b).*", () => {writeFileSync("executed", "selected"); expect(5).toBe(5);});\n'
+        'test("selected a123", () => {writeFileSync("executed", "unselected"); expect(5).toBe(6);});\n'
+    )
+    report = project / "bun.xml"
+    result = focus(project, "--runner", "bun", "--file", str(source), "--case", "selected (a|b).*", "--junit-report", str(report))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (project / "executed").read_text() == "selected"
+    assert [case.attrib["name"] for case in ET.parse(report).iter("testcase") if case.find("skipped") is None] == ["selected (a|b).*"]
+    empty = focus(project, "--runner", "bun", "--file", str(source), "--case", "missing case")
+    native = subprocess.run(["bun", "test", str(source), "--test-name-pattern", "^missing case$"], cwd=project, capture_output=True)
+    assert empty.returncode == (native.returncode or 5), empty.stdout + empty.stderr
+    assert (project / "executed").read_text() == "selected"
+
+
+def test_runner_preserves_failure_status_and_rejects_directory(project: Path) -> None:
+    result = focus(project, "--runner", "pytest", "--python", sys.executable, "--file", "tests/test_selected.py", "--case", "test_unselected")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert (project / "executed").read_text() == "unselected"
+    (project / "executed").write_text("before invalid scope")
+    invalid = focus(project, "--runner", "pytest", "--python", sys.executable, "--file", "tests")
+    assert invalid.returncode == 2
+    assert (project / "executed").read_text() == "before invalid scope"
+
+
+def test_runner_refuses_concurrent_repository_run(project: Path) -> None:
+    lock = project / ".git/ai-review-ci/test-focus.lock"
+    lock.parent.mkdir()
+    with lock.open("a") as held:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        result = focus(project, "--runner", "pytest", "--python", sys.executable, "--file", "tests/test_selected.py")
+    assert result.returncode == 75, result.stdout + result.stderr
+    assert not (project / "executed").exists()
+
+
+def test_timeout_terminates_owned_child_process(project: Path) -> None:
+    (project / "tests/test_timeout.py").write_text(
+        "import subprocess\nimport sys\nfrom pathlib import Path\n"
+        "def test_timeout():\n"
+        "    child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
+        "    Path('child.pid').write_text(str(child.pid))\n"
+        "    child.wait()\n"
+    )
+    result = focus(project, "--runner", "pytest", "--python", sys.executable, "--file", "tests/test_timeout.py", "--timeout", "2")
+    assert result.returncode == 124, result.stdout + result.stderr
+    pid = int((project / "child.pid").read_text())
+    state = Path(f"/proc/{pid}/stat")
+    deadline = time.monotonic() + 2
+    while state.exists() and state.read_text().split()[2] != "Z" and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert not state.exists() or state.read_text().split()[2] == "Z"

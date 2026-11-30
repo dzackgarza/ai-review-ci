@@ -4,10 +4,18 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import collections
 import json
+import re
+import subprocess
+import sys
+import tomllib
 from pathlib import Path
 from typing import Any
+
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
 
 
 def _relative_path(path_value: str, root: Path) -> str:
@@ -36,9 +44,119 @@ def _normalized_diagnostics(payload: dict[str, Any], root: Path) -> list[dict[st
     return normalized
 
 
+def _python_import_source(diagnostic: dict[str, Any], root: Path) -> tuple[Path, str] | None:
+    if diagnostic.get("rule") != "ai-slop/hallucinated-import":
+        return None
+    match = re.fullmatch(
+        r'Imports "([A-Za-z_][A-Za-z_0-9]*)" but it\'s not declared in requirements files, pyproject.toml, or Pipfile and isn\'t Python stdlib',
+        str(diagnostic.get("message", "")),
+    )
+    path_value = diagnostic.get("filePath")
+    line = diagnostic.get("line")
+    if match is None or not isinstance(path_value, str) or not isinstance(line, int):
+        return None
+    path = (root / path_value).resolve()
+    if path.suffix != ".py" or not path.is_relative_to(root.resolve()) or not path.is_file():
+        return None
+    module = match.group(1)
+    try:
+        tree = ast.parse(path.read_bytes())
+    except (OSError, SyntaxError, ValueError):
+        return None
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import) and node.lineno <= line <= (node.end_lineno or node.lineno):
+            if any(alias.name.split(".")[0] == module for alias in node.names):
+                return path, module
+        if isinstance(node, ast.ImportFrom) and node.lineno <= line <= (node.end_lineno or node.lineno):
+            if node.level == 0 and node.module is not None and node.module.split(".")[0] == module:
+                return path, module
+    return None
+
+
+def _dependency_manifest(path: Path, root: Path) -> Path | None:
+    if re.search(rb"(?m)^# /// script\s*$", path.read_bytes()):
+        return None
+    directory = path.parent
+    while directory.is_relative_to(root):
+        manifest = directory / "pyproject.toml"
+        if manifest.is_file():
+            return manifest if manifest.resolve().is_relative_to(root) else None
+        if (directory / "Pipfile").exists() or any(directory.glob("requirements*.txt")):
+            return None
+        if directory == root:
+            break
+        directory = directory.parent
+    return None
+
+
+def _installed_direct_owners(manifest: Path) -> dict[str, list[str]]:
+    try:
+        metadata = tomllib.loads(manifest.read_text(encoding="utf-8"))
+        project = metadata.get("project", {})
+        uv_config = metadata.get("tool", {}).get("uv", {})
+        requirements = [Requirement(value) for value in project.get("dependencies", [])]
+        active = [requirement for requirement in requirements if requirement.marker is None or requirement.marker.evaluate()]
+        if not active:
+            return {}
+        direct = {canonicalize_name(requirement.name) for requirement in active}
+        command = ["uv", "run", "--isolated", "--python", "3.14"]
+        if (manifest.parent / "uv.lock").is_file():
+            command.extend(["--project", str(manifest.parent), "--locked", "--no-dev", "--no-editable"])
+        else:
+            if uv_config.get("sources") or uv_config.get("workspace"):
+                return {}
+            command.append("--no-project")
+            for requirement in active:
+                command.append(f"--with={requirement}")
+        command.extend([
+            "python", "-I", "-c",
+            "import json; from importlib.metadata import packages_distributions; "
+            "from importlib.util import find_spec; "
+            "print(json.dumps({name: owners for name, owners in packages_distributions().items() "
+            "if name.isidentifier() and find_spec(name) is not None}))",
+        ])
+        execution = subprocess.run(command, cwd=manifest.parent, capture_output=True, text=True, check=False, timeout=180)
+        if execution.returncode != 0:
+            raise SystemExit(f"ERROR: could not establish installed import ownership in {manifest}: {execution.stderr}")
+        ownership = json.loads(execution.stdout)
+    except (OSError, ValueError, TypeError, AttributeError, subprocess.TimeoutExpired) as exc:
+        raise SystemExit(f"ERROR: could not establish installed import ownership in {manifest}: {exc}") from exc
+    return {
+        module: matching
+        for module, distributions in ownership.items()
+        if (matching := sorted(distribution for distribution in distributions if canonicalize_name(distribution) in direct))
+    }
+
+
+def _reconcile_python_imports(diagnostics: list[dict[str, Any]], root: Path) -> list[dict[str, Any]]:
+    root = root.resolve()
+    ownership_by_manifest: dict[Path, dict[str, list[str]]] = {}
+    remaining = []
+    for diagnostic in diagnostics:
+        source = _python_import_source(diagnostic, root)
+        if source is None:
+            remaining.append(diagnostic)
+            continue
+        path, module = source
+        if module in sys.stdlib_module_names:
+            print(f"aislop: verified {path.relative_to(root)}:{diagnostic['line']} import {module} in Python standard library.")
+            continue
+        manifest = _dependency_manifest(path, root)
+        if manifest is None:
+            remaining.append(diagnostic)
+            continue
+        if manifest not in ownership_by_manifest:
+            ownership_by_manifest[manifest] = _installed_direct_owners(manifest)
+        owners = ownership_by_manifest[manifest].get(module, [])
+        if owners:
+            print(f"aislop: verified {path.relative_to(root)}:{diagnostic['line']} import {module} owned by directly declared distribution(s): {', '.join(owners)}.")
+        else:
+            remaining.append(diagnostic)
+    return remaining
+
+
 def _signature(diagnostic: dict[str, Any]) -> str:
-    # Line numbers are intentionally excluded: inherited findings should not
-    # become new PR failures merely because unrelated edits shifted a file.
+    """Identify a finding independently of unrelated source line shifts."""
     return "\0".join(
         [
             str(diagnostic.get("rule", "")),
@@ -80,7 +198,7 @@ def main() -> int:
     args = parser.parse_args()
 
     head_payload = json.loads(args.head_json.read_text())
-    head_diagnostics = _normalized_diagnostics(head_payload, args.head_root)
+    head_diagnostics = _reconcile_python_imports(_normalized_diagnostics(head_payload, args.head_root), args.head_root)
     head_warnings = _warnings(head_diagnostics)
     if head_warnings:
         print(f"aislop: {len(head_warnings)} warning-tier finding(s) surfaced (advisory, not blocking):")
@@ -91,7 +209,7 @@ def main() -> int:
         if args.base_root is None:
             parser.error("--base-root is required with --base-json")
         base_payload = json.loads(args.base_json.read_text())
-        base_diagnostics = _normalized_diagnostics(base_payload, args.base_root)
+        base_diagnostics = _reconcile_python_imports(_normalized_diagnostics(base_payload, args.base_root), args.base_root)
         new_signatures = _signatures(_errors(head_diagnostics)) - _signatures(_errors(base_diagnostics))
         new_errors = [
             diagnostic
