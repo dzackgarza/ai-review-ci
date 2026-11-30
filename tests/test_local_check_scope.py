@@ -13,7 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.parametrize("mode", ["staged", "push"])
-def test_hook_reports_checked_and_unexamined_candidates(tmp_path: Path, mode: str) -> None:
+@pytest.mark.parametrize("interface", ["script", "cli"])
+def test_hook_reports_checked_and_unexamined_candidates(tmp_path: Path, mode: str, interface: str) -> None:
     git(tmp_path, "init", "-q")
     profile = shlex.quote(str(ROOT / "justfiles/python.just"))
     (tmp_path / "justfile").write_text(f"test-commit:\n    @just -f {profile} -d . test-commit\n")
@@ -27,8 +28,12 @@ def test_hook_reports_checked_and_unexamined_candidates(tmp_path: Path, mode: st
         git(tmp_path, "add", "--", name)
     if mode == "push":
         git(tmp_path, "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "candidate")
+    command = (
+        [sys.executable, str(ROOT / "scripts/local-check.py"), mode] if interface == "script"
+        else [sys.executable, "-m", "ai_review_ci.cli", "local-check", "--scope", mode]
+    )
     result = subprocess.run(
-        [sys.executable, ROOT / "scripts/local-check.py", mode],
+        command,
         cwd=tmp_path, capture_output=True, text=True,
     )
     assert result.returncode == 0, result.stdout + result.stderr
