@@ -53,10 +53,10 @@ ai_review_ci_local_delegation := "global-justfile"
 ai_review_ci_default_branch := "main"
 
 test-commit:
-    @just -f ~/ai-review-ci/justfiles/python.just -d . test-commit
+    @ai-review-ci local-check --scope staged
 
 test-push:
-    @just -f ~/ai-review-ci/justfiles/python.just -d . test-push
+    @ai-review-ci local-check --scope push
 
 test-ci:
     @just -f ~/ai-review-ci/justfiles/python.just -d . test-ci
@@ -79,13 +79,13 @@ Stabilized installations retain the stricter release checks.
 
 ## Global Git hooks
 
-Install the hooks once:
+Install the hooks once. This prepares the central scanner environment; commit and push execution then uses prepared tools:
 
 ```bash
 just install-global-hooks
 ```
 
-The pre-commit hook runs exactly the repository's `just test-commit`, and the pre-push hook runs exactly its `just test-push` for QC. Every central profile's `test-commit` and `test-push` call the private `_local-check` recipe in `justfiles/shared.just`, which runs `scripts/local-check.py` to parse the candidate Git index at commit and every outgoing ref at push.
+The pre-commit hook runs exactly the repository's `just test-commit`, and the pre-push hook runs exactly its `just test-push` for QC. The installed `ai-review-ci local-check --scope staged|push` command parses the candidate Git index at commit and outgoing refs at push. Install it once with `uv tool install --editable /path/to/ai-review-ci`. Existing central profiles delegate through `scripts/local-check.py` to the same package implementation. Both interfaces retain Git's temporary index and pre-push ref input. CI still delegates to the complete declared profile.
 
 The staged comment check distinguishes Haskell compiler pragmas from ordinary
 comments. It recognizes complete GHC pragma delimiters and known directive names
@@ -119,14 +119,82 @@ Existing global installations should rerun `just install-global-hooks` to instal
 
 A project adds its own cheap checks as extra lines in its root `test-commit` and `test-push` recipes, after the delegated line.
 
-For an intentionally failing commit gate, `ai-review-ci red-commit --issue <number> -m "<message>"` tests the staged candidate in a temporary Git worktree.
-The route rejects exempt repositories, missing or unavailable gates, and passing candidates without running formatters in the original checkout.
-An isolated failure with ignored local checkout content (such as a virtual environment) omitted is not a red verdict: use a clean checkout with the gate runtime provisioned outside it. Ignored local content is never linked into the candidate, where a mutating recipe could modify it.
-A failing candidate commits the original staged content with the issue's `Red-Proof` trailer; unstaged changes and gate-generated edits are not included.
-Use an ordinary commit for a failing test that nevertheless passes the development syntax gate.
-There is no side-channel script.
-The hooks have no tool installation step.
-Full suites and broad diagnostics remain in CI.
+A syntactically valid failing test can be committed normally with active hooks.
+For an issue-tagged proof, supply the focused command explicitly:
+
+```sh
+ai-review-ci red-commit --issue 123 \
+  --test-command 'just test-file tests/test_parser.py test_invalid_header' \
+  -m 'test: reproduce invalid header handling'
+```
+
+The command runs without a shell against the exact staged snapshot in a temporary
+Git worktree. It must exit 1 and produce a fresh native JUnit report containing an
+actual failing test case and no runner errors. Passing tests, broken invocation,
+collection/import/setup errors, timeouts, and missing, stale or zero-test reports
+do not authorize a red proof.
+
+The shared focused runner receives its report path through
+`AI_REVIEW_CI_JUNIT_REPORT`. For another runner, include its native report option
+in the command and use the matching `--junit-report PATH` (default
+`red-proof.xml`, relative to the isolated worktree). The source checkout's
+prepared `.venv/bin/python` is exposed through `AI_REVIEW_CI_TEST_PYTHON`;
+test source comes from the staged snapshot. Ignored environments are not copied
+or linked into that snapshot.
+
+A successful proof records the issue, command and result, then runs ordinary
+`git commit` with the installed hooks active. Proof-time writes stay in the
+temporary worktree; unstaged source and the original index are preserved.
+The complete log and JUnit report remain under `<git-common-dir>/ai-review-ci/red-commit/`.
+A syntax-hook failure still blocks the commit. Land the green fix next.
+
+The hook parser supports Python, Sage, JSON and TOML. It lists each checked
+candidate and each unsupported or excluded candidate, including TypeScript,
+Rust and Lean files that it does not parse. A successful hook or a zero-file
+result makes no claim about behavioral tests, type checking or compilation.
+Complete suites and broad diagnostics remain in CI.
+
+## Focused development tests
+
+Prepare project dependencies once. Run one literal file or exact test name with
+a 60-second default process budget:
+
+```sh
+ai-test-focus --runner pytest --file tests/test_parser.py --case test_invalid_header
+ai-test-focus --runner bun --file tests/parser.test.ts --case 'rejects an invalid header'
+```
+
+Install the command once from the existing shared checkout with
+`uv tool install --editable /path/to/ai-review-ci`, or run the identical implementation
+with `python3 /path/to/ai-review-ci/scripts/test-focus.py`.
+The root `just test-file FILE [CASE]` recipe uses that implementation for this
+repository. Consumer recipes should forward their file and optional exact case.
+
+Bun names are escaped and anchored; pytest uses a literal node suffix.
+Mocha, Vitest and Playwright use the same literal file and anchored full-name
+selection. Mocha accepts a prepared `--launcher`, `--require MODULE` and
+`--node-import MODULE` so existing project setup stays at its owner. Vitest and
+Playwright run one worker; Playwright disables retries and retains browser traces.
+All adapters use prepared dependencies, preserve the invoking package directory,
+and never install packages or build application artifacts.
+
+A standalone Node assertion script uses `--runner node-script --file FILE`, with
+`--node-import tsx` when required by its project. This reports the native process
+status and retained output; it has no case selector, framework count or JUnit proof.
+
+Directories, invalid selectors and zero-test selections fail. The runner preserves
+native failure statuses and the entire output, retains each test framework's native
+JUnit report, and takes a
+nonblocking repository lock. A timeout kills its owned process group and returns
+124. Logs include the exact command, working directory, budget, exit status and
+elapsed time. Logs and reports are retained under `<git-common-dir>/ai-review-ci/test-focus/`.
+Use `--junit-report PATH` for an explicit native report path and `--timeout SECONDS`
+for a justified longer budget.
+
+Python defaults to the prepared `.venv/bin/python`, or
+`AI_REVIEW_CI_TEST_PYTHON` when red-commit supplies the source interpreter.
+`--python PATH` explicitly selects another prepared interpreter.
+The runner performs no dependency installation, synchronization or build.
 
 ### Hook timing
 
@@ -255,7 +323,22 @@ local-only runs, runs before adoption, and expired or deleted CI artifacts
 cannot be retrieved through this mechanism. Keep a downloaded copy outside
 Git if longer retention is needed.
 
+### Infrastructure QC profile
+
+The `qc-tooling` profile reuses the Python correctness, coverage, dependency and
+import checks for repositories whose product is QC infrastructure. It omits the
+downstream product shape checks and product slop/style/duplication scanners:
+this repository owns the central configurations that consumers may not override.
+That distinction does not exempt the infrastructure from its own tests or CI.
+
 ### Lean QC prerequisites
+
+Lean CI builds the target and runs the shared no-sorry, semgrep and target-supplied
+kernel-axiom audit. The target provides `_lean-axiom-audit` for its root modules
+and rejects declarations outside the standard kernel axiom budget. Sanctioned
+`*.conjecture*` sources are excluded from the no-sorry scan and must never be
+imported or compiled into the library. Mathlib's cache is fetched before the
+build and retained by its cache tool by file hash.
 
 `lean-no-sorry` and the composed `lean-qc` require ripgrep (`rg`) on `PATH`.
 The reusable `_qc.yml` workflow installs ripgrep; callers outside that workflow must provide it themselves.

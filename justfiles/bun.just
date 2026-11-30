@@ -33,8 +33,8 @@ _bun-test:
 	set -euo pipefail
 	source "{{artifacts}}/scripts/heavy-gate-lock.sh"
 	echo "============================="
-	echo "=== Running: bun test (push tier — no coverage gate) ==="
-	echo "# Runs the project's own test suite; coverage is enforced in CI."
+	echo "=== Running: project test suite without a coverage gate ==="
+	echo "# This CI subrecipe runs the project's own test command."
 	unset NODE_ENV
 	if jq -e '.scripts["test:push"] // empty' package.json >/dev/null 2>&1; then
 		bun run test:push

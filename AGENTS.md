@@ -150,16 +150,17 @@ same path, found by running the gate and reading its output, is `#409`.
   `hooks/pre-commit.md` and pre-push prints `hooks/pre-push.md` from the ai vault
   repository (`~/ai`). The directives are version-controlled there; the hooks only
   print them. A missing document is reported loudly but does not change the gate's
-  verdict. The pre-push directive requires the agent to compare the published work
-  against the review skills it names and remediate before claiming the task complete.
-  The directives are advisory; hooks do not run those reviews locally.
+  verdict. The directives follow the active task phase and final acceptance;
+  they do not require repeating complete reviews after every routine push.
+  Hooks do not run those reviews locally.
 - Every hook run, in every repository including exempt ones, prints how long its
   checks took for that one commit or push and appends the measured duration and
   exit code to `<git-common-dir>/ai-review-ci/timing/hooks.jsonl`.
   `repo-hooks/hook-timing.sh` and `scripts/hook-timing.py` own this. A failure to
   record fails the hook.
-- test-ci and ambient: independent checks and full suites that write structured
-  diagnostic artifacts, including failures, without blocking MVP publication.
+- test-ci runs independent checks and full suites. Development CI enforces
+  correctness failures and retains quality-debt findings in structured diagnostic
+  artifacts; ambient reports scheduled debt checks.
 - CI diagnostic output is evidence, not a workstream instruction. Failure
   emitters must not order implementation agents to pivot into remediation,
   spawn subagents, dump raw logs to users, or seek policy exceptions.

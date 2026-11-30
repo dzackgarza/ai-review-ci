@@ -48,6 +48,8 @@ def test_pytest_selects_one_literal_case_and_retains_native_output(project: Path
     logs = list((project / ".git/ai-review-ci/test-focus").glob("*/output.log"))
     assert len(logs) == 1
     assert "1 passed" in logs[0].read_text()
+    assert f"Working directory: {project}\nProcess bound: 60s" in logs[0].read_text()
+    assert "Exit status: 0\nElapsed seconds:" in logs[0].read_text()
 
 
 def test_bun_selects_literal_name_and_rejects_no_match(project: Path) -> None:
@@ -67,6 +69,15 @@ def test_bun_selects_literal_name_and_rejects_no_match(project: Path) -> None:
     native = subprocess.run(["bun", "test", str(source), "--test-name-pattern", "^missing case$"], cwd=project, capture_output=True)
     assert empty.returncode == (native.returncode or 5), empty.stdout + empty.stderr
     assert (project / "executed").read_text() == "selected"
+
+
+def test_runner_preserves_nested_package_working_directory(project: Path) -> None:
+    package = project / "packages/viewer"
+    (package / "tests").mkdir(parents=True)
+    (package / "tests/test_selected.py").write_text((project / "tests/test_selected.py").read_text())
+    result = focus(package, "--runner", "pytest", "--python", sys.executable, "--file", "tests/test_selected.py", "--case", "test_selected[a|b.*]")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (package / "executed").read_text() == "selected"
 
 
 def test_runner_preserves_failure_status_and_rejects_directory(project: Path) -> None:

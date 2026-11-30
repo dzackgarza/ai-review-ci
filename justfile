@@ -32,15 +32,19 @@ check: _normalize
 check-skill-links:
     uv run tool-artifacts/scripts/check_skill_links.py
 
-[doc("Commit gate: immediate, directly repairable feedback.")]
+[doc("Run one literal pytest file or exact node with prepared tools and a 60-second default budget.")]
+test-file file test_case="":
+    @python3 "{{repo}}/scripts/test-focus.py" --runner pytest --file {{quote(file)}} {{if test_case == "" { "" } else { "--case " + quote(test_case) }}}
+
+[doc("Commit gate: supported staged-source syntax; no behavioral tests.")]
 test-commit:
     just -f {{repo}}/justfiles/qc-tooling.just -d . test-commit
 
-[doc("Push gate: same minimal staged syntax checks as commit; CI owns suites.")]
+[doc("Push gate: supported outgoing committed-source syntax; CI owns suites.")]
 test-push:
     just -f {{repo}}/justfiles/qc-tooling.just -d . test-push
 
-[doc("CI records independent correctness and quality diagnostics; it does not enforce them during development.")]
+[doc("CI runs full suites and independent quality checks; the development workflow enforces correctness.")]
 test-ci:
     just -f {{repo}}/justfiles/qc-tooling.just -d . test-ci
 
@@ -60,7 +64,7 @@ install repo branch profile target=".":
 install-labels repo:
     uv run ai-review-ci install-labels --repo {{repo}}
 
-[doc("Install globally managed Git hooks for this user.")]
+[doc("Prepare the scanner environment once and install globally managed Git hooks.")]
 install-global-hooks:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -69,6 +73,7 @@ install-global-hooks:
         exit 1
     fi
     global_hooks_dir="$GIT_GLOBAL_HOOKS_DIR"
+    uv sync --locked --project "{{repo}}"
 
     for hook in pre-commit pre-push post-checkout post-commit post-merge; do
         source="{{ global_hooks_source_dir }}/$hook"
@@ -154,12 +159,13 @@ install-sage-launchers:
         echo "$target -> {{ repo }}/scripts/sage-docker"
     done
 
-[doc("Install repo-local hook symlinks into a target repository.")]
+[doc("Prepare the scanner environment once and install repo-local hook symlinks.")]
 install-repo-hooks target=".":
     #!/usr/bin/env bash
     set -euo pipefail
 
     target_repo="{{target}}"
+    uv sync --locked --project "{{repo}}"
     hooks_dir="$(git -C "$target_repo" rev-parse --git-path hooks)"
     case "$hooks_dir" in
         /*) ;;

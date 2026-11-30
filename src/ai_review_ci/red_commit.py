@@ -1,34 +1,25 @@
-"""Sanctioned route for committing an intentionally hook-failing red proof.
+"""Commit a verified failing test with the normal syntax hooks still active."""
 
-The repo's pre-commit gate runs ``just test-commit`` and rejects any commit whose checks
-fail. That is correct for ordinary commits, but the red/green workflow requires
-landing a genuinely-failing test (a red proof) *before* its fix. The only ad-hoc
-escape is ``git commit --no-verify`` — an unaudited bypass with no owning-issue
-trail and no check that the commit is actually red.
-
-``red-commit`` is the on-rails alternative. It requires an owning issue, runs the
-same gate the hook runs against the staged candidate in an isolated worktree,
-respects the installed hook's exemptions, and refuses unless the gate
-*genuinely fails* — a passing gate is not a red proof. On a genuine red gate it stamps an auditable
-``Red-Proof: #<issue>`` trailer and performs a single ``--no-verify`` commit.
-Ordinary hooks stay installed and active for every other commit.
-"""
-
+import math
 import os
+import shlex
+import shutil
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, mkdtemp
 from typing import Annotated, NoReturn
 
 from cyclopts import Parameter
 
+from ai_review_ci.focused_test import git_path, junit_counts, run_logged
+
 RED_PROOF_TRAILER = "Red-Proof"
 
 _SKILL_POINTER = (
-    'Sanctioned route: `ai-review-ci red-commit --issue <owning-issue> -m "<message>"`. '
-    "See the git-integration-workflow skill (red-proof route) and "
-    "test-guidelines (RED-GREEN-REVERT)."
+    'Use ai-review-ci red-commit --issue <issue> --test-command "<focused command>" -m "<message>". '
+    "The command must produce native JUnit evidence. See git-integration-workflow and test-guidelines."
 )
 
 
@@ -42,84 +33,74 @@ def _git_output(target: Path, *args: str, stdin: str | None = None) -> str:
 
 
 def _require_managed_gate(target: Path) -> None:
-    """Ask the installed hook's own exemption predicate; do not duplicate its policy."""
+    """Use the installed hook's exemption predicate without duplicating its policy."""
     hook = Path(_git_output(target, "rev-parse", "--git-path", "hooks/pre-commit"))
     hook = (target / hook).resolve()
     exemption = hook.with_name("qc-exempt.sh")
     if not hook.is_file() or not os.access(hook, os.X_OK) or not exemption.is_file():
-        _reject("no installed ai-review-ci pre-commit gate; commit normally with `git commit`.")
+        _reject("no installed ai-review-ci pre-commit gate; commit normally with git commit.")
     result = subprocess.run(
         ["sh", "-e", "-c", '. "$1"; qc_should_gate pre-commit', str(hook), str(exemption)],
         cwd=target,
     )
     if result.returncode != 0:
-        _reject("QC-exempt repository or unavailable gate; no red-proof bypass is needed. Commit normally with `git commit`.")
+        _reject("QC-exempt repository or unavailable gate; commit normally with git commit.")
 
 
-def _candidate_gate(target: Path, tree: str, base: str) -> int:
-    """Evaluate the exact staged tree without exposing the caller's checkout or index."""
-    ignored_runtime = _git_output(
-        target,
-        "ls-files",
-        "--others",
-        "--ignored",
-        "--exclude-standard",
-        "--directory",
-        "-z",
-    )
+def _candidate_proof(target: Path, tree: str, base: str, command: list[str], report: Path, timeout: float) -> int:
+    """Test the exact staged tree without exposing the caller's checkout or index."""
     local_git_vars = set(_git_output(target, "rev-parse", "--local-env-vars").splitlines())
     env = {key: value for key, value in os.environ.items() if key not in local_git_vars}
+    python = target / ".venv/bin/python"
+    if python.is_file():
+        env["AI_REVIEW_CI_TEST_PYTHON"] = str(python)
+    logs = git_path(target, "--path-format=absolute", "--git-common-dir") / "ai-review-ci" / "red-commit"
+    logs.mkdir(parents=True, exist_ok=True)
+    evidence = Path(mkdtemp(prefix="run-", dir=logs))
     with TemporaryDirectory(prefix="ai-review-ci-red-commit-") as tmp:
         checkout = Path(tmp) / "candidate"
         subprocess.run(
             ["git", "worktree", "add", "--detach", "--no-checkout", str(checkout), base],
-            cwd=target,
-            env=env,
-            check=True,
+            cwd=target, env=env, check=True,
         )
         try:
-            subprocess.run(
-                ["git", "read-tree", "--reset", "-u", tree],
-                cwd=checkout,
-                env=env,
-                check=True,
+            subprocess.run(["git", "read-tree", "--reset", "-u", tree], cwd=checkout, env=env, check=True)
+            env["PYTHONPATH"] = os.pathsep.join(
+                [str(checkout / "src"), str(checkout), *filter(None, [env.get("PYTHONPATH", "")])]
             )
-            recipe = subprocess.run(
-                ["just", "--show", "test-commit"],
-                cwd=checkout,
-                env=env,
-                stdout=subprocess.DEVNULL,
-            )
+            recipe = subprocess.run(["just", "--show", "test-commit"], cwd=checkout, env=env, stdout=subprocess.DEVNULL)
             if recipe.returncode != 0:
                 _reject("the staged candidate has no runnable test-commit recipe.")
-            gate = subprocess.run(["just", "test-commit"], cwd=checkout, env=env)
-            if gate.returncode < 0 or gate.returncode >= 128:
-                _reject("the commit gate was terminated before returning a verdict.")
-            if gate.returncode in (126, 127):
-                _reject("the commit gate runtime is unavailable (command could not execute).")
-            if gate.returncode != 0 and ignored_runtime:
-                _reject(
-                    "the isolated gate failed with ignored checkout content omitted; "
-                    "runtime parity cannot be established. Run from a clean checkout "
-                    "with the gate runtime available outside the checkout."
-                )
-            return gate.returncode
+            output = (checkout / report).resolve()
+            if not output.is_relative_to(checkout) or output.exists():
+                _reject("the JUnit report must be a new file inside the isolated candidate, not tracked or stale evidence.")
+            env["AI_REVIEW_CI_JUNIT_REPORT"] = str(output)
+            try:
+                status = run_logged(command, checkout, timeout, evidence / "output.log", env)
+            except OSError as error:
+                _reject(f"the test runtime is unavailable: {error}")
+            if output.is_file():
+                shutil.copyfile(output, evidence / "junit.xml")
+            if status not in (0, 1):
+                _reject(f"the test command returned operational status {status}, not a behavioral failure. Full log: {evidence / 'output.log'}")
+            try:
+                count, failures, errors = junit_counts(output)
+            except (OSError, ET.ParseError, ValueError) as error:
+                _reject(f"no fresh valid JUnit evidence from the test command: {error}")
+            if count == 0 or errors:
+                _reject(f"not a behavioral red proof: executed={count}, failing cases={failures}, runner errors={errors}. Evidence: {evidence}")
+            if status != 1 or failures == 0:
+                _reject(f"the selected tests did not establish a behavioral failure: exit={status}, failing cases={failures}. Evidence: {evidence}")
+            print(f"Verified {failures} failing test case(s), no runner errors. Evidence: {evidence}")
+            return failures
         finally:
-            subprocess.run(
-                ["git", "worktree", "remove", "--force", str(checkout)],
-                cwd=target,
-                env=env,
-                check=True,
-            )
+            subprocess.run(["git", "worktree", "remove", "--force", str(checkout)], cwd=target, env=env, check=True)
 
 
 def _head(target: Path) -> str:
     result = subprocess.run(
         ["git", "rev-parse", "--verify", "--quiet", "HEAD"],
-        cwd=target,
-        text=True,
-        stdout=subprocess.PIPE,
-        check=False,
+        cwd=target, text=True, stdout=subprocess.PIPE, check=False,
     )
     if result.returncode == 1:
         return ""
@@ -131,51 +112,52 @@ def red_commit(
     *,
     issue: int,
     message: Annotated[str, Parameter(name=["-m", "--message"])],
+    test_command: str,
+    junit_report: Path = Path("red-proof.xml"),
+    timeout: float = 60,
     target: Path = Path("."),
 ) -> None:
-    """Commit an intentionally hook-failing red proof without disabling hooks.
+    """Verify a behavioral red proof in the staged snapshot, then commit normally.
 
-    The commit gate (``just test-commit``) is run against the staged candidate in
-    an isolated worktree of ``target`` and MUST fail: a red proof is a test that
-    genuinely fails because the bug is unfixed. If the gate passes, this is not a red proof — commit normally with ``git commit``. On a
-    genuine red gate, an auditable ``Red-Proof: #<issue>`` trailer is stamped and
-    the staged changes are committed with the gate bypassed for that single
-    commit only; ordinary hooks remain active for every other commit.
+    The focused command runs without a shell in an isolated staged worktree.
+    It must exit 1 and produce a fresh native JUnit report with an actual failing
+    test case and no runner errors. Syntax-pass hooks are expected and remain
+    active for the commit. No hook is bypassed.
 
-    Parameters
-    ----------
-    issue:
-        Owning issue number the red proof reproduces (must be positive).
-    message:
-        Commit message describing the red proof.
-    target:
-        Repository directory to commit in (default: current directory).
+    junit_report is relative to the isolated worktree. The shared focused
+    runner uses the supplied AI_REVIEW_CI_JUNIT_REPORT environment variable;
+    other runners must receive their native report option in test_command.
+    The source checkout's prepared .venv interpreter is exposed to the shared
+    runner through AI_REVIEW_CI_TEST_PYTHON; test source stays in the isolated
+    snapshot. Ignored environments are not copied. Complete logs and reports
+    are retained under the Git directory.
     """
-    target = target.resolve()
     if issue <= 0:
         _reject(f"--issue must be a positive owning-issue number (got {issue}).")
     if not message.strip():
         _reject("a commit message describing the red proof is required (-m).")
-
-    target = Path(_git_output(target, "rev-parse", "--show-toplevel"))
+    command = shlex.split(test_command)
+    if not command:
+        _reject("--test-command must select a real focused test.")
+    if junit_report.is_absolute() or ".." in junit_report.parts:
+        _reject("--junit-report must be a relative output path inside the isolated candidate.")
+    if not math.isfinite(timeout) or timeout <= 0:
+        _reject("--timeout must be a finite positive number.")
+    target = Path(_git_output(target.resolve(), "rev-parse", "--show-toplevel"))
     _require_managed_gate(target)
     tree = _git_output(target, "write-tree")
     head = _head(target)
     base = head or _git_output(
-        target,
-        "commit-tree",
-        _git_output(target, "mktree", stdin=""),
-        "-m",
-        "Temporary empty baseline for red proof",
+        target, "commit-tree", _git_output(target, "mktree", stdin=""),
+        "-m", "Temporary empty baseline for red proof",
     )
-    if _candidate_gate(target, tree, base) == 0:
-        _reject("the commit gate PASSED, so this is not a red proof. A red proof is a test that genuinely fails because the bug is unfixed. Commit normally with `git commit`.")
-
+    failures = _candidate_proof(target, tree, base, command, junit_report, timeout)
     if _head(target) != head or _git_output(target, "write-tree") != tree:
-        _reject("HEAD or staged candidate changed during the gate; run the proof again.")
-
-    body = f"{message.rstrip()}\n\n{RED_PROOF_TRAILER}: #{issue}\nIntentional hook-failing red proof landed before its green fix (red/green workflow)."
-    subprocess.run(["git", "commit", "--no-verify", "-m", body], cwd=target, check=True)
-    print(
-        f"Sanctioned red proof committed for issue #{issue}. The commit gate was bypassed for this single commit only; ordinary hooks remain active. Land the green fix next."
+        _reject("HEAD or staged candidate changed during the proof; run it again.")
+    body = (
+        f"{message.rstrip()}\n\n{RED_PROOF_TRAILER}: #{issue}\n"
+        f"Red-Test: {shlex.join(command)}\n"
+        f"Red-Result: {failures} failing test case(s); zero runner errors; native exit 1."
     )
+    subprocess.run(["git", "commit", "-m", body], cwd=target, check=True)
+    print(f"Red proof committed for issue #{issue} with the ordinary hooks active. Land the green fix next.")

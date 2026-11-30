@@ -1,8 +1,3 @@
-# Development: local commit/push check staged syntax only; CI owns suites and quality debt.
-# ai-review-ci docs-and-configs QC implementation.
-# Markdown is reformatted with Flowmark at commit tier; tracked Markdown and HTML links
-# are validated with Lychee at push and CI tiers.
-
 import "./shared.just"
 
 _check-links:
@@ -14,9 +9,6 @@ _check-links:
         exit 1
     fi
 
-    # Markdown/HTML under a test directory is fixture/spec data (intentional
-    # broken links and adversarial inputs live there), not authored docs, so it is
-    # not link-scanned. By artifact kind, uniform across projects.
     mapfile -d '' -t doc_files < <(git ls-files -z -- '*.md' '*.html' '*.htm' ':(glob,exclude)**/tests/**' ':(glob,exclude)**/test/**' ':(glob,exclude)**/__tests__/**')
     if [ "${#doc_files[@]}" -eq 0 ]; then
         exit 0
@@ -24,14 +16,14 @@ _check-links:
 
     lychee --no-progress --include-fragments "${doc_files[@]}"
 
-# Reformat Markdown and structured configuration before commit.
+[doc("Check supported staged syntax and report every unexamined file kind.")]
 test-commit:
     @just -f {{infra}}/justfiles/shared.just -d . _local-check staged
 
-# Validate tracked documentation links before push.
+[doc("Check supported outgoing committed syntax and report every unexamined file kind.")]
 test-push:
     @just -f {{infra}}/justfiles/shared.just -d . _local-check push
 
-# Validate tracked documentation links in CI.
+[doc("Run the full profile correctness and quality checks in CI.")]
 test-ci:
     @python3 "{{justfile_directory()}}/../scripts/ci-triage.py" docs-and-configs

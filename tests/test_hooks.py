@@ -67,6 +67,7 @@ def hook_source_repo(tmp_path: pathlib.Path) -> pathlib.Path:
     shutil.copy(ROOT / "pyproject.toml", repo / "pyproject.toml")
     shutil.copy(ROOT / "uv.lock", repo / "uv.lock")
     shutil.copytree(ROOT / "src", repo / "src")
+    (repo / ".venv").symlink_to(ROOT / ".venv", target_is_directory=True)
     shutil.copytree(ROOT / ".github" / "workflows", repo / ".github" / "workflows")
     (repo / "justfiles").mkdir()
     shutil.copy(ROOT / "justfiles" / "qc-tooling.just", repo / "justfiles" / "qc-tooling.just")

@@ -35,6 +35,8 @@ def run_logged(command: list[str], cwd: Path, timeout: float, log: Path, env: di
     print(f"Command: {shlex.join(command)}\nFull log: {log}", flush=True)
     started = time.monotonic()
     with log.open("wb") as output:
+        output.write(f"Command: {shlex.join(command)}\nWorking directory: {cwd}\nProcess bound: {timeout:g}s\n\n".encode())
+        output.flush()
         process = subprocess.Popen(command, cwd=cwd, env=env, stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
         try:
             status = process.wait(timeout=timeout)
@@ -47,9 +49,10 @@ def run_logged(command: list[str], cwd: Path, timeout: float, log: Path, env: di
             with suppress(ProcessLookupError):
                 os.killpg(process.pid, signal.SIGKILL)
             process.wait()
+        status = status if status >= 0 else 128 - status
+        output.write(f"\nExit status: {status}\nElapsed seconds: {time.monotonic() - started:.2f}\n".encode())
     with log.open("rb") as output:
         shutil.copyfileobj(output, sys.stdout.buffer)
-    status = status if status >= 0 else 128 - status
     print(f"Test result: exit {status}; elapsed {time.monotonic() - started:.2f}s; full log: {log}", flush=True)
     return status
 
@@ -60,9 +63,12 @@ def git_path(repo: Path, *args: str) -> Path:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--runner", choices=["bun", "pytest"], required=True)
+    parser.add_argument("--runner", choices=["bun", "pytest", "mocha", "vitest", "playwright", "node-script"], required=True)
     parser.add_argument("--file", type=Path, required=True, help="One literal test file in the current repository.")
-    parser.add_argument("--case", help="One exact test name (pytest node suffix, Bun full test name).")
+    parser.add_argument("--case", help="One exact native full test name, or a pytest node suffix.")
+    parser.add_argument("--launcher", type=Path, help="Prepared Mocha wrapper that preserves project setup.")
+    parser.add_argument("--require", action="append", default=[], help="Mocha setup module; repeat for multiple modules.")
+    parser.add_argument("--node-import", action="append", default=[], help="Node import for Mocha or a standalone Node test script.")
     parser.add_argument("--python", help="Prepared Python interpreter; defaults to .venv/bin/python.")
     parser.add_argument("--junit-report", type=Path, help="Native JUnit output; otherwise retained beside the full log.")
     parser.add_argument("--timeout", type=float, default=60, help="Whole-process budget in seconds (default: 60).")
@@ -71,16 +77,23 @@ def main() -> int:
         parser.error("--timeout must be a finite positive number")
     if args.case is not None and (not args.case.strip() or "\n" in args.case):
         parser.error("--case requires one nonempty exact test name")
-    root = git_path(Path.cwd(), "--show-toplevel").resolve()
+    cwd = Path.cwd().resolve()
+    root = git_path(cwd, "--show-toplevel").resolve()
     source = args.file.resolve()
     if not source.is_file() or not source.is_relative_to(root):
         parser.error("--file must identify one existing file inside this repository")
     if args.runner == "pytest" and source.suffix != ".py":
         parser.error("pytest --file requires a Python test file")
-    if args.runner == "bun" and source.suffix not in {".js", ".jsx", ".ts", ".tsx", ".mjs", ".mts", ".cjs", ".cts"}:
-        parser.error("bun --file requires a JavaScript or TypeScript test file")
+    if args.runner != "pytest" and source.suffix not in {".js", ".jsx", ".ts", ".tsx", ".mjs", ".mts", ".cjs", ".cts"}:
+        parser.error("--file requires a JavaScript or TypeScript test file for this runner")
     if args.runner != "pytest" and args.python is not None:
         parser.error("--python applies only to pytest")
+    if args.runner != "mocha" and (args.launcher is not None or args.require):
+        parser.error("--launcher and --require apply only to Mocha")
+    if args.runner not in {"mocha", "node-script"} and args.node_import:
+        parser.error("--node-import applies only to Mocha and standalone Node scripts")
+    if args.runner == "node-script" and (args.case is not None or args.junit_report is not None):
+        parser.error("A standalone Node script has no native case selector or JUnit reporter")
     state = git_path(root, "--path-format=absolute", "--git-common-dir") / "ai-review-ci"
     state.mkdir(exist_ok=True)
     with (state / "test-focus.lock").open("a") as lock:
@@ -97,27 +110,56 @@ def main() -> int:
         report.parent.mkdir(parents=True, exist_ok=True)
         report.unlink(missing_ok=True)
         if args.runner == "pytest":
-            python = args.python or os.environ.get("AI_REVIEW_CI_TEST_PYTHON") or str(root / ".venv/bin/python")
+            python = args.python or os.environ.get("AI_REVIEW_CI_TEST_PYTHON") or str(cwd / ".venv/bin/python")
             command = [python, "-m", "pytest", "-q", f"--junitxml={report}", str(source)]
             if args.case is not None:
                 command[-1] += f"::{args.case}"
-        else:
-            command = ["bun", "test", str(source), "--reporter=junit", f"--reporter-outfile={report}"]
+        elif args.runner == "bun":
+            command = ["bun", "test", "--no-install", str(source), "--reporter=junit", f"--reporter-outfile={report}"]
             if args.case is not None:
                 command.extend(["--test-name-pattern", "^" + re.escape(args.case) + "$"])
+        elif args.runner == "mocha":
+            launcher = args.launcher.resolve() if args.launcher is not None else cwd / "node_modules/.bin/mocha"
+            command = [str(launcher), "--no-config", "--no-package", "--fail-zero", "--forbid-only", "--timeout", "30000", "--reporter", "xunit", "--reporter-option", f"output={report}"]
+            for module in args.node_import:
+                command.extend(["--node-option", f"import={module}"])
+            for module in args.require:
+                command.extend(["--require", module])
+            command.append(str(source))
+            if args.case is not None:
+                command.extend(["--grep", "^" + re.escape(args.case) + "$"])
+        elif args.runner == "vitest":
+            command = ["bun", "run", "--no-install", "vitest", "run", str(source), "--no-file-parallelism", "--maxWorkers=1", "--reporter=default", "--reporter=junit", f"--outputFile.junit={report}"]
+            if args.case is not None:
+                command.extend(["--testNamePattern", "^" + re.escape(args.case) + "$"])
+        elif args.runner == "playwright":
+            command = ["bun", "run", "--no-install", "playwright", "test", "^" + re.escape(str(source)) + "$", "--workers=1", "--retries=0", "--repeat-each=1", "--reporter=line,junit", "--trace=on", f"--output={run / 'artifacts'}"]
+            if args.case is not None:
+                command.extend(["--grep", "^" + re.escape(args.case) + "$"])
+        else:
+            command = ["node"]
+            for module in args.node_import:
+                command.extend(["--import", module])
+            command.append(str(source))
+        environment = dict(os.environ)
+        if args.runner == "playwright":
+            environment["PLAYWRIGHT_JUNIT_OUTPUT_FILE"] = str(report)
         try:
-            status = run_logged(command, root, args.timeout, run / "output.log")
+            status = run_logged(command, cwd, args.timeout, run / "output.log", environment)
         except OSError as error:
             print(f"Test runtime unavailable; prepare the environment once or supply --python: {error}", file=sys.stderr)
             return 127
         if status in {124, 130}:
+            return status
+        if args.runner == "node-script":
+            print("Standalone script result only; no framework test count or native JUnit report.")
             return status
         try:
             count, failures, errors = junit_counts(report)
         except (OSError, ET.ParseError, ValueError) as error:
             print(f"No valid test report: {error}", file=sys.stderr)
             return status or 2
-        print(f"JUnit: {report}; executed {count}; failing test cases {failures}; errors {errors}")
+        print(f"JUnit: {report}; reported non-skipped cases {count}; failure elements {failures}; errors {errors}")
         if count == 0:
             print("The selector executed no tests. Supply one existing file and an exact case name.", file=sys.stderr)
             return status or 5
