@@ -71,7 +71,8 @@ def main() -> int:
         parser.error("--timeout must be a finite positive number")
     if args.case is not None and (not args.case.strip() or "\n" in args.case):
         parser.error("--case requires one nonempty exact test name")
-    root = git_path(Path.cwd(), "--show-toplevel").resolve()
+    cwd = Path.cwd().resolve()
+    root = git_path(cwd, "--show-toplevel").resolve()
     source = args.file.resolve()
     if not source.is_file() or not source.is_relative_to(root):
         parser.error("--file must identify one existing file inside this repository")
@@ -97,7 +98,7 @@ def main() -> int:
         report.parent.mkdir(parents=True, exist_ok=True)
         report.unlink(missing_ok=True)
         if args.runner == "pytest":
-            python = args.python or os.environ.get("AI_REVIEW_CI_TEST_PYTHON") or str(root / ".venv/bin/python")
+            python = args.python or os.environ.get("AI_REVIEW_CI_TEST_PYTHON") or str(cwd / ".venv/bin/python")
             command = [python, "-m", "pytest", "-q", f"--junitxml={report}", str(source)]
             if args.case is not None:
                 command[-1] += f"::{args.case}"
@@ -106,7 +107,7 @@ def main() -> int:
             if args.case is not None:
                 command.extend(["--test-name-pattern", "^" + re.escape(args.case) + "$"])
         try:
-            status = run_logged(command, root, args.timeout, run / "output.log")
+            status = run_logged(command, cwd, args.timeout, run / "output.log")
         except OSError as error:
             print(f"Test runtime unavailable; prepare the environment once or supply --python: {error}", file=sys.stderr)
             return 127
