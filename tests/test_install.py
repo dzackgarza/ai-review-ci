@@ -663,11 +663,13 @@ def test_qc_workflow_accepts_only_remote_acceptance_tiers() -> None:
     assert "test|test-ci|ambient" not in validation["run"]
 
 
-def test_qc_scopes_gh_token_to_explicitly_opted_in_gh_boundary_step() -> None:
+def test_qc_scopes_gh_token_to_metadata_and_explicitly_opted_in_gh_boundary_steps() -> None:
     job = _workflow_jobs("_qc.yml")["qc"]
     token_steps = [step for step in job["steps"] if isinstance(step, dict) and (step.get("env") or {}).get("GH_TOKEN") == "${{ github.token }}"]
-    assert len(token_steps) == 1, token_steps
-    step = token_steps[0]
+    assert [step["name"] for step in token_steps] == ["Fetch repository policy metadata", "Run gh-boundary tests"]
+    metadata, step = token_steps
+    assert metadata["run"] == 'gh api --method GET "repos/$GITHUB_REPOSITORY/topics" > "$RUNNER_TEMP/ai-review-ci-repository-topics.json"'
+    assert job["steps"].index(metadata) < next(i for i, item in enumerate(job["steps"]) if item.get("name") == "Run QC tier")
     run = step.get("run", "")
     assert 'just -f "$HOME/ai-review-ci/justfiles/python.just" -d . test-gh-boundary' == run
     assert '"$QC_TIER"' not in run
