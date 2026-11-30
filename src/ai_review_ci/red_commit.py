@@ -72,15 +72,17 @@ def _candidate_proof(target: Path, tree: str, base: str, command: list[str], rep
             if recipe.returncode != 0:
                 _reject("the staged candidate has no runnable test-commit recipe.")
             output = (checkout / report).resolve()
-            if not output.is_relative_to(checkout) or output.exists():
-                _reject("the JUnit report must be a new file inside the isolated candidate, not tracked or stale evidence.")
+            native_reports = (output, Path(f"{output}.json"))
+            if any(not path.resolve().is_relative_to(checkout) or path.exists() for path in native_reports):
+                _reject("the JUnit report and native companion must be new files inside the isolated candidate, not tracked or stale evidence.")
             env["AI_REVIEW_CI_JUNIT_REPORT"] = str(output)
             try:
                 status = run_logged(command, checkout, timeout, evidence / "output.log", env)
             except OSError as error:
                 _reject(f"the test runtime is unavailable: {error}")
-            if output.is_file():
-                shutil.copyfile(output, evidence / "junit.xml")
+            for source, name in zip(native_reports, ("junit.xml", "junit.xml.json")):
+                if source.is_file():
+                    shutil.copyfile(source, evidence / name)
             if status not in (0, 1):
                 _reject(f"the test command returned operational status {status}, not a behavioral failure. Full log: {evidence / 'output.log'}")
             try:

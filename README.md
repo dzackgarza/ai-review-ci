@@ -144,6 +144,14 @@ prepared `.venv/bin/python` is exposed through `AI_REVIEW_CI_TEST_PYTHON`;
 test source comes from the staged snapshot. Ignored environments are not copied
 or linked into that snapshot.
 
+Vitest requires its native JSON report beside JUnit at `JUNIT_PATH.json`.
+The shared focused runner emits both automatically. A direct Vitest invocation
+must also use `--reporter=json --outputFile.json=red-proof.xml.json` (adjust the
+path to match `--junit-report`). JUnit alone can describe a collection error as
+a synthetic failing testcase. The validator requires actual native test records
+and rejects file errors or disagreement between those records and JUnit.
+Both reports must be fresh and are retained with the complete command output.
+
 A successful proof records the issue, command and result, then runs ordinary
 `git commit` with the installed hooks active. Proof-time writes stay in the
 temporary worktree; unstaged source and the original index are preserved.
