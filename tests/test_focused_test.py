@@ -1,8 +1,6 @@
 """Exercise selected-file execution, native evidence and process ownership."""
 
 import fcntl
-import os
-import signal
 import subprocess
 import sys
 import time
@@ -66,7 +64,8 @@ def test_bun_selects_literal_name_and_rejects_no_match(project: Path) -> None:
     assert (project / "executed").read_text() == "selected"
     assert [case.attrib["name"] for case in ET.parse(report).iter("testcase") if case.find("skipped") is None] == ["selected (a|b).*"]
     empty = focus(project, "--runner", "bun", "--file", str(source), "--case", "missing case")
-    assert empty.returncode == 5, empty.stdout + empty.stderr
+    native = subprocess.run(["bun", "test", str(source), "--test-name-pattern", "^missing case$"], cwd=project, capture_output=True)
+    assert empty.returncode == (native.returncode or 5), empty.stdout + empty.stderr
     assert (project / "executed").read_text() == "selected"
 
 
