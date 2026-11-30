@@ -84,10 +84,7 @@ def _hatch_wheel_packages(pyproject: dict[str, object]) -> list[str]:
 
 
 def _setuptools_explicit_packages(pyproject: dict[str, object]) -> list[str]:
-    # setuptools accepts packages as an explicit list of dotted package names
-    # (the alternative to the {find = {where = [...]}} table). The top-level
-    # segment of each name is the first-party module; sub-packages collapse
-    # into their root.
+    """Collapse explicitly declared dotted setuptools package names to their roots."""
     tool = _optional_table(pyproject, "tool", "tool")
     setuptools = _optional_table(tool, "setuptools", "tool.setuptools")
     packages = setuptools.get("packages")
@@ -98,9 +95,9 @@ def _setuptools_explicit_packages(pyproject: dict[str, object]) -> list[str]:
 
 
 def _setuptools_package_roots(project_root: Path, pyproject: dict[str, object]) -> list[Path]:
+    """Resolve source roots; explicit package lists declare names, not roots."""
     tool = _optional_table(pyproject, "tool", "tool")
     setuptools = _optional_table(tool, "setuptools", "tool.setuptools")
-    # The explicit-list form declares package names, not source roots.
     if isinstance(setuptools.get("packages"), list):
         return []
     packages = _optional_table(setuptools, "packages", "tool.setuptools.packages")
@@ -169,29 +166,63 @@ def import_linter_config(project_root: Path) -> str | None:
     modules = first_party_modules(project_root)
     assert modules, "import-linter: no first-party modules discovered"
     packages = _first_party_packages(project_root, modules)
-    if not packages:
+    if len(packages) < 2:
         return None
 
-    lines = [
-        "[tool.importlinter]",
-        f"root_packages = {json.dumps(packages)}",
-        "",
-    ]
-    if len(packages) > 1:
-        lines.extend(
-            [
-                "[[tool.importlinter.contracts]]",
-                'name = "First-party packages are independent"',
-                'type = "independence"',
-                f"modules = {json.dumps(packages)}",
-                "",
-            ]
-        )
-    return "\n".join(lines)
+    return "\n".join(
+        [
+            "[tool.importlinter]",
+            f"root_packages = {json.dumps(packages)}",
+            "",
+            "[[tool.importlinter.contracts]]",
+            'name = "First-party packages are independent"',
+            'type = "independence"',
+            f"modules = {json.dumps(packages)}",
+            "",
+        ]
+    )
+
+
+def sage_plugin_packages(project_root: Path) -> list[str]:
+    pyproject = _load_pyproject(project_root)
+    tool = _optional_table(pyproject, "tool", "tool")
+    plugin = _optional_table(tool, "sage-mypy-category-plugin", "tool.sage-mypy-category-plugin")
+    return _string_list(plugin.get("packages", []), "tool.sage-mypy-category-plugin.packages")
 
 
 def dependency_group_requirements(project_root: Path) -> list[str]:
     pyproject = _load_pyproject(project_root)
+    tool = pyproject.get("tool", {})
+    uv = tool.get("uv", {}) if isinstance(tool, dict) else {}
+    sources = uv.get("sources", {}) if isinstance(uv, dict) else {}
+    workspace = uv.get("workspace", {}) if isinstance(uv, dict) else {}
+    members = workspace.get("members", ()) if isinstance(workspace, dict) else ()
+    workspace_projects: dict[str, Path] = {}
+    if isinstance(members, list):
+        for member in members:
+            if not isinstance(member, str):
+                continue
+            member_root = project_root / member
+            member_pyproject = _load_pyproject(member_root)
+            project = member_pyproject.get("project", {})
+            name = project.get("name") if isinstance(project, dict) else None
+            if isinstance(name, str) and name:
+                workspace_projects[name.replace("_", "-").lower()] = member_root
+
+    def resolve_workspace_requirement(requirement: str) -> str:
+        name = requirement.split(";", 1)[0].strip()
+        for separator in (" @ ", "[", "<", ">", "=", "!", "~"):
+            if separator in name:
+                name = name.split(separator, 1)[0].strip()
+        normalized = name.replace("_", "-").lower()
+        source = sources.get(name, sources.get(normalized)) if isinstance(sources, dict) else None
+        if not (isinstance(source, dict) and source.get("workspace") is True):
+            return requirement
+        member_root = workspace_projects.get(normalized)
+        if member_root is None:
+            raise AssertionError(f"workspace source {name!r} has no matching project member")
+        return f"{name} @ {member_root.resolve().as_uri()}"
+
     groups = pyproject.get("dependency-groups")
     if groups is None:
         return []
@@ -209,7 +240,7 @@ def dependency_group_requirements(project_root: Path) -> list[str]:
         for index, item in enumerate(group):
             if isinstance(item, str):
                 assert item, f"dependency-groups.{group_name}[{index}] must be non-empty"
-                requirements.append(item)
+                requirements.append(resolve_workspace_requirement(item))
             elif isinstance(item, dict):
                 include = cast("dict[str, object]", item)
                 assert set(include) == {"include-group"}, f"dependency-groups.{group_name}[{index}] must be an include-group table"
@@ -291,11 +322,14 @@ def main() -> None:
         config = import_linter_config(Path(sys.argv[2]))
         if config is None:
             print(
-                "import-linter: no first-party packages (single-file modules only) — import layering is vacuous.",
+                "import-linter: fewer than two first-party packages — package independence is vacuous.",
                 file=sys.stderr,
             )
             raise SystemExit(3)
         print(config, end="")
+    elif command == "sage-plugin-packages":
+        assert len(sys.argv) == 3
+        _print_lines(sage_plugin_packages(Path(sys.argv[2])))
     elif command == "dependency-group-requirements":
         assert len(sys.argv) == 3
         _print_lines(dependency_group_requirements(Path(sys.argv[2])))
