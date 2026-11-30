@@ -1278,6 +1278,59 @@ def test_common_normalization_stages_what_it_formats(tmp_path: pathlib.Path) -> 
     assert "NOTES.md" in result.stderr
 
 
+def test_structured_text_formatter_preserves_temporary_commit_index(tmp_path: pathlib.Path) -> None:
+    """Keep the shared index untouched and run the actual formatter with a clean Git environment."""
+    project = tmp_path / "project"
+    project.mkdir()
+    init_git_repo(project)
+    mine = project / "mine.md"
+    sibling = project / "sibling.md"
+    mine.write_text("# Mine\n\n- base\n")
+    sibling.write_text("# Sibling\n\n- base\n")
+    assert run_git(project, "add", "mine.md", "sibling.md").returncode == 0
+    commit_without_hooks(project, "baseline")
+
+    sibling_bytes = b"# Sibling\n\n-   sibling item\n"
+    sibling.write_bytes(sibling_bytes)
+    assert run_git(project, "add", "sibling.md").returncode == 0
+    shared_before = run_git(project, "ls-files", "--stage").stdout
+    mine.write_text("# Mine\n\n-   mine item\n")
+    env = os.environ.copy()
+    env["GIT_INDEX_FILE"] = str(tmp_path / "commit-index")
+    env["GIT_DIR"] = str(project / ".git")
+    env["GIT_WORK_TREE"] = str(project)
+    subprocess.run(["git", "read-tree", "HEAD"], cwd=project, env=env, check=True)
+    subprocess.run(["git", "add", "mine.md"], cwd=project, env=env, check=True)
+
+    uvx = shutil.which("uvx")
+    assert uvx is not None
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    observed = tmp_path / "formatter-invoked"
+    wrapper = bin_dir / "uvx"
+    wrapper.write_text(
+        "#!/bin/sh\nset -eu\n"
+        "for key in GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR; do\n"
+        '  if printenv "$key" >/dev/null; then echo "unexpected inherited $key" >&2; exit 98; fi\n'
+        "done\n"
+        f"touch {shlex.quote(str(observed))}\n"
+        f'exec {shlex.quote(uvx)} "$@"\n'
+    )
+    wrapper.chmod(0o755)
+    env["PATH"] = str(bin_dir) + os.pathsep + env["PATH"]
+
+    result = run_just(ROOT / "justfiles" / "shared.just", project, "_format-structured-text", env=env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert observed.is_file()
+    assert mine.read_bytes() == b"# Mine\n\n- mine item\n"
+    assert sibling.read_bytes() == sibling_bytes
+    candidate = subprocess.run(
+        ["git", "show", ":mine.md"], cwd=project, env=env, text=True, capture_output=True, check=True
+    )
+    assert candidate.stdout == "# Mine\n\n- mine item\n"
+    assert run_git(project, "ls-files", "--stage").stdout == shared_before
+
+
 def test_python_normalization_stages_its_fixes(tmp_path: pathlib.Path) -> None:
     project = tmp_path / "project"
     (project / "src").mkdir(parents=True)
