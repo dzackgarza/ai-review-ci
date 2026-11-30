@@ -66,6 +66,9 @@ jobs:
         with:
           fetch-depth: 0
           submodules: true
+      - name: Trust the CI checkout
+        if: job.container.id != ''
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Validate inputs
         run: |
           case "$QC_TIER" in

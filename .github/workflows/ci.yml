@@ -24,6 +24,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+      - name: Trust the CI checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - uses: extractions/setup-just@v4
         with:
           github-token: ${{ github.token }}
