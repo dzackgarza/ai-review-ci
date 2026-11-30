@@ -15,7 +15,7 @@ import yaml
 from cyclopts import Parameter
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
-from ai_review_ci.gates import PROJECT_PROFILES, SUPPORTED_PROFILES, ProjectProfile, delegates_to_global_qc, required_check_contexts
+from ai_review_ci.gates import PROJECT_PROFILES, SUPPORTED_PROFILES, ProjectProfile, delegates_to_global_qc, delegates_to_installed_local_check, required_check_contexts
 from ai_review_ci.install import AMBIENT_WORKFLOW, DEVELOPMENT_WORKFLOW, PR_WORKFLOW
 from ai_review_ci.labels import Label, RemoteLabel, compute_label_actions, load_taxonomy
 
@@ -268,7 +268,7 @@ def doctor_preflight(target: Path) -> None:
     if failed:
         required = ", ".join(f"~/ai-review-ci/justfiles/{name}" for name in PROJECT_PROFILES[contract.profile].justfile_names)
         print(
-            f"FATAL: QC doctor preflight failed: {target_root} declares {contract.profile!r}, which requires exactly {required} with -d . for: {', '.join(failed)}",
+            f"FATAL: QC doctor preflight failed: {target_root} declares {contract.profile!r}; use {required} with -d . or the matching installed local-check scope for local tiers. Failing recipes: {', '.join(failed)}",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -555,10 +555,12 @@ def _workflow_files(target: Path) -> list[Path]:
 
 
 def _reusable_workflow_inputs(name: str, ref: str) -> dict[str, dict[str, object]]:
-    """Read the canonical input declarations, not a second hand-maintained schema."""
+    """Read canonical input declarations from the editable source or bundled wheel.
+
+    PyYAML's YAML 1.1 resolver treats an unquoted Actions 'on' key as True.
+    """
     if ref == "main":
         resource = files("ai_review_ci") / "reusable_workflows" / name
-        # Editable installs use the source workflow; wheels carry the same bytes.
         if resource.is_file():
             text = resource.read_text(encoding="utf-8")
         else:
@@ -573,7 +575,6 @@ def _reusable_workflow_inputs(name: str, ref: str) -> dict[str, dict[str, object
             raise ValueError(result.stderr.strip() or f"gh api exited {result.returncode}")
         text = result.stdout
     data = yaml.safe_load(text)
-    # PyYAML's YAML 1.1 resolver treats unquoted GitHub Actions 'on' as True.
     event = data["on"] if "on" in data else data[True]
     if event == "workflow_call" or (isinstance(event, list) and "workflow_call" in event):
         return {}
@@ -707,7 +708,7 @@ def _recipe_delegation(target: Path, justfile: Path, project_profile: ProjectPro
             present=result.returncode == 0,
             command=command,
             delegates_to_global_qc=delegates_to_global_qc(command, project_profile, recipe),
-            caller_root_preserved=" -d . " in f" {command} ",
+            caller_root_preserved=delegates_to_installed_local_check(command, recipe) or " -d . " in f" {command} ",
         ),
     )
 
@@ -958,7 +959,7 @@ def _findings(
                 DoctorFinding(
                     severity="error",
                     surface="justfile_delegation",
-                    evidence=(f"{recipe} must delegate through {', '.join(f'~/ai-review-ci/justfiles/{name}' for name in observation.required_justfiles)} with -d ."),
+                    evidence=(f"{recipe} must use the matching installed local-check scope for a local tier, or delegate through {', '.join(f'~/ai-review-ci/justfiles/{name}' for name in observation.required_justfiles)} with -d .; CI requires the full profile"),
                     remediation_commands=(f"just install-qc-scaffold {report_profile} <target-repo>",),
                 )
             )
@@ -1071,7 +1072,6 @@ def _classify(contract: JustfileContractDeclaration, findings: list[DoctorFindin
         return "uninstalled", "misconfigured"
     if not findings:
         return "compliant", "current"
-    # A local contract error must not be downgraded by advisory remote warnings.
     if any(finding.severity == "error" for finding in findings):
         return "noncompliant", "misconfigured"
     if any(finding.surface in ("branch_protection", "label_alignment") and finding.severity == "warning" for finding in findings):

@@ -53,10 +53,10 @@ ai_review_ci_local_delegation := "global-justfile"
 ai_review_ci_default_branch := "main"
 
 test-commit:
-    @just -f ~/ai-review-ci/justfiles/python.just -d . test-commit
+    @ai-review-ci local-check --scope staged
 
 test-push:
-    @just -f ~/ai-review-ci/justfiles/python.just -d . test-push
+    @ai-review-ci local-check --scope push
 
 test-ci:
     @just -f ~/ai-review-ci/justfiles/python.just -d . test-ci
@@ -85,7 +85,7 @@ Install the hooks once. This prepares the central scanner environment; commit an
 just install-global-hooks
 ```
 
-The pre-commit hook runs exactly the repository's `just test-commit`, and the pre-push hook runs exactly its `just test-push` for QC. Every central profile's `test-commit` and `test-push` call the private `_local-check` recipe in `justfiles/shared.just`, which runs `scripts/local-check.py` to parse the candidate Git index at commit and every outgoing ref at push.
+The pre-commit hook runs exactly the repository's `just test-commit`, and the pre-push hook runs exactly its `just test-push` for QC. The installed `ai-review-ci local-check --scope staged|push` command parses the candidate Git index at commit and outgoing refs at push. Install it once with `uv tool install --editable /path/to/ai-review-ci`. Existing central profiles delegate through `scripts/local-check.py` to the same package implementation. Both interfaces retain Git's temporary index and pre-push ref input. CI still delegates to the complete declared profile.
 
 The staged comment check distinguishes Haskell compiler pragmas from ordinary
 comments. It recognizes complete GHC pragma delimiters and known directive names

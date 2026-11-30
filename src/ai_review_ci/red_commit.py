@@ -65,6 +65,9 @@ def _candidate_proof(target: Path, tree: str, base: str, command: list[str], rep
         )
         try:
             subprocess.run(["git", "read-tree", "--reset", "-u", tree], cwd=checkout, env=env, check=True)
+            env["PYTHONPATH"] = os.pathsep.join(
+                [str(checkout / "src"), str(checkout), *filter(None, [env.get("PYTHONPATH", "")])]
+            )
             recipe = subprocess.run(["just", "--show", "test-commit"], cwd=checkout, env=env, stdout=subprocess.DEVNULL)
             if recipe.returncode != 0:
                 _reject("the staged candidate has no runnable test-commit recipe.")

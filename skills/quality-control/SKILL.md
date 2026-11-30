@@ -126,19 +126,25 @@ do not invent an issue or bypass hooks.
 
 ## Wire a project
 
-Select the language profile declared by the project. Every nested central
-justfile invocation must preserve the caller repository with `-d .`:
+Select the language profile declared by the project. Install the shared commands
+once with `uv tool install --editable /path/to/ai-review-ci`. The local tiers can
+use the installed command directly; the full CI profile preserves the caller
+repository with `-d .`:
 
 ```justfile
 test-commit:
-    @just -f ~/ai-review-ci/justfiles/python.just -d . test-commit
+    @ai-review-ci local-check --scope staged
 
 test-push:
-    @just -f ~/ai-review-ci/justfiles/python.just -d . test-push
+    @ai-review-ci local-check --scope push
 
 test-ci:
     @just -f ~/ai-review-ci/justfiles/python.just -d . test-ci
 ```
+
+Existing `just -f ~/ai-review-ci/justfiles/PROFILE.just -d . test-commit|test-push`
+delegation uses the same syntax-check implementation. The doctor accepts only
+the matching installed scope at each local tier; CI requires the full profile.
 
 Keep focused test and explicit preparation recipes separate from these hooks.
 A domain-specific acceptance command belongs in the required CI/acceptance path;

@@ -14,8 +14,6 @@ from unidiff import PatchSet
 JsonDict = dict[str, Any]
 
 _TS_JS_SUFFIXES = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")
-# Lexical bypass markers in serialized data or prose are not source directives.
-# Keep extensionless and other source paths in scope.
 _NON_CODE_SUFFIXES = (
     ".md", ".markdown", ".mdx", ".json", ".jsonc", ".jsonl", ".ndjson",
     ".csv", ".tsv", ".yaml", ".yml", ".xml", ".sql", ".toml", ".ini", ".cfg",
@@ -45,7 +43,6 @@ class ProjectProfile(BaseModel):
     requires_cargo_manifest: bool = False
     requires_sage_file: bool = False
     requires_app_boot: bool = False
-    # The scheduled whole-tree audit (ambient.yml, `just ambient`); every profile that runs semgrep has one.
     has_ambient_audit: bool = True
 
 
@@ -83,11 +80,6 @@ APP_BOOT_CHECK_CONTEXT = "app-boot / app-boot"
 SUPPORTED_PROFILES = tuple(PROJECT_PROFILES)
 
 REQUIRED_CHECK_CONTEXTS = BASE_REQUIRED_CHECK_CONTEXTS
-
-
-# Added-line regex scanning is reserved for lexical suppression markers whose
-# policy significance is carried by source text itself. Semantic code shapes
-# belong to Semgrep or ast-grep, which parse the language syntax tree.
 
 
 LEXICAL_DIFF_RULES = (
@@ -210,10 +202,9 @@ def lexical_diff_findings(diff_text: str) -> list[str]:
 
     Regex is intentionally limited to source-text markers that syntax-tree tools
     discard. Semantic code shapes are owned by Semgrep or ast-grep.
+    Git patch records use LF; other line separators belong to the changed text.
     """
     findings: list[str] = []
-    # Git delimits patch records with LF. Other line-separator characters can
-    # occur inside the changed text and must remain part of that record.
     for patched_file in PatchSet(io.StringIO(diff_text)):
         if patched_file.is_removed_file:
             continue
@@ -232,15 +223,17 @@ def lexical_diff_findings(diff_text: str) -> list[str]:
 
 
 def check_staged_bypass() -> None:
-    """Fail if staged added lines introduce validator or type-system bypasses."""
+    """Fail if staged added lines introduce validator or type-system bypasses.
+
+    Preserve original patch bytes: text capture would normalize CR and corrupt
+    hunk lengths before parsing.
+    """
     result = subprocess.run(
         ["git", "diff", "--cached", "--unified=0", "--diff-filter=ACM"],
         capture_output=True,
     )
     if result.returncode != 0:
         _fail(f"git diff --cached failed: {result.stderr.decode('utf-8', errors='backslashreplace').strip()}")
-    # Text-mode subprocess capture translates CR in payload text into LF and
-    # corrupts hunk lengths before parsing. Preserve the original patch bytes.
     findings = lexical_diff_findings(result.stdout.decode("utf-8", errors="surrogateescape"))
     if findings:
         print("Staged bypass gate found introduced violations:", file=sys.stderr)
@@ -269,9 +262,19 @@ def _dry_run_recipe(target: Path, justfile: Path, recipe: str) -> str:
     return result.stdout + result.stderr
 
 
+def delegates_to_installed_local_check(output: str, recipe: str) -> bool:
+    """Recognize the canonical local command without accepting a shell bypass."""
+    return (recipe, output.strip()) in (
+        ("test-commit", "ai-review-ci local-check --scope staged"),
+        ("test-push", "ai-review-ci local-check --scope push"),
+    )
+
+
 def delegates_to_global_qc(output: str, project_profile: ProjectProfile, recipe: str) -> bool:
     """Require the declared profile delegation, plus Lean scans at push/CI tiers and Lean
     compilation (a build, or the axiom audit of a built environment) at the CI tier only."""
+    if delegates_to_installed_local_check(output, recipe):
+        return True
     observed = set(re.findall(r"ai-review-ci/justfiles/([a-z-]+\.just)", output))
     expected = set(project_profile.justfile_names)
     allowed = expected | ({"lean.just"} if recipe in {"test-push", "test-ci"} else set())
@@ -297,7 +300,7 @@ def check_delegation(target: Path, profile: str) -> None:
             failed.append(recipe)
     if failed:
         required = ", ".join(f"~/ai-review-ci/justfiles/{name}" for name in project_profile.justfile_names)
-        _fail(f"{target} does not delegate {profile} recipe(s) through {required} with -d .: {', '.join(failed)}")
+        _fail(f"{target} does not delegate {profile} recipe(s): {', '.join(failed)}. Use the matching installed local-check scope for local tiers, or {required} with -d .; CI requires the full profile.")
     print(f"Delegation conformance passed for {target} profile {profile}.")
 
 
@@ -328,10 +331,6 @@ def unchecked_checklist_lines(body: str) -> list[int]:
     return [line_no for line_no, line in enumerate(body.splitlines(), start=1) if _UNCHECKED_CHECKLIST_ITEM.search(line)]
 
 
-# Machine marker embedded in the distributed PR template's Policy Alignment Gate
-# section. A repo "opts in" to gate enforcement by installing that template; the
-# gate then requires the marker in every PR body so the section cannot be deleted
-# to bypass the affirmation. See AGENTS.md -> Policy Alignment Gate and #154.
 POLICY_GATE_MARKER = "<!-- policy-alignment-gate -->"
 
 
@@ -344,9 +343,6 @@ def gate_template_requires_marker(repo_root: Path) -> bool:
     gate does not break repos that have not installed the template.
     """
     template = repo_root / ".github" / "pull_request_template.md"
-    # The template carries non-ASCII glyphs; the gate runs in CI where the locale
-    # is not guaranteed UTF-8, so read_text() without an explicit encoding could
-    # raise. Pin UTF-8 (the template's actual encoding).
     return template.is_file() and POLICY_GATE_MARKER in template.read_text(encoding="utf-8")
 
 
