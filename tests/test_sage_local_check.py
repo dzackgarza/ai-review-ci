@@ -170,3 +170,27 @@ def test_sage_mypy_declared_package_layout(tmp_path: Path, layout: str) -> None:
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Success: no issues found" in result.stdout
+
+
+@pytest.mark.sage_boundary
+def test_sage_mypy_preserves_startup_cell_projection(tmp_path: Path) -> None:
+    fixture = Path(__file__).parent / "fixtures" / "sage_startup_mypy"
+    shutil.copytree(fixture, tmp_path, dirs_exist_ok=True)
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-qm", "fixture")
+    sage = shutil.which("sage")
+    assert sage is not None
+    env = os.environ | {
+        "SAGE_BIN": sage,
+        "SAGE_STARTUP_FILE": str(tmp_path / "init.sage"),
+        "QC_TIER": "ambient",
+    }
+    result = subprocess.run(
+        ["just", "-f", str(SAGE_JUSTFILE), "-d", ".", "_sage-mypy"],
+        cwd=tmp_path, env=env, capture_output=True, text=True, timeout=300,
+    )
+    output = result.stdout + result.stderr
+    assert result.returncode != 0, output
+    assert "ordinary.py:2: error: Incompatible return value type" in output, output
+    assert "Found 1 error in 1 file (checked 3 source files)" in output, output
