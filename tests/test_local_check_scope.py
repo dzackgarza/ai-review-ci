@@ -1,5 +1,6 @@
 """The local hook reports which outgoing source it did and did not parse."""
 
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -14,6 +15,9 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.mark.parametrize("mode", ["staged", "push"])
 def test_hook_reports_checked_and_unexamined_candidates(tmp_path: Path, mode: str) -> None:
     git(tmp_path, "init", "-q")
+    profile = shlex.quote(str(ROOT / "justfiles/python.just"))
+    (tmp_path / "justfile").write_text(f"test-commit:\n    @just -f {profile} -d . test-commit\n")
+    git(tmp_path, "add", "justfile")
     for name, content in {
         "good.py": "value = 3\n",
         "bad.ts": "export const x: =\n",

@@ -1,36 +1,12 @@
-# Development: local commit/push check staged syntax only; CI owns suites and quality debt.
-# Shared Lean QC recipes.
-#
-# Lean projects keep their own build and test gates and delegate the
-# language-level law here:
-#   lean-no-sorry     — no `sorry` in tracked Lean sources (quarantine excluded)
-#   lean-semgrep      — the shared semgrep gate, including the Lean referent
-#                       tripwires (POLICY.NO_UNGROUNDED_MATH_NAME)
-#   lean-axiom-audit  — the target-supplied kernel-axiom audit
-#   lean-qc           — all of the above, composed
-#
-# The kernel audit stays target-supplied: checking the axiom closure of the
-# built environment requires the repo's own root modules, so the target
-# justfile provides `_lean-axiom-audit`, which must fail whenever its audited
-# declarations depend on an axiom outside Lean's standard budget.
-#
-# `*.conjecture*` files are the sanctioned quarantine for statements exceeding
-# the kernel axiom set (never imported or compiled into the library); the
-# no-sorry scan excludes them like the semgrep axiom rule does.
-#
-# Lean compilation runs in CI only: the commit and push tiers are static scans.
-# `test-ci` builds after fetching Mathlib's prebuilt cache, which Mathlib's
-# `cache` tool keeps machine-wide in ~/.cache/mathlib, keyed by file hash.
-
-# public: scan staged Lean source without compiling the project
+[doc("Check supported staged syntax and report every unexamined file kind.")]
 test-commit:
     @just -f {{justfiles}}/shared.just -d . _local-check staged
 
-# public: static Lean scans before push; no compilation
+[doc("Check supported outgoing committed syntax and report every unexamined file kind.")]
 test-push:
     @just -f {{justfiles}}/shared.just -d . _local-check push
 
-# public: build the project and run the full Lean gate in CI
+[doc("Run the full profile correctness and quality checks in CI.")]
 test-ci:
     @python3 "{{justfile_directory()}}/../scripts/ci-triage.py" lean
 
@@ -65,7 +41,7 @@ infra := justfile_directory() / ".."
 justfiles := infra / "justfiles"
 artifacts := infra / "tool-artifacts"
 
-# public: fail when any tracked Lean source contains sorry (quarantine excluded)
+[doc("Reject sorry declarations in Lean sources, excluding sanctioned conjecture files.")]
 lean-no-sorry:
 	#!/usr/bin/env bash
 	set -euo pipefail
@@ -74,11 +50,6 @@ lean-no-sorry:
 		echo "ERROR: Lean no-sorry scan requires rg (ripgrep); install it from https://github.com/BurntSushi/ripgrep" >&2
 		exit 127
 	fi
-	# The shipped `answer(...)` elaborator (AiReviewCi/Answer.lean) legitimately
-	# manipulates the `sorry` syntax; it carries no unproved proof. Consumers get it
-	# under `.lake` (already unscanned); this glob also covers ai-review-ci's own tree
-	# and any in-tree vendoring.
-	# Comments and string literals are not proof terms: lean_sorry_scan.py skips them.
 	rg_status=0
 	files="$(rg --files --glob '*.lean' --glob '!*.conjecture*' --glob '!**/AiReviewCi/Answer.lean' .)" || rg_status=$?
 	if [ "$rg_status" -gt 1 ]; then
@@ -94,11 +65,11 @@ lean-no-sorry:
 	fi
 	echo "No sorry declarations in tracked Lean sources."
 
-# public: run the shared semgrep gate (includes the Lean referent tripwires)
+[doc("Run the shared semgrep gate, including Lean referent checks.")]
 lean-semgrep:
 	just -f {{justfiles}}/shared.just -d . _semgrep
 
-# public: run the target's kernel-axiom audit from the target repository root
+[doc("Run the target repository's kernel-axiom audit.")]
 lean-axiom-audit:
 	#!/usr/bin/env bash
 	set -euo pipefail
@@ -109,5 +80,5 @@ lean-axiom-audit:
 	fi
 	just _lean-axiom-audit
 
-# public: the full composed Lean gate
+[doc("Run the composed Lean source, policy, and kernel-axiom checks.")]
 lean-qc: lean-no-sorry lean-semgrep lean-axiom-audit

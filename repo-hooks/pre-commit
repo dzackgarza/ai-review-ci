@@ -3,7 +3,11 @@
 set -e
 . "$(dirname -- "$(readlink -f "$0")")/qc-exempt.sh"
 check_comments() {
-    uv run --project "$qc_hook_repo" --locked python "$qc_hook_repo/scripts/check_staged_comments.py"
+    if [ ! -x "$qc_hook_repo/.venv/bin/python" ]; then
+        echo "Prepared hook runtime missing. Run uv sync --locked --project $qc_hook_repo once, then retry the commit." >&2
+        return 1
+    fi
+    "$qc_hook_repo/.venv/bin/python" "$qc_hook_repo/scripts/check_staged_comments.py"
 }
 qc_should_gate pre-commit || { check_comments; exit $?; }
 if just test-commit; then

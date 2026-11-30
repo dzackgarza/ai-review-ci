@@ -8,9 +8,12 @@ tasks.
 ## Development and stabilization are different contracts
 
 Development is the default. Code completion and correctness of the requested
-capability are the active objective. Commit and push hooks check only staged
-syntax. All other QC findings, including types, full tests, policy, style,
-complexity and performance, are collected in CI artifacts for later triage.
+capability are the active objective. Commit hooks check supported staged-source
+syntax and the staged comment rule; push hooks check outgoing committed syntax.
+Use one selected case or file during iteration, with the shared runner's default
+60-second budget, prepared dependencies, native result and complete log.
+CI runs full suites and blocks on correctness failures. Type, policy, style,
+complexity and performance debt remains visible in separate CI artifacts.
 An agent must not convert these observations into a reason to delay publishing
 the MVP or undertake unsolicited cleanup.
 
@@ -86,7 +89,8 @@ is what the rule exists to stop.
 
 ## What QC is for
 
-In the stabilized phase, QC can be used as an enforcement tool; during development its findings are diagnostics.
+Development CI enforces correctness and retains quality-debt diagnostics. The
+stabilized phase may additionally enforce all quality findings.
 
 In stabilization, its purpose is to catch a bad pattern or a bad architectural
 decision and support a corrective redesign — which is
