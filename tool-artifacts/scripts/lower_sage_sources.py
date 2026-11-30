@@ -3,10 +3,11 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+from sage.repl.preparse import preparse
 from sageparse.build import lower_file
 
 
-def lower_sources(snapshot_root: Path, relative_sources: list[str]) -> None:
+def lower_sources(snapshot_root: Path, startup_source: str, relative_sources: list[str]) -> None:
     """Lower selected Sage sources inside one repository snapshot."""
     resolved_root = snapshot_root.resolve()
     for relative_source in relative_sources:
@@ -17,14 +18,17 @@ def lower_sources(snapshot_root: Path, relative_sources: list[str]) -> None:
         assert source.is_file(), f"Sage source does not exist: {source}"
         target = source.with_suffix(".py")
         assert not target.exists(), f"Sage source conflicts with an existing Python module: {target}"
-        lower_file(source, target)
+        if startup_source and (Path.cwd() / relative).resolve() == Path(startup_source):
+            target.write_text(preparse(source.read_text()))
+        else:
+            lower_file(source, target)
 
 
 def main() -> None:
     if sys.argv[1:] == ["--check"]:
         return
-    assert len(sys.argv) >= 3, "usage: lower_sage_sources.py SNAPSHOT_ROOT RELATIVE_SOURCE [RELATIVE_SOURCE ...]"
-    lower_sources(Path(sys.argv[1]), sys.argv[2:])
+    assert len(sys.argv) >= 4, "usage: lower_sage_sources.py SNAPSHOT_ROOT STARTUP_SOURCE RELATIVE_SOURCE [RELATIVE_SOURCE ...]"
+    lower_sources(Path(sys.argv[1]), sys.argv[2], sys.argv[3:])
 
 
 if __name__ == "__main__":

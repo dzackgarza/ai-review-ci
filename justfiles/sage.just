@@ -663,7 +663,14 @@ _sage-mypy:
 			mkdir -p "$(dirname "$target")"
 			cp "$sage_file" "$target"
 		done
-		"$sage_python" "{{artifacts}}/scripts/lower_sage_sources.py" "$sage_preparse_dir" "${sage_files[@]}"
+		if [ "$(basename "$sage_python")" = sage-docker-python ]; then
+			startup_file="${SAGE_STARTUP_FILE:-${DOT_SAGE:-$HOME/.sage}/init.sage}"
+			startup_source=""
+			if [ -e "$startup_file" ]; then startup_source="$(realpath "$startup_file")"; fi
+		else
+			startup_source="$("$sage_python" -c 'from pathlib import Path; from sage.env import SAGE_STARTUP_FILE; print(Path(SAGE_STARTUP_FILE).resolve() if SAGE_STARTUP_FILE else "")')"
+		fi
+		"$sage_python" "{{artifacts}}/scripts/lower_sage_sources.py" "$sage_preparse_dir" "$startup_source" "${sage_files[@]}"
 		for sage_file in "${sage_files[@]}"; do
 			if is_test_file "$sage_file"; then
 				sed -i '1i # mypy: ignore-errors' "$sage_preparse_dir/${sage_file%.sage}.py"
