@@ -77,6 +77,7 @@ setup:
 	@echo ""
 	@echo "4. Write tests as .sage files (test_*.sage / *_test.sage) so the"
 	@echo "   preparser converts integer literals to Sage Integer/Rational."
+	@echo "   Sage mypy requires sageparse.build in Sage's Python (tree-sitter-sage)."
 	@echo "   NEVER commit generated *.sage.py preparse artifacts; add"
 	@echo "   '*.sage.py' to .gitignore. QC preparses into a tempdir itself."
 	@echo ""
@@ -649,13 +650,19 @@ _sage-mypy:
 	export PATH="$(dirname "$sage_python"):$PATH"
 	export MYPYPATH="{{infra}}/typings${MYPYPATH:+:$MYPYPATH}"
 	if [ "${#sage_files[@]}" -gt 0 ]; then
-		sage_preparse="$(just --justfile {{justfile()}} -d . _sage-preparse-bin)"
 		sage_preparse_dir="$(mktemp -d "${TMPDIR:-/tmp}/qc-mypy-sage.XXXXXX")"
 		trap 'if [ -e "$sage_preparse_dir" ]; then rm -rf -- "$sage_preparse_dir"; fi' EXIT
-		echo "# Preparsing ${#sage_files[@]} Sage file(s) for mypy"
+		echo "# Lowering ${#sage_files[@]} Sage file(s) for mypy"
+		if ! "$sage_python" "{{artifacts}}/scripts/lower_sage_sources.py" --check; then
+			echo "ERROR: Sage mypy requires sageparse.build from tree-sitter-sage in the configured Sage Python." >&2
+			exit 1
+		fi
 		git ls-files -z -- '*.py' '*.pyi' | xargs -0 --no-run-if-empty cp --parents -t "$sage_preparse_dir"
-		copied_sage_files=()
-		cli_sage_files=()
+		for sage_file in "${sage_files[@]}"; do
+			target="$sage_preparse_dir/$sage_file"
+			mkdir -p "$(dirname "$target")"
+			cp "$sage_file" "$target"
+		done
 		if [ "$(basename "$sage_python")" = sage-docker-python ]; then
 			startup_file="${SAGE_STARTUP_FILE:-${DOT_SAGE:-$HOME/.sage}/init.sage}"
 			startup_source=""
@@ -663,29 +670,8 @@ _sage-mypy:
 		else
 			startup_source="$("$sage_python" -c 'from pathlib import Path; from sage.env import SAGE_STARTUP_FILE; print(Path(SAGE_STARTUP_FILE).resolve() if SAGE_STARTUP_FILE else "")')"
 		fi
+		"$sage_python" "{{artifacts}}/scripts/lower_sage_sources.py" "$sage_preparse_dir" "$startup_source" "${sage_files[@]}"
 		for sage_file in "${sage_files[@]}"; do
-			target="$sage_preparse_dir/$sage_file"
-			mkdir -p "$(dirname "$target")"
-			cp "$sage_file" "$target"
-			copied_sage_files+=("$sage_file")
-			if [ "$(realpath "$sage_file")" = "$startup_source" ]; then
-				"$sage_python" -c 'from pathlib import Path; from sage.repl.preparse import preparse; import sys; source = Path(sys.argv[1]); Path(f"{source}.py").write_text(preparse(source.read_text()))' "$target"
-			else
-				cli_sage_files+=("$sage_file")
-			fi
-		done
-		if [ "${#cli_sage_files[@]}" -gt 0 ]; then
-			(
-				cd "$sage_preparse_dir"
-				if [ "$(basename "$sage_preparse")" = sage-docker-preparse ]; then
-			"$sage_preparse" "${cli_sage_files[@]}" >/dev/null
-		else
-			"$sage_python" "$sage_preparse" "${cli_sage_files[@]}" >/dev/null
-		fi
-			)
-		fi
-		for sage_file in "${copied_sage_files[@]}"; do
-			mv "$sage_preparse_dir/$sage_file.py" "$sage_preparse_dir/${sage_file%.sage}.py"
 			if is_test_file "$sage_file"; then
 				sed -i '1i # mypy: ignore-errors' "$sage_preparse_dir/${sage_file%.sage}.py"
 				continue
@@ -726,9 +712,17 @@ _sage-mypy:
 	mypy_flags=()
 	if [ -n "${sage_preparse_dir:-}" ]; then
 		mypy_run_dir="$sage_preparse_dir"
-		mypy_flags+=(--explicit-package-bases)
-		if [ -d "$sage_preparse_dir/src" ]; then
-			export MYPYPATH="$sage_preparse_dir/src${MYPYPATH:+:$MYPYPATH}"
+		mypy_flags+=(--explicit-package-bases --cache-dir=/dev/null)
+		package_roots="$(uv run --no-project python "{{artifacts}}/scripts/python_qc_metadata.py" package-source-roots .)"
+		while IFS= read -r package_root; do
+			if [ -d "$sage_preparse_dir/$package_root" ]; then
+				export MYPYPATH="$sage_preparse_dir/$package_root${MYPYPATH:+:$MYPYPATH}"
+			fi
+		done <<< "$package_roots"
+		relocated_targets="$(uv run --no-project python "{{artifacts}}/scripts/python_qc_metadata.py" relocate-named-packages . "$sage_preparse_dir" "${mypy_targets[@]}")"
+		mapfile -t mypy_targets <<< "$relocated_targets"
+		if [ -d "$sage_preparse_dir/.qc-package-dirs" ]; then
+			export MYPYPATH="$sage_preparse_dir/.qc-package-dirs${MYPYPATH:+:$MYPYPATH}"
 		fi
 		if [ -d "$sage_preparse_dir/typings" ]; then
 			export MYPYPATH="$sage_preparse_dir/typings${MYPYPATH:+:$MYPYPATH}"

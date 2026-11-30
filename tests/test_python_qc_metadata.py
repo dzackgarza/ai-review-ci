@@ -68,6 +68,24 @@ def test_first_party_modules_accepts_explicit_setuptools_packages_list(tmp_path:
     assert result == ["spam"], result
 
 
+def test_package_source_roots_include_setuptools_package_dir(tmp_path: pathlib.Path) -> None:
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "pyproject.toml").write_text(
+        "\n".join(
+            [
+                "[tool.setuptools]",
+                'package-dir = {"" = "lib"}',
+                'packages = ["alpha", "beta"]',
+                "",
+            ]
+        )
+    )
+
+    result = _MOD.package_source_roots(tmp_path)
+
+    assert result == [tmp_path.resolve(), (tmp_path / "lib").resolve()]
+
+
 def test_dependency_group_requirements_dedupes_preserving_order(tmp_path: pathlib.Path) -> None:
     """Included dependency groups preserve first-seen order while deduplicating."""
     (tmp_path / "pyproject.toml").write_text(
@@ -214,3 +232,23 @@ def test_sage_plugin_package_cli_rejects_invalid_declarations(tmp_path: pathlib.
 
     assert result.returncode != 0
     assert "packages[1] must be a non-empty string" in result.stderr
+
+
+def test_named_package_dirs_relocate_python_and_stub_modules(tmp_path: pathlib.Path) -> None:
+    project = tmp_path / "project"
+    snapshot = tmp_path / "snapshot"
+    for root in (project, snapshot):
+        (root / "source/a/nested").mkdir(parents=True)
+        (root / "other").mkdir()
+    (project / "pyproject.toml").write_text(
+        '[tool.setuptools]\npackages = ["alpha", "alpha.child", "beta"]\n'
+        'package-dir = {alpha = "source/a", "alpha.child" = "source/a/nested", beta = "other"}\n'
+    )
+    paths = ["source/a/__init__.py", "source/a/nested/mod.py", "other/typed.pyi"]
+    for path in paths:
+        (snapshot / path).write_text(path)
+    result = _MOD.relocate_named_packages(project, snapshot, paths)
+    assert result == [".qc-package-dirs/alpha/__init__.py", ".qc-package-dirs/alpha/child/mod.py", ".qc-package-dirs/beta/typed.pyi"]
+    for source, target in zip(paths, result, strict=True):
+        assert not (snapshot / source).exists()
+        assert (snapshot / target).read_text() == source

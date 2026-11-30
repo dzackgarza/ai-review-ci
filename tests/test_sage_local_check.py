@@ -1,6 +1,7 @@
 """Exercise the actual Sage preparser at the public Git syntax-gate boundary."""
 
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -129,3 +130,67 @@ def test_native_grammar_highlight_data_is_not_executable_sage(tmp_path: Path, mo
     result = check(valid_manifest)
     assert result.returncode != 0
     assert fixture.name in result.stderr
+
+
+@pytest.mark.sage_boundary
+@pytest.mark.parametrize("layout", ["find", "named", "src", "root", "hatch", "package-dir"])
+def test_sage_mypy_declared_package_layout(tmp_path: Path, layout: str) -> None:
+    if layout == "find":
+        alpha, beta = "components/a/alpha", "components/b/beta"
+        metadata = '[tool.setuptools.packages.find]\nwhere = ["components/a", "components/b"]\n'
+    elif layout == "named":
+        alpha, beta = "lib/a", "lib/b"
+        metadata = '[tool.setuptools]\npackages = ["alpha", "beta"]\npackage-dir = {alpha = "lib/a", beta = "lib/b"}\n'
+    elif layout == "hatch":
+        alpha, beta = "components/a/alpha", "components/b/beta"
+        metadata = '[tool.hatch.build.targets.wheel]\npackages = ["components/a/alpha", "components/b/beta"]\n'
+    elif layout == "package-dir":
+        alpha, beta = "lib/alpha", "lib/beta"
+        metadata = '[tool.setuptools]\npackages = ["alpha", "beta"]\npackage-dir = {"" = "lib"}\n'
+    else:
+        prefix = "src/" if layout == "src" else ""
+        alpha, beta = prefix + "alpha", prefix + "beta"
+        metadata = ""
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "qc-layout"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n' + metadata)
+    for package in (alpha, beta):
+        (tmp_path / package).mkdir(parents=True)
+        (tmp_path / package / "__init__.sage").write_text("")
+    (tmp_path / alpha / "names.sage").write_text('def name() -> str:\n    return "alpha"\n')
+    (tmp_path / beta / "names.sage").write_text('from alpha.names import name\n\ndef qualified() -> str:\n    return name() + ".beta"\n')
+    (tmp_path / beta / "consumer.py").write_text('from beta.names import qualified\n\nvalue: str = qualified()\n')
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-qm", "fixture")
+    sage = shutil.which("sage")
+    assert sage is not None
+    env = os.environ | {"SAGE_BIN": sage, "QC_TIER": "ambient"}
+    result = subprocess.run(
+        ["just", "-f", str(SAGE_JUSTFILE), "-d", ".", "_sage-mypy"],
+        cwd=tmp_path, env=env, capture_output=True, text=True, timeout=300,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Success: no issues found" in result.stdout
+
+
+@pytest.mark.sage_boundary
+def test_sage_mypy_preserves_startup_cell_projection(tmp_path: Path) -> None:
+    fixture = Path(__file__).parent / "fixtures" / "sage_startup_mypy"
+    shutil.copytree(fixture, tmp_path, dirs_exist_ok=True)
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-qm", "fixture")
+    sage = shutil.which("sage")
+    assert sage is not None
+    env = os.environ | {
+        "SAGE_BIN": sage,
+        "SAGE_STARTUP_FILE": str(tmp_path / "init.sage"),
+        "QC_TIER": "ambient",
+    }
+    result = subprocess.run(
+        ["just", "-f", str(SAGE_JUSTFILE), "-d", ".", "_sage-mypy"],
+        cwd=tmp_path, env=env, capture_output=True, text=True, timeout=300,
+    )
+    output = result.stdout + result.stderr
+    assert result.returncode != 0, output
+    assert "ordinary.py:3: error: Incompatible return value type" in output, output
+    assert "Found 1 error in 1 file (checked 3 source files)" in output, output

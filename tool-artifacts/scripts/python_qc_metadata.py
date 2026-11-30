@@ -98,15 +98,85 @@ def _setuptools_package_roots(project_root: Path, pyproject: dict[str, object]) 
     """Resolve source roots; explicit package lists declare names, not roots."""
     tool = _optional_table(pyproject, "tool", "tool")
     setuptools = _optional_table(tool, "setuptools", "tool.setuptools")
+    mapping = _optional_table(setuptools, "package-dir", "tool.setuptools.package-dir")
+    roots = []
+    if "" in mapping:
+        root = mapping[""]
+        assert isinstance(root, str) and root, "package-dir root must be a non-empty path"
+        roots.append(project_root / root)
     if isinstance(setuptools.get("packages"), list):
-        return []
+        return roots
     packages = _optional_table(setuptools, "packages", "tool.setuptools.packages")
     find = _optional_table(packages, "find", "tool.setuptools.packages.find")
     where = find.get("where")
-    if where is None:
-        return []
+    if where is not None:
+        roots.extend(project_root / path for path in _string_list(where, "tool.setuptools.packages.find.where"))
+    return roots
 
-    return [project_root / path for path in _string_list(where, "tool.setuptools.packages.find.where")]
+
+def package_source_roots(project_root: Path) -> list[Path]:
+    project_root = project_root.resolve()
+    metadata = _load_pyproject(project_root)
+    tool = _optional_table(metadata, "tool", "tool")
+    hatch = _optional_table(tool, "hatch", "tool.hatch")
+    build = _optional_table(hatch, "build", "tool.hatch.build")
+    targets = _optional_table(build, "targets", "tool.hatch.build.targets")
+    wheel = _optional_table(targets, "wheel", "tool.hatch.build.targets.wheel")
+    roots = [project_root]
+    if (project_root / "src").is_dir():
+        roots.append(project_root / "src")
+    roots.extend(_setuptools_package_roots(project_root, metadata))
+    if "packages" in wheel:
+        roots.extend(project_root / Path(path).parent for path in _string_list(wheel["packages"], "tool.hatch.build.targets.wheel.packages"))
+    resolved = list(dict.fromkeys(root.resolve() for root in roots))
+    for root in resolved:
+        assert root.is_relative_to(project_root) and root.is_dir(), f"invalid package source root: {root}"
+    return resolved
+
+
+def named_package_directories(project_root: Path) -> dict[Path, Path]:
+    project_root = project_root.resolve()
+    tool = _optional_table(_load_pyproject(project_root), "tool", "tool")
+    setuptools = _optional_table(tool, "setuptools", "tool.setuptools")
+    mapping = _optional_table(setuptools, "package-dir", "tool.setuptools.package-dir")
+    result: dict[Path, Path] = {}
+    for name, value in mapping.items():
+        if not name:
+            continue
+        assert all(part.isidentifier() for part in name.split(".")), f"invalid package name: {name}"
+        assert isinstance(value, str) and value, f"invalid package directory for {name}"
+        source = (project_root / value).resolve()
+        assert source.is_relative_to(project_root) and source.is_dir(), f"invalid package directory: {source}"
+        relative = source.relative_to(project_root)
+        assert relative not in result, f"multiple packages use {source}"
+        result[relative] = Path(*name.split("."))
+    return result
+
+
+def relocate_named_packages(project_root: Path, snapshot: Path, targets: list[str]) -> list[str]:
+    mapping = named_package_directories(project_root)
+    if not mapping:
+        return targets
+    logical_root = Path(".qc-package-dirs")
+    assert not (snapshot / logical_root).exists(), "package staging directory collides with project"
+    roots = sorted(mapping, key=lambda root: len(root.parts), reverse=True)
+
+    def destination(path: Path) -> Path:
+        for root in roots:
+            if path.is_relative_to(root):
+                return logical_root / mapping[root] / path.relative_to(root)
+        return path
+
+    files = [path for path in snapshot.rglob("*") if path.is_file() and path.suffix in (".py", ".pyi")]
+    (snapshot / logical_root).mkdir()
+    for source in files:
+        relative = source.relative_to(snapshot)
+        target = snapshot / destination(relative)
+        if target != source:
+            assert not target.exists(), f"package module collision: {target}"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            source.rename(target)
+    return [str(destination(Path(target))) for target in targets]
 
 
 def _setuptools_py_modules(pyproject: dict[str, object]) -> list[str]:
@@ -314,6 +384,13 @@ def main() -> None:
     if command == "first-party-modules":
         assert len(sys.argv) == 3
         _print_lines(first_party_modules(Path(sys.argv[2])))
+    elif command == "package-source-roots":
+        assert len(sys.argv) == 3
+        project = Path(sys.argv[2]).resolve()
+        _print_lines(str(root.relative_to(project)) for root in package_source_roots(project))
+    elif command == "relocate-named-packages":
+        assert len(sys.argv) >= 4
+        _print_lines(relocate_named_packages(Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4:]))
     elif command == "first-party-source-roots":
         assert len(sys.argv) == 3
         _print_lines(first_party_source_roots(Path(sys.argv[2])))
