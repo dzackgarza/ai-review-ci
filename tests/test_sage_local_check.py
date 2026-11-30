@@ -192,5 +192,5 @@ def test_sage_mypy_preserves_startup_cell_projection(tmp_path: Path) -> None:
     )
     output = result.stdout + result.stderr
     assert result.returncode != 0, output
-    assert "ordinary.py:2: error: Incompatible return value type" in output, output
+    assert "ordinary.py:3: error: Incompatible return value type" in output, output
     assert "Found 1 error in 1 file (checked 3 source files)" in output, output
