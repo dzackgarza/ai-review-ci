@@ -171,10 +171,23 @@ The root `just test-file FILE [CASE]` recipe uses that implementation for this
 repository. Consumer recipes should forward their file and optional exact case.
 
 Bun names are escaped and anchored; pytest uses a literal node suffix.
+Mocha, Vitest and Playwright use the same literal file and anchored full-name
+selection. Mocha accepts a prepared `--launcher`, `--require MODULE` and
+`--node-import MODULE` so existing project setup stays at its owner. Vitest and
+Playwright run one worker; Playwright disables retries and retains browser traces.
+All adapters use prepared dependencies, preserve the invoking package directory,
+and never install packages or build application artifacts.
+
+A standalone Node assertion script uses `--runner node-script --file FILE`, with
+`--node-import tsx` when required by its project. This reports the native process
+status and retained output; it has no case selector, framework count or JUnit proof.
+
 Directories, invalid selectors and zero-test selections fail. The runner preserves
-native failure statuses and the entire output, emits native JUnit, and takes a
+native failure statuses and the entire output, retains each test framework's native
+JUnit report, and takes a
 nonblocking repository lock. A timeout kills its owned process group and returns
-124. Logs and reports are retained under `<git-common-dir>/ai-review-ci/test-focus/`.
+124. Logs include the exact command, working directory, budget, exit status and
+elapsed time. Logs and reports are retained under `<git-common-dir>/ai-review-ci/test-focus/`.
 Use `--junit-report PATH` for an explicit native report path and `--timeout SECONDS`
 for a justified longer budget.
 

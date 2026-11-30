@@ -48,6 +48,8 @@ def test_pytest_selects_one_literal_case_and_retains_native_output(project: Path
     logs = list((project / ".git/ai-review-ci/test-focus").glob("*/output.log"))
     assert len(logs) == 1
     assert "1 passed" in logs[0].read_text()
+    assert f"Working directory: {project}\nProcess bound: 60s" in logs[0].read_text()
+    assert "Exit status: 0\nElapsed seconds:" in logs[0].read_text()
 
 
 def test_bun_selects_literal_name_and_rejects_no_match(project: Path) -> None:
