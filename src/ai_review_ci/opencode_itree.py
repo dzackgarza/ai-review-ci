@@ -89,9 +89,24 @@ class WorkerConfig:
     artifact_dir: Path
 
 
+@dataclass(frozen=True)
+class ArtifactExportContext:
+    staging: Path
+    artifact_dir: Path
+    env: Mapping[str, str]
+    heading: str
+
+
 def _fail(message: str) -> NoReturn:
     print(f"FATAL: {message}", file=sys.stderr)
     sys.exit(1)
+
+
+def _fail_staged(message: str, export: ArtifactExportContext) -> NoReturn:
+    summary = f"## {export.heading}\n\nFATAL: {message}\n"
+    (export.staging / "summary.md").write_text(summary, encoding="utf-8")
+    _export_artifacts(export.staging, export.artifact_dir, export.env)
+    _fail(message)
 
 
 def _sanitized_env(base_env: Mapping[str, str]) -> dict[str, str]:
@@ -107,6 +122,15 @@ def _run_checked(args: list[str], cwd: Path, env: Mapping[str, str], label: str)
         detail = (result.stderr.strip() or result.stdout.strip()).splitlines()
         summary = detail[0] if detail else f"exit {result.returncode}"
         _fail(f"{label} failed (exit {result.returncode}): {summary}")
+    return result.stdout
+
+
+def _run_staged_checked(args: list[str], cwd: Path, export: ArtifactExportContext, label: str) -> str:
+    result = subprocess.run(args, cwd=cwd, env=export.env, text=True, capture_output=True, check=False)
+    if result.returncode != 0:
+        detail = (result.stderr.strip() or result.stdout.strip()).splitlines()
+        summary = detail[0] if detail else f"exit {result.returncode}"
+        _fail_staged(f"{label} failed (exit {result.returncode}): {summary}", export)
     return result.stdout
 
 
@@ -134,15 +158,15 @@ def _auto_free_candidates(available: list[str]) -> list[str]:
     return ranked if ranked else all_free
 
 
-def select_opencode_model(requested_model: str, catalog_stdout: str) -> str:
+def _select_staged_model(requested_model: str, catalog_stdout: str, export: ArtifactExportContext) -> str:
     available = _nonempty_lines(catalog_stdout)
     if requested_model != "auto":
         if requested_model not in available:
-            _fail(f"requested OpenCode model {requested_model!r} is not in available models")
+            _fail_staged(f"requested OpenCode model {requested_model!r} is not in available models", export)
         return requested_model
     candidates = _auto_free_candidates(available)
     if not candidates:
-        _fail("no free opencode/* model available in `opencode models --standalone`")
+        _fail_staged("no free opencode/* model available in `opencode models --standalone`", export)
     return candidates[0]
 
 
@@ -261,7 +285,6 @@ def _run_attempt(
         "run",
         "--standalone",
         "--auto",
-        "--archived",
         "--model",
         model,
     ]
@@ -319,8 +342,7 @@ def _prepare_staging(target: Path, env: Mapping[str, str]) -> tuple[Path, Path]:
 def _finish_committed_turn(
     *,
     repo_root: Path,
-    staging: Path,
-    env: Mapping[str, str],
+    export: ArtifactExportContext,
     config: WorkerConfig,
     selection: SelectedIssue,
     chosen_model: str,
@@ -330,19 +352,19 @@ def _finish_committed_turn(
     records: list[AttemptRecord],
 ) -> None:
     issue_ref = f"{selection.repo}#{selection.number}"
-    _write_attempts_jsonl(staging, records)
-    patch = _run_checked(
+    _write_attempts_jsonl(export.staging, records)
+    patch = _run_staged_checked(
         ["git", "format-patch", "--stdout", f"{start_head}..HEAD"],
         repo_root,
-        env,
+        export,
         "git format-patch",
     )
-    (staging / "changes.patch").write_text(patch, encoding="utf-8")
+    (export.staging / "changes.patch").write_text(patch, encoding="utf-8")
     if config.publish_mode == "push":
-        _run_checked(
+        _run_staged_checked(
             ["git", "push", "origin", f"HEAD:refs/heads/{config.branch}"],
             repo_root,
-            env,
+            export,
             "git push",
         )
     summary = (
@@ -353,8 +375,8 @@ def _finish_committed_turn(
         f"- Commits produced: {verification.commit_count} (`{start_head[:7]}..{verification.head[:7]}`)\n"
         f"- Publish mode: `{config.publish_mode}` (`{config.branch}`)\n"
     )
-    (staging / "summary.md").write_text(summary, encoding="utf-8")
-    _export_artifacts(staging, config.artifact_dir, env)
+    (export.staging / "summary.md").write_text(summary, encoding="utf-8")
+    _export_artifacts(export.staging, config.artifact_dir, export.env)
     print(f"Completed {issue_ref} in {attempt} attempt(s) at {verification.head}.")
 
 
@@ -366,6 +388,12 @@ def _execute_issue_attempts(
     selection: SelectedIssue,
 ) -> None:
     issue_ref = f"{selection.repo}#{selection.number}"
+    export = ArtifactExportContext(
+        staging=staging,
+        artifact_dir=config.artifact_dir,
+        env=env,
+        heading=f"OpenCode itree worker failed (`{issue_ref}`)",
+    )
     (staging / "selected-issue.json").write_text(
         json.dumps(
             {
@@ -380,10 +408,10 @@ def _execute_issue_attempts(
         + "\n",
         encoding="utf-8",
     )
-    work_package = _run_checked(["itree", "work", issue_ref], repo_root, env, "itree work")
-    catalog = _run_checked(["opencode", "models", "--standalone"], repo_root, env, "opencode models")
-    chosen_model = select_opencode_model(config.model, catalog)
-    start_head = _run_checked(["git", "rev-parse", "HEAD"], repo_root, env, "git rev-parse HEAD").strip()
+    work_package = _run_staged_checked(["itree", "work", issue_ref], repo_root, export, "itree work")
+    catalog = _run_staged_checked(["opencode", "models", "--standalone"], repo_root, export, "opencode models")
+    chosen_model = _select_staged_model(config.model, catalog, export)
+    start_head = _run_staged_checked(["git", "rev-parse", "HEAD"], repo_root, export, "git rev-parse HEAD").strip()
 
     records: list[AttemptRecord] = []
     prompt = build_initial_prompt(selection, work_package)
@@ -404,8 +432,7 @@ def _execute_issue_attempts(
             records.append(AttemptRecord(attempt, step_mode, exit_code, verification.head, "committed"))
             _finish_committed_turn(
                 repo_root=repo_root,
-                staging=staging,
-                env=env,
+                export=export,
                 config=config,
                 selection=selection,
                 chosen_model=chosen_model,
@@ -457,10 +484,16 @@ def run_itree_worker(
     _validate_inputs(config)
     env = _sanitized_env(os.environ)
     repo_root, staging = _prepare_staging(target, env)
-    raw_next = _run_checked(["itree", "next", "--json", repo], repo_root, env, "itree next --json")
+    queue_export = ArtifactExportContext(
+        staging=staging,
+        artifact_dir=config.artifact_dir,
+        env=env,
+        heading=f"OpenCode itree worker failed (`{repo}`)",
+    )
+    raw_next = _run_staged_checked(["itree", "next", "--json", repo], repo_root, queue_export, "itree next --json")
     selection = parse_next_issue(repo, raw_next)
     if isinstance(selection, EmptyQueue):
-        human_status = _run_checked(["itree", "next", repo], repo_root, env, "itree next").strip()
+        human_status = _run_staged_checked(["itree", "next", repo], repo_root, queue_export, "itree next").strip()
         (staging / "selected-issue.json").write_text(json.dumps({"status": "empty"}, indent=2) + "\n", encoding="utf-8")
         summary = f"## OpenCode itree worker (`{repo}`)\n\nNo ready work unit selected.\n\n```text\n{human_status}\n```\n"
         (staging / "summary.md").write_text(summary, encoding="utf-8")

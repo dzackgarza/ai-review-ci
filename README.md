@@ -332,7 +332,7 @@ jobs:
       profile: python
 ```
 
-The reusable workflow queries `itree next --json <owner/repo>` (exiting `0` without starting an agent session when no ready open work unit exists), fetches the complete issue contract and comments via `itree work <owner/repo>#<number>`, selects an active free `opencode/*` model from `opencode models --standalone` when `model` is `auto` (or validates an explicit `model` input, with optional `opencode_api_key` secret), and runs `opencode run --standalone --auto --archived`. After each turn it verifies that `HEAD` advanced and `git status --porcelain --untracked-files=all` is empty; premature exits with zero commits or dirty files trigger `--continue` up to `max_attempts` (`1..10`, default `3`) and fail nonzero if unresolved.
+The reusable workflow queries `itree next --json <owner/repo>` (exiting `0` without starting an agent session when no ready open work unit exists), fetches the complete issue contract and comments via `itree work <owner/repo>#<number>`, selects an active free `opencode/*` model from `opencode models --standalone` when `model` is `auto` (or validates an explicit `model` input, with optional `opencode_api_key` secret), and runs `opencode run --standalone --auto`. After each turn it verifies that `HEAD` advanced and `git status --porcelain --untracked-files=all` is empty; premature exits with zero commits or dirty files trigger `--continue` up to `max_attempts` (`1..10`, default `3`) and fail nonzero if unresolved.
 Under `publish_mode: push` (default), verified commits are pushed to the target branch; `publish_mode: local` retains commits and uploaded artifacts without pushing.
 
 ## Repository layout
