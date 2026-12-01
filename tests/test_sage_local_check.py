@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 
@@ -194,3 +195,52 @@ def test_sage_mypy_preserves_startup_cell_projection(tmp_path: Path) -> None:
     assert result.returncode != 0, output
     assert "ordinary.py:3: error: Incompatible return value type" in output, output
     assert "Found 1 error in 1 file (checked 3 source files)" in output, output
+
+
+@pytest.mark.sage_boundary
+def test_sage_coverage_collects_caller_modules(tmp_path: Path) -> None:
+    project = tmp_path / "caller"
+    project.mkdir()
+    (project / "tests").mkdir()
+    (project / "engine.py").write_text(
+        "from sage.all import ZZ\n\ndef factor_twelve():\n    return list(ZZ(12).factor())\n"
+    )
+    test_file = project / "tests" / "test_engine.sage"
+    test_file.write_text(
+        "from engine import factor_twelve\n\ndef test_factorization():\n"
+        "    assert factor_twelve() == [(2, 2), (3, 1)]\n"
+    )
+    git(project, "init", "-q")
+    git(project, "add", ".")
+    git(project, "commit", "-qm", "fixture")
+    sage = shutil.which("sage")
+    assert sage is not None
+    cache = tmp_path / "cache"
+    env = os.environ | {"SAGE_BIN": sage, "XDG_CACHE_HOME": str(cache), "QC_TIER": "ambient"}
+    env.pop("PYTHONPATH", None)
+    env.pop("SAGE_PYTHON_BIN", None)
+    for recipe in ("_sage-pytest", "_sage-pytest-coverage"):
+        result = subprocess.run(
+            ["just", "-f", str(SAGE_JUSTFILE), "-d", ".", recipe],
+            cwd=project, env=env, capture_output=True, text=True, timeout=180,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "1 passed" in result.stdout
+
+    reports = list(cache.glob("quality-control/coverage/*/coverage.xml"))
+    assert len(reports) == 1
+    classes = ElementTree.parse(reports[0]).findall(".//class[@filename='engine.py']")
+    assert len(classes) == 1
+    lines = classes[0].findall("./lines/line")
+    assert lines
+    assert all(int(line.attrib["hits"]) > 0 for line in lines)
+
+    test_file.write_text(test_file.read_text().replace("(3, 1)", "(5, 1)"))
+    for recipe in ("_sage-pytest", "_sage-pytest-coverage"):
+        result = subprocess.run(
+            ["just", "-f", str(SAGE_JUSTFILE), "-d", ".", recipe],
+            cwd=project, env=env, capture_output=True, text=True, timeout=180,
+        )
+        output = result.stdout + result.stderr
+        assert result.returncode != 0, output
+        assert "FAILED tests/test_engine.sage::test_factorization" in output, output
