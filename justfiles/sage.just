@@ -658,7 +658,10 @@ _sage-mypy:
 			echo "ERROR: Sage mypy requires sageparse.build from tree-sitter-sage in the configured Sage Python." >&2
 			exit 1
 		fi
-		git ls-files -z -- '*.py' '*.pyi' | xargs -0 --no-run-if-empty cp --parents -t "$sage_preparse_dir"
+		git ls-files --stage -z | while IFS=$'\t' read -r -d '' entry source; do
+			case "$entry" in 160000\ *) continue ;; esac
+			cp --no-dereference --parents -t "$sage_preparse_dir" -- "$source"
+		done
 		for sage_file in "${sage_files[@]}"; do
 			target="$sage_preparse_dir/$sage_file"
 			mkdir -p "$(dirname "$target")"
@@ -718,6 +721,7 @@ _sage-mypy:
 		while IFS= read -r package_root; do
 			if [ -d "$sage_preparse_dir/$package_root" ]; then
 				export MYPYPATH="$sage_preparse_dir/$package_root${MYPYPATH:+:$MYPYPATH}"
+				export PYTHONPATH="$sage_preparse_dir/$package_root${PYTHONPATH:+:$PYTHONPATH}"
 			fi
 		done <<< "$package_roots"
 		relocated_targets="$(uv run --no-project python "{{artifacts}}/scripts/python_qc_metadata.py" relocate-named-packages . "$sage_preparse_dir" "${mypy_targets[@]}")"
