@@ -4397,6 +4397,25 @@ def test_deptry_tracks_pytest_public_and_internal_modules(tmp_path: pathlib.Path
         assert "DEP001" in output and "pytest" in output and "_pytest" in output
 
 
+@pytest.mark.parametrize("declared", [True, False])
+def test_deptry_tracks_shipped_sage_collector_dependencies(tmp_path: pathlib.Path, declared: bool) -> None:
+    project = tmp_path / "collector-owner"
+    plugins = project / "tool-artifacts" / "pytest_plugins"
+    shutil.copytree(ROOT / "tool-artifacts" / "pytest_plugins", plugins, ignore=shutil.ignore_patterns("__pycache__"))
+    dependencies = ["pytest"] if declared else []
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "collector-owner"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n'
+        f"dependencies = {json.dumps(dependencies)}\n"
+    )
+    result = run_just(ROOT / "justfiles" / "python.just", project, "_deptry")
+    output = result.stdout + result.stderr
+    if declared:
+        assert result.returncode == 0, output
+    else:
+        assert result.returncode != 0, output
+        assert "DEP001" in output and "pytest" in output and "_pytest" in output
+
+
 def test_deptry_allows_framework_required_import_invisible_dependencies(
     tmp_path: pathlib.Path,
 ) -> None:
