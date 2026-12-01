@@ -204,11 +204,15 @@ def cython_build_directive(source: str, offset: int, value: str) -> bool:
     Cython.Build.Dependencies.DistutilsInfo reads only the initial blank/comment
     lines and applies keys from distutils_settings. Values may contain build-time
     aliases, which are resolved by cythonize, not by the comment checker.
+    The np_pythran setting is parsed as a truth value by Cython itself.
     """
-    match = re.fullmatch(r"#[ \t]*distutils:[ \t]*(\w+)[ \t]*=[ \t]*\S[^\r\n]*", value.rstrip("\r\n"))
+    match = re.fullmatch(r"#[ \t]*distutils:[ \t]*(\w+)[ \t]*=[ \t]*(\S[^\r\n]*)", value.rstrip("\r\n"))
     return (
         match is not None
         and match[1] in CYTHON_BUILD_SETTINGS
+        and (match[1] != "np_pythran" or match[2].strip().lower() in {
+            "y", "yes", "t", "true", "on", "1", "n", "no", "f", "false", "off", "0",
+        })
         and all(not line.strip() or line.lstrip().startswith("#") for line in source[:offset].splitlines())
     )
 
