@@ -380,6 +380,9 @@ def test_haskell_upstream_legal_header_and_ordinary_commit(
     ("native.pyx", "# distutils: libraries = gmp\n# explanation\ncdef int x\n", 2),
     ("native.pyx", "# distutils: explanation = arbitrary prose\ncdef int x\n", 1),
     ("native.pyx", "# distutils: libraries\ncdef int x\n", 1),
+    ("native.pyx", "# distutils: np_pythran = True\ncdef int x\n", 0),
+    ("native.pyx", "# distutils: np_pythran = off\ncdef int x\n", 0),
+    ("native.pyx", "# distutils: np_pythran = arbitrary prose\ncdef int x\n", 1),
     ("native.pyx", "cdef int x\n# distutils: libraries = gmp\n", 2),
     ("native.py", "# distutils: libraries = gmp\nx = 1\n", 1),
 ])
