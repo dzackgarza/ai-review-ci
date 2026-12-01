@@ -760,7 +760,7 @@ _sage-mypy:
 		:
 	else
 		ec=$?
-		echo "ERROR: mypy found type errors in project code."
+		echo "ERROR: Sage mypy failed (exit $ec); inspect the diagnostics above."
 		"{{artifacts}}/scripts/emit-triage-directive.sh"
 		exit $ec
 	fi

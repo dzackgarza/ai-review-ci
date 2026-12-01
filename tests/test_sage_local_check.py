@@ -244,3 +244,31 @@ def test_sage_coverage_collects_caller_modules(tmp_path: Path) -> None:
         output = result.stdout + result.stderr
         assert result.returncode != 0, output
         assert "FAILED tests/test_engine.sage::test_factorization" in output, output
+
+
+@pytest.mark.sage_boundary
+def test_sage_mypy_configured_category_plugin(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "sage-launch-proof"\nversion = "0.0.0"\n'
+        '[tool.sage-mypy-category-plugin]\npackages = ["sage.categories.sets_cat"]\n'
+    )
+    source = tmp_path / "example.py"
+    source.write_text("value: int = 1\n")
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-qm", "fixture")
+    sage = shutil.which("sage")
+    assert sage is not None
+    env = os.environ | {"SAGE_BIN": sage, "QC_TIER": "ambient"}
+    env.pop("SAGE_PYTHON_BIN", None)
+    command = ["just", "-f", str(SAGE_JUSTFILE), "-d", ".", "_sage-mypy"]
+    result = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=300)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Success: no issues found" in result.stdout
+    source.write_text('value: int = "wrong"\n')
+    result = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=300)
+    output = result.stdout + result.stderr
+    assert result.returncode != 0, output
+    assert "example.py:1: error: Incompatible types in assignment" in output, output
+    assert "[assignment]" in output, output
+    assert "ERROR: Sage mypy failed (exit 1)" in output, output
