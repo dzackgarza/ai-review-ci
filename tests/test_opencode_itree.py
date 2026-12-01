@@ -113,6 +113,7 @@ def test_runner_selects_next_itree_issue_embeds_work_package_and_pushes_verified
         "#!/usr/bin/env python3\nimport os, pathlib, subprocess, sys\nargs = sys.argv[1:]\n"
         "if args == ['models', '--standalone']:\n    print('ollama/qwen3.5:cloud\\nopencode/big-pickle\\nopencode/deepseek-v4.1-flash-free'); sys.exit(0)\n"
         "if args[:1] == ['run']:\n"
+        "    assert args == ['run', '--standalone', '--auto', '--model', 'opencode/big-pickle'], args\n"
         "    assert 'OPENCODE_API_KEY' not in os.environ\n"
         "    marker = [line.split('=', 1)[1] for line in sys.stdin.read().splitlines() if line.startswith('REQUIRED_TOKEN=')][0]\n"
         "    pathlib.Path('delivered.txt').write_text(marker + '\\n')\n"
@@ -317,3 +318,39 @@ def test_itree_failure_or_unavailable_model_fails_loudly(
 
     assert result.returncode == 1
     assert not run_called.exists()
+
+
+def test_push_failure_exits_nonzero_and_retains_artifacts(
+    tmp_path: Path,
+    target_checkout: tuple[Path, Path],
+) -> None:
+    work, _ = target_checkout
+    _git(work, "remote", "set-url", "origin", str(tmp_path / "missing-origin.git"))
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+
+    _write_executable(
+        bin_dir / "itree",
+        "#!/usr/bin/env python3\nimport json, sys\n"
+        "if sys.argv[1] == 'next':\n"
+        "    print(json.dumps({'number': 19, 'title': 'Push fail', 'html_url': 'https://github.com/dzackgarza/example/issues/19'})); sys.exit(0)\n"
+        "print('# Work package: dzackgarza/example#19')\n",
+    )
+    _write_executable(
+        bin_dir / "opencode",
+        "#!/usr/bin/env python3\nimport pathlib, subprocess, sys\n"
+        "if sys.argv[1:] == ['models', '--standalone']:\n    print('opencode/big-pickle'); sys.exit(0)\n"
+        "sys.stdin.read()\n"
+        "pathlib.Path('fixed.py').write_text('ok = 1\\n')\n"
+        "subprocess.run(['git', 'add', 'fixed.py'], check=True)\n"
+        "subprocess.run(['git', 'commit', '-qm', 'fix: issue 19'], check=True)\n",
+    )
+
+    artifacts = tmp_path / "artifacts"
+    result = _invoke_worker_cli(work, bin_dir, artifacts, max_attempts=2, publish_mode="push")
+
+    assert result.returncode == 1
+    assert (artifacts / "selected-issue.json").is_file()
+    assert (artifacts / "attempts.jsonl").is_file()
+    assert "+ok = 1" in (artifacts / "changes.patch").read_text(encoding="utf-8")
+    assert "git push failed" in (artifacts / "summary.md").read_text(encoding="utf-8")
