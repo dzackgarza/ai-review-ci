@@ -1,13 +1,11 @@
 # ai-review-ci
 
 `ai-review-ci` owns deterministic quality control for the repositories it governs.
-It supplies QC recipes, profile checks, Git hooks, branch protection, and repository diagnostics.
+It supplies fast local syntax checks and separate CI diagnostics.
+Development CI blocks on correctness failures and retains quality-debt failures as nonblocking evidence.
+A stabilized release may additionally enforce all findings through PR review and branch protection.
 
-[`automated-reviews`](https://github.com/dzackgarza/automated-reviews) owns all LLM slop-review behavior.
-It publishes the slop-review workflows, prompts, schemas, runner, delivery code, policy material, and model metadata.
-This package consumes those published workflows during installation.
-
-Read [CONTRIBUTING.md](./CONTRIBUTING.md) before you change a rule or open a pull request.
+Development is the default phase; see [CONTRIBUTING.md](./CONTRIBUTING.md) for the later stabilization policy.
 
 ## Install into a repository
 
@@ -23,23 +21,23 @@ uvx --from git+https://github.com/dzackgarza/ai-review-ci \
 
 Supported profiles are `python`, `bun`, `bun-playwright`, `bun-python`, `docs-and-configs`, `rust`, and `sage`.
 
-The installer writes these repository-owned files:
+For Sage, the reusable workflow runs `test-ci` inside `ghcr.io/dzackgarza/sage:develop` (Python 3.14) and installs the consuming project into its Sage interpreter.
+A caller's `setup_recipe` runs inside that container, with bun and node installed, and uses the image's Sage.
+Sage `ambient` runs whole-tree Semgrep on the Ubuntu runner and requires no Sage installation.
 
-- a root `justfile` with the QC contract;
-- `.github/workflows/review-pr.yml`;
-- `.github/workflows/review-slop.yml`;
-- `.github/pull_request_template.md`;
-- `.aislop/config.yml`.
+A Sage repository's `tests/acceptance/` suite runs in neither `test-push` nor `test-ci`. It runs on every push in the reusable `.github/workflows/_acceptance.yml`, each file sharded across hosted-runner jobs; its header shows the caller workflow.
+The doctor fails a repository that has `tests/acceptance/` and no `.github/workflows/acceptance.yml` calling it.
 
-The review jobs call reusable workflows from `automated-reviews`.
-The deterministic jobs call reusable workflows from `ai-review-ci`.
+The default installer writes a root justfile, a push-triggered development.yml workflow, an optional scheduled ambient.yml workflow, and the CI scanner configuration.
+The default does not install a pull-request review workflow, PR policy template or branch protection.
+
+Only an explicit --phase stabilized installs those release-era controls.
+The caller must decide to freeze a baseline and address existing quality debt before adopting that phase.
 
 Existing repository-owned files are not overwritten.
 Use `--skip-scaffold` when a repository already has a root `justfile`.
 
-For a new repository on the `bun-python` profile, especially one with a Tauri crate, read
-[RUST-TAURI-SETUP.md](RUST-TAURI-SETUP.md) first: it lists every layout, script, installer
-and CI-tier expectation the gates enforce, in the order that lands the first CI run green.
+For a new repository on the `bun-python` profile, especially one with a Tauri crate, read [RUST-TAURI-SETUP.md](RUST-TAURI-SETUP.md) first: it lists every layout, script, installer and CI-tier expectation the gates enforce, in the order that lands the first CI run green.
 
 ## QC contract
 
@@ -55,10 +53,10 @@ ai_review_ci_local_delegation := "global-justfile"
 ai_review_ci_default_branch := "main"
 
 test-commit:
-    @just -f ~/ai-review-ci/justfiles/python.just -d . test-commit
+    @ai-review-ci local-check --scope staged
 
 test-push:
-    @just -f ~/ai-review-ci/justfiles/python.just -d . test-push
+    @ai-review-ci local-check --scope push
 
 test-ci:
     @just -f ~/ai-review-ci/justfiles/python.just -d . test-ci
@@ -71,26 +69,294 @@ ai-review-ci doctor --target .
 ai-review-ci doctor --target . --json
 ```
 
-The doctor checks the declared profile, workflow references, required gates, labels, branch protection, and QC delegation.
+The doctor checks the development workflow and delegation without requiring branch protection or label alignment.
+For every ai-review-ci reusable workflow job it checks the caller's `with:` keys against
+the callee's `workflow_call.inputs`, reporting missing required inputs and undeclared
+inputs. For `@main` it uses the canonical workflows from the installed tool version
+(the source checkout for an editable install); other refs are resolved through
+`gh api` at the specified ref. An unresolvable contract is an error, not a successful check.
+Stabilized installations retain the stricter release checks.
 
 ## Global Git hooks
 
-Install the hooks once:
+Install the hooks once. This prepares the central scanner environment; commit and push execution then uses prepared tools:
 
 ```bash
-just install-global-git-hooks
+just install-global-hooks
 ```
 
-The hooks run the target repository's delegated recipes.
-They do not use a target-specific local copy of the QC implementation.
+The pre-commit hook runs exactly the repository's `just test-commit`, and the pre-push hook runs exactly its `just test-push` for QC. The installed `ai-review-ci local-check --scope staged|push` command parses the candidate Git index at commit and outgoing refs at push. Install it once with `uv tool install --editable /path/to/ai-review-ci`. Existing central profiles delegate through `scripts/local-check.py` to the same package implementation. Both interfaces retain Git's temporary index and pre-push ref input. CI still delegates to the complete declared profile.
+
+The staged comment check distinguishes Haskell compiler pragmas from ordinary
+comments. It recognizes complete GHC pragma delimiters and known directive names
+([GHC pragmas](https://downloads.haskell.org/ghc/latest/docs/users_guide/exts/pragmas.html)).
+It also preserves an unchanged, already tracked leading Haddock module header
+containing structured copyright and recognized license fields, including Pandoc's
+GPL notice. Compare the header against the prior Git blob, not the working tree:
+new or modified mixed prose headers do not qualify. The eight pinned Spec Kit
+1.4.4 scaffold assets are recognized only at their exact upstream paths and
+SHA256 contents; altered assets, forged manifests and authored copies remain
+checked. Other ordinary comments, including upstream explanatory prose, remain
+subject to the staged comment rule; there is no language or repository exemption.
+
+At push, the hook sets `AI_REVIEW_CI_PRE_PUSH_REMOTE` and passes Git's ref list on stdin for that recipe.
+
+Global hooks also preserve Git LFS behavior.
+When Git LFS is installed, the pre-push hook gives the unchanged ref list and original remote arguments to `git lfs pre-push` after QC succeeds (or immediately in a QC-exempt repo).
+Failure in either check prevents publishing refs.
+The global post-checkout, post-commit, and post-merge hooks forward Git's arguments to their native LFS counterparts, including in QC-exempt repos.
+If LFS filters are configured but the executable is missing, the hook reports the broken installation rather than silently skipping LFS.
+
+The staged comment check recognizes canonical LFS pointers with
+[`git lfs pointer --check --strict`](https://github.com/git-lfs/git-lfs/blob/main/docs/man/git-lfs-pointer.adoc).
+It reads the exact staged object from Git LFS's reported local media directory and verifies its size and SHA-256 identity,
+following the [Git LFS object layout](https://github.com/git-lfs/git-lfs/blob/main/docs/spec.md).
+It then checks the payload using the original source filename; unstaged working-tree changes cannot hide or introduce a staged finding.
+Pointers with [LFS extensions](https://github.com/git-lfs/git-lfs/blob/main/docs/extensions.md) are decoded by Git LFS before checking.
+A missing or corrupt local object fails the check before any smudge operation, without fetching from a remote.
+Pointer metadata is never treated as source code, and LFS tracking does not exempt source comments from the check.
+
+On machines using LFS, configure its filters with `git lfs install --skip-repo` so LFS does not replace the managed hooks.
+Existing global installations should rerun `just install-global-hooks` to install the three post hooks.
+
+A project adds its own cheap checks as extra lines in its root `test-commit` and `test-push` recipes, after the delegated line.
+
+A syntactically valid failing test can be committed normally with active hooks.
+For an issue-tagged proof, supply the focused command explicitly:
+
+```sh
+ai-review-ci red-commit --issue 123 \
+  --test-command 'just test-file tests/test_parser.py test_invalid_header' \
+  -m 'test: reproduce invalid header handling'
+```
+
+The command runs without a shell against the exact staged snapshot in a temporary
+Git worktree. It must exit 1 and produce a fresh native JUnit report containing an
+actual failing test case and no runner errors. Passing tests, broken invocation,
+collection/import/setup errors, timeouts, and missing, stale or zero-test reports
+do not authorize a red proof.
+
+The shared focused runner receives its report path through
+`AI_REVIEW_CI_JUNIT_REPORT`. For another runner, include its native report option
+in the command and use the matching `--junit-report PATH` (default
+`red-proof.xml`, relative to the isolated worktree). The source checkout's
+prepared `.venv/bin/python` is exposed through `AI_REVIEW_CI_TEST_PYTHON`;
+test source comes from the staged snapshot. Ignored environments are not copied
+or linked into that snapshot.
+
+Vitest requires its native JSON report beside JUnit at `JUNIT_PATH.json`.
+The shared focused runner emits both automatically. A direct Vitest invocation
+must also use `--reporter=json --outputFile.json=red-proof.xml.json` (adjust the
+path to match `--junit-report`). JUnit alone can describe a collection error as
+a synthetic failing testcase. The validator requires actual native test records
+and rejects file errors or disagreement between those records and JUnit.
+Both reports must be fresh and are retained with the complete command output.
+
+A successful proof records the issue, command and result, then runs ordinary
+`git commit` with the installed hooks active. Proof-time writes stay in the
+temporary worktree; unstaged source and the original index are preserved.
+The complete log and JUnit report remain under `<git-common-dir>/ai-review-ci/red-commit/`.
+A syntax-hook failure still blocks the commit. Land the green fix next.
+
+The hook parser supports Python, Sage, JSON and TOML. It lists each checked
+candidate and each unsupported or excluded candidate, including TypeScript,
+Rust and Lean files that it does not parse. A successful hook or a zero-file
+result makes no claim about behavioral tests, type checking or compilation.
+Complete suites and broad diagnostics remain in CI.
+
+## Focused development tests
+
+Prepare project dependencies once. Run one literal file or exact test name with
+a 60-second default process budget:
+
+```sh
+ai-test-focus --runner pytest --file tests/test_parser.py --case test_invalid_header
+ai-test-focus --runner bun --file tests/parser.test.ts --case 'rejects an invalid header'
+```
+
+Install the command once from the existing shared checkout with
+`uv tool install --editable /path/to/ai-review-ci`, or run the identical implementation
+with `python3 /path/to/ai-review-ci/scripts/test-focus.py`.
+The root `just test-file FILE [CASE]` recipe uses that implementation for this
+repository. Consumer recipes should forward their file and optional exact case.
+
+Bun names are escaped and anchored; pytest uses a literal node suffix.
+Mocha, Vitest and Playwright use the same literal file and anchored full-name
+selection. Mocha accepts a prepared `--launcher`, `--require MODULE` and
+`--node-import MODULE` so existing project setup stays at its owner. Vitest and
+Playwright run one worker; Playwright disables retries and retains browser traces.
+All adapters use prepared dependencies, preserve the invoking package directory,
+and never install packages or build application artifacts.
+
+A standalone Node assertion script uses `--runner node-script --file FILE`, with
+`--node-import tsx` when required by its project. This reports the native process
+status and retained output; it has no case selector, framework count or JUnit proof.
+
+Directories, invalid selectors and zero-test selections fail. The runner preserves
+native failure statuses and the entire output, retains each test framework's native
+JUnit report, and takes a
+nonblocking repository lock. A timeout kills its owned process group and returns
+124. Logs include the exact command, working directory, budget, exit status and
+elapsed time. Logs and reports are retained under `<git-common-dir>/ai-review-ci/test-focus/`.
+Native fixtures can write child-process logs and screenshots to the supplied
+`AI_REVIEW_CI_ARTIFACTS_DIR`; Playwright uses that directory for its traces.
+Use `--junit-report PATH` for an explicit native report path and `--timeout SECONDS`
+for a justified longer budget.
+
+Python defaults to the prepared `.venv/bin/python`, or
+`AI_REVIEW_CI_TEST_PYTHON` when red-commit supplies the source interpreter.
+`--python PATH` explicitly selects another prepared interpreter.
+The runner performs no dependency installation, synchronization or build.
+
+### Hook timing
+
+Every run of the global `pre-commit` and `pre-push` hooks appends one JSON line to `<git-common-dir>/ai-review-ci/timing/hooks.jsonl` in the repository that ran it.
+A commit runs the pre-commit checks and a push runs the pre-push checks, so the record's duration is the time those checks took.
+Timing is unconditional: repositories the gate exempts still record how long the check they ran took, and linked worktrees write into the shared common directory.
+No threshold is applied -- the log holds raw measurements.
+
+At exit each hook also prints the duration to standard error, for example `pre-commit: checks took 2.3s`, so a commit or push shows how long its checks took.
+
+Each record has:
+
+| Field | Meaning |
+| --- | --- |
+| `schema` | record format version |
+| `hook` | `pre-commit` or `pre-push` |
+| `started_at` | hook start, ISO 8601 UTC |
+| `duration_ms` | wall-clock hook duration, milliseconds |
+| `exit_code` | hook exit status |
+| `worktree` | absolute worktree the hook ran in, or null outside one |
+
+The log lives under `.git/`, so Git never tracks it.
+`repo-hooks/hook-timing.sh` does the timing; `scripts/hook-timing.py` writes the record.
 
 The tiers are:
 
-- `test-commit` for staged changes;
-- `test-push` for repository tests and dependency checks;
-- `test-ci` for the complete remote acceptance tier.
+- test-commit: validate staged Python, Sage, JSON and TOML syntax; test-push: validate outgoing committed changes only, with no type checker, formatter, external dependency installation, test suite, code-style scanner, or performance restriction.
+  Changed .sage blobs are preparsed and syntax-compiled (never executed) using the installed Sage launcher: SAGE_BIN if set, otherwise sage on PATH. No Sage invocation is needed when no .sage blob changed.
+  Lean, Rust and Bun source is not subjected to a compile or type gate locally.
 
-Do not run a complete suite by hand when a commit or push will run the required tier.
+- test-ci: run the complete project test suite and individual correctness and code-quality checks on CI; retain each result as a JSON record, individual log, and GitHub job summary.
+  Recognized test failures and source-location diagnostics receive stable finding IDs in results.json; unrecognized tool output remains a check-level failure linked to its full log.
+  A branch-scoped prior CI snapshot is cached to produce burndown.json with newly failing, persistent, resolved, and currently open check IDs.
+  A missing baseline is explicitly reported as unavailable, not treated as zero failures.
+  In development, correctness failures block publication.
+  Quality-debt failures remain failures in the report without blocking publication.
+
+- ambient: scheduled full-tree maintenance diagnostics, also recorded rather than block publication.
+
+Bun complexity checks compare warnings in changed authored files against the
+common ancestor of HEAD and `DIFF_COVER_BASE`. For local runs without that
+input, the comparison ref is the locally known remote default (`origin/HEAD`),
+`origin/main`, or local `main`, in that order. Set `DIFF_COVER_BASE` explicitly
+for other targets; an unresolvable comparison fails rather than silently
+passing. The working tree, including non-ignored untracked source, is checked
+against that ancestor. The ambient tier continues to report all complexity
+warnings throughout the tree.
+
+During implementation, use narrowly targeted tests for the active capability.
+Complete suites are CI work.
+Refactoring, typing, optimization, deduplication and style cleanup are later roadmap phases, executed by fresh agents rather than interrupting implementation.
+
+### Bun implementation details
+
+The central Bun justfile owns tool configuration and exclusions from
+`qc-excludes.toml`. Configuration filename checks follow the tools' own
+discovery rules (Biome's `ConfigName::BIOME_JSON`, ESLint's
+`FLAT_CONFIG_FILENAMES`, Knip's configuration documentation and lint-staged's
+`CONFIG_FILE_NAMES`); Knip and lint-staged can also read package.json keys.
+ESLint plugins are installed next to the central flat config because ESM
+imports resolve relative to that file, not NODE_PATH or global installs.
+Other tools run ephemerally through Bun or uv.
+
+Bun CI runs the suite once through the coverage recipe, including in composed
+language profiles. A project with separate test scripts may select its full
+suite through `test:ci`; the script must produce the root `lcov.info`.
+A failing suite still delivers measured coverage to diff-cover and retains
+its own failure status. Playwright projects prove coverage through the
+app-boot end-to-end run instead of unit lcov. Source discovery distinguishes
+ripgrep's empty selection (exit 1) from actual errors. The slop-scan recipe
+places the central configuration at the scan root and evaluates its JSON
+output, since the scan command itself has no fail-on flag; scanner errors
+remain visible.
+
+### Pytest timing history
+
+Keep timing history out of Git: timings are observations of executions, not
+source files. Local runs accumulate independently in the caller's ignored
+`.ai-review-ci/python/pytest-history/` and `.ai-review-ci/sage/pytest-history/`
+directories; they remain there until removed locally. CI distributes its own
+records as GitHub Actions artifacts, not as repository commits or branch caches.
+
+This covers the Python and bun-python profiles, the Sage profile (including
+coverage and focused runs), the optional Python GitHub-boundary test step
+regardless of caller profile, and Sage acceptance shards. Other profiles and
+tiers do not gain a pytest run merely by enabling history retention.
+
+The reusable workflows `.github/workflows/_qc.yml` and
+`.github/workflows/_acceptance.yml` publish the JSONL records from the central
+pytest recipes after testing, including after test failures when the upload
+step can execute. QC artifacts are named
+`RUN_ID-RUN_ATTEMPT-TIER-PROFILE-python-pytest-history` or
+`RUN_ID-RUN_ATTEMPT-TIER-PROFILE-sage-pytest-history`.
+Acceptance shards publish
+`RUN_ID-RUN_ATTEMPT-sage-pytest-history-SHARD_NAME-SHARD_INDEX` independently
+of the JUnit summary artifacts. The requested retention period is 90 days,
+subject to GitHub's repository and organization limits and earlier deletion.
+No artifact is created if no history was produced. Cancellation, runner
+failure or upload failure can prevent retention.
+
+From a fresh checkout, find the consuming repository's workflow run for the
+revision of interest (for push runs, filter by the tested commit):
+
+```bash
+gh run list --repo OWNER/REPO --commit SHA
+# Select RUN_ID and the exact history artifact name from the run's Artifacts.
+history="$(mktemp -d)"
+gh run download RUN_ID --repo OWNER/REPO --name ARTIFACT_NAME --dir "$history"
+uv run "$HOME/ai-review-ci/tool-artifacts/scripts/pytest_history.py" "$history"
+```
+
+Download the other relevant artifacts into the same history directory to
+compare runs; the reader accepts optional test-node substrings after the
+directory argument. The Actions run page identifies the run and attempt;
+for a pull request the actual checkout can be a merge commit rather than
+the PR head. Check the full `commit` in each JSONL session record to identify
+the tested revision. A dirty session records its base HEAD, not a unique
+identity for the modified tree; an unversioned session has no commit.
+An interrupted session lacks a finish record. Neither dirty runs nor
+unfinished tests establish a complete result for an exact revision.
+Compare durations under comparable runner, dependency and test-selection
+conditions: the history itself does not establish environment equivalence.
+
+This is a finite cross-checkout retention policy, not a permanent archive:
+local-only runs, runs before adoption, and expired or deleted CI artifacts
+cannot be retrieved through this mechanism. Keep a downloaded copy outside
+Git if longer retention is needed.
+
+### Infrastructure QC profile
+
+The `qc-tooling` profile reuses the Python correctness, coverage, dependency and
+import checks for repositories whose product is QC infrastructure. It omits the
+downstream product shape checks and product slop/style/duplication scanners:
+this repository owns the central configurations that consumers may not override.
+That distinction does not exempt the infrastructure from its own tests or CI.
+
+### Lean QC prerequisites
+
+Lean CI builds the target and runs the shared no-sorry, semgrep and target-supplied
+kernel-axiom audit. The target provides `_lean-axiom-audit` for its root modules
+and rejects declarations outside the standard kernel axiom budget. Sanctioned
+`*.conjecture*` sources are excluded from the no-sorry scan and must never be
+imported or compiled into the library. Mathlib's cache is fetched before the
+build and retained by its cache tool by file hash.
+
+`lean-no-sorry` and the composed `lean-qc` require ripgrep (`rg`) on `PATH`.
+The reusable `_qc.yml` workflow installs ripgrep; callers outside that workflow must provide it themselves.
+The shared `lean-no-sorry` recipe checks this dependency before discovery, including when invoked through `lean-qc`.
+Missing ripgrep and discovery errors are operational failures, not clean scans.
+Keep this check at the scanner entry point, rather than adding a global installation requirement to local syntax-only gates that do not run the scanner.
 
 ## Canonical operations
 
@@ -100,7 +366,7 @@ Install or update the label taxonomy:
 ai-review-ci install-labels --repo owner/repo
 ```
 
-Apply required branch protection:
+Only after an explicit stabilized-phase baseline, apply required branch protection:
 
 ```bash
 ai-review-ci protect-branch --repo owner/repo --branch main --profile python
@@ -112,8 +378,6 @@ Inspect deterministic policy tripwires:
 ai-review-ci tripwire-index
 ai-review-ci check-tripwire-index
 ```
-
-Run slop reviews, replay frozen slop-review environments, or change the active model with `automated-reviews`.
 
 ## Repository layout
 
@@ -128,13 +392,12 @@ tool-configs/                   central deterministic tool configuration
 tool-artifacts/                 scripts and rules used by QC recipes
 ```
 
-Review resources and reusable LLM workflows live in
-[`automated-reviews`](https://github.com/dzackgarza/automated-reviews).
+The policy index lives in [`automated-reviews`](https://github.com/dzackgarza/automated-reviews).
 
 ## Development
 
-Create focused commits. The Git hooks run the applicable QC tier.
+Create focused commits.
+The Git hooks run the applicable QC tier.
 Use targeted tests only during iteration.
 
-The central recipes must inspect the caller repository passed with `-d .`.
-Tests for a recipe must use a real temporary caller repository.
+The central recipes must inspect the caller repository passed with `-d .`. Tests for a recipe must use a real temporary caller repository.

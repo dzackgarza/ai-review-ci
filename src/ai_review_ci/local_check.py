@@ -1,0 +1,217 @@
+"""Parse the Python, Sage, JSON and TOML files a commit stages or a push publishes.
+
+Use ai-review-ci local-check --scope staged|push. Read Git blobs, never the worktree.
+The pre-push hook sets AI_REVIEW_CI_PRE_PUSH_REMOTE and leaves the outgoing refs
+on stdin; a manual push check compares HEAD with its tracked upstream.
+GIT_INDEX_FILE is retained because git commit --only supplies a temporary index.
+"""
+
+import ast
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tomllib
+from functools import cache
+from pathlib import Path
+from typing import Literal
+
+SYNTAX_SUFFIXES = (".py", ".pyi", ".json", ".toml", ".sage")
+
+
+def parse_sage(candidates: list[tuple[str, str]]) -> int:
+	"""Preparse and compile candidate blobs using the installed Sage runtime.
+
+	Resolve the host launcher before changing directories. Running the tracked
+	helper relative to its own directory also works in the Sage Docker launcher;
+	the caller worktree need not be mounted because blobs use stdin.
+	"""
+	sage = shutil.which(os.environ.get("SAGE_BIN", "sage"))
+	if sage is None:
+		raise ValueError("Sage syntax checking requires executable SAGE_BIN or sage on PATH")
+	helper = Path(__file__).with_name("check-sage-syntax.py")
+	if not helper.is_file():
+		helper = Path(__file__).resolve().parents[2] / "scripts/check-sage-syntax.py"
+	return subprocess.run(
+		[os.path.abspath(sage), helper.name],
+		input=json.dumps(candidates), text=True,
+		cwd=helper.parent, check=False,
+	).returncode
+
+
+def git(*args):
+	return subprocess.run(["git", *args], check=True, stdout=subprocess.PIPE).stdout
+
+
+def commit_oid(oid):
+	"""Peel a ref to a commit; None for a missing, deleted or non-commit ref.
+
+	Missing upstreams are normal on new branches, so probing them must never
+	print Git's fatal diagnostic during an otherwise successful check.
+	"""
+	if not oid or set(oid) == {"0"}:
+		return None
+	result = subprocess.run(
+		["git", "rev-parse", "--verify", oid + "^" + "{" + "commit" + "}"],
+		stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False,
+	)
+	return result.stdout.decode().strip() if result.returncode == 0 else None
+
+
+def push_base(commit, remote_oid, remote):
+	"""A local base for the push, found without fetching or walking history.
+
+	A manual push check uses the tracked upstream to avoid re-auditing an
+	already-published feature branch from main. With no known remote base,
+	the newest commit bounds initial publication; CI checks the complete tree.
+	"""
+	if remote_oid and (base := commit_oid(remote_oid)):
+		return base
+	if remote_oid is None and (upstream := commit_oid("@{upstream}")):
+		return upstream
+	for candidate in (
+		f"refs/remotes/{remote}/HEAD",
+		f"refs/remotes/{remote}/main",
+		f"refs/remotes/{remote}/master",
+		"refs/remotes/origin/main",
+		"refs/heads/main",
+	):
+		if candidate_oid := commit_oid(candidate):
+			try:
+				base = git("merge-base", commit, candidate_oid).decode().strip()
+			except subprocess.CalledProcessError:
+				continue
+			if base != commit:
+				return base
+	return commit_oid(f"{commit}^")
+
+
+def push_changes():
+	"""Files changed by every outgoing ref, read from the committed trees."""
+	remote = os.environ.get("AI_REVIEW_CI_PRE_PUSH_REMOTE")
+	if remote is None:
+		refs = [(commit, None) for commit in [commit_oid("HEAD")] if commit]
+	else:
+		refs = []
+		for line in sys.stdin.buffer:
+			parts = line.decode("utf-8", errors="surrogateescape").split()
+			if len(parts) != 4:
+				raise ValueError("Malformed Git pre-push ref update")
+			_, local_oid, _, remote_oid = parts
+			if commit := commit_oid(local_oid):
+				refs.append((commit, remote_oid))
+	changes = []
+	for commit, remote_oid in refs:
+		base = push_base(commit, remote_oid, remote or "origin")
+		if base is None:
+			names = git("ls-tree", "-r", "--name-only", "-z", commit)
+		else:
+			names = git("diff", "--name-only", "--diff-filter=ACMR", "-z", base, commit)
+		changes.extend((os.fsdecode(raw), commit) for raw in names.split(b"\0") if raw)
+	return changes
+
+
+def candidate_blob(path: str, version: str) -> bytes | None:
+	"""Read an optional blob from the candidate, not from the worktree."""
+	ref = "" if version == "index" else version
+	result = subprocess.run(
+		["git", "cat-file", "blob", f"{ref}:{path}"], stdout=subprocess.PIPE,
+		stderr=subprocess.DEVNULL, check=False,
+	)
+	return result.stdout if result.returncode == 0 else None
+
+
+@cache
+def highlight_extensions(version: str) -> frozenset[str]:
+	"""Identify the root grammar's native highlighting inputs, not programs.
+
+	The canonical QC scope already excludes test/highlight; Tree-sitter's own
+	parser suite checks these inputs against the grammar under development.
+	Only a declared grammar with a tracked grammar definition and query qualifies.
+	"""
+	manifest = candidate_blob("tree-sitter.json", version)
+	if manifest is None or candidate_blob("grammar.js", version) is None:
+		return frozenset()
+	try:
+		config = json.loads(manifest)
+	except ValueError:
+		return frozenset()
+	if not isinstance(config, dict) or not isinstance(config.get("grammars"), list):
+		return frozenset()
+	extensions: set[str] = set()
+	for grammar in config["grammars"]:
+		if not isinstance(grammar, dict) or grammar.get("path", ".") != ".":
+			continue
+		query = grammar.get("highlights")
+		file_types = grammar.get("file-types")
+		if not isinstance(query, str) or not isinstance(file_types, list):
+			continue
+		if candidate_blob(query, version) is None:
+			continue
+		extensions.update(f".{kind}" for kind in file_types if isinstance(kind, str))
+	return frozenset(extensions)
+
+
+def is_highlight_input(path: str, version: str) -> bool:
+	return (
+		path.startswith("test/highlight/")
+		and path.endswith((".py", ".pyi", ".sage"))
+		and any(path.endswith(suffix) for suffix in highlight_extensions(version))
+	)
+
+
+def parse(path, content):
+	text = content.decode("utf-8-sig")
+	if path.endswith((".py", ".pyi")):
+		ast.parse(text, filename=path)
+	elif path.endswith(".json"):
+		json.loads(text)
+	elif path.endswith(".toml"):
+		tomllib.loads(text)
+
+
+def local_check(*, scope: Literal["staged", "push"]) -> None:
+	"""Check supported Git candidate syntax and explicitly report unexamined files."""
+	try:
+		if scope == "staged":
+			names = git("diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z")
+			changes = [(os.fsdecode(raw), "index") for raw in names.split(b"\0") if raw]
+		else:
+			changes = push_changes()
+	except (ValueError, UnicodeError, subprocess.CalledProcessError) as error:
+		sys.exit(f"Cannot inspect candidate source: {error}")
+
+	checked = errors = 0
+	sage_candidates = []
+	unexamined = []
+	for path, version in dict.fromkeys(changes):
+		if not path.endswith(SYNTAX_SUFFIXES):
+			unexamined.append((path, "unsupported syntax"))
+			continue
+		if is_highlight_input(path, version):
+			unexamined.append((path, "grammar highlighting input"))
+			continue
+		try:
+			content = git("show", f":{path}" if version == "index" else f"{version}:{path}")
+			if path.endswith(".sage"):
+				sage_candidates.append((path, content.decode("utf-8-sig")))
+			else:
+				parse(path, content)
+		except (SyntaxError, UnicodeError, json.JSONDecodeError, tomllib.TOMLDecodeError, subprocess.CalledProcessError) as error:
+			print(f"{path}: {error}", file=sys.stderr)
+			errors += 1
+		checked += 1
+		print(f"Checked: {path}")
+	if sage_candidates:
+		try:
+			if parse_sage(sage_candidates):
+				errors += 1
+		except (OSError, ValueError) as error:
+			print(f"Sage syntax checking failed: {error}", file=sys.stderr)
+			errors += 1
+	for path, reason in unexamined:
+		print(f"Not checked ({reason}): {path}")
+	print(f"{'Push' if scope == 'push' else 'Staged'} syntax: {checked} file(s) checked; {errors} syntax error(s); {len(unexamined)} file(s) not checked.")
+	print("Parsers: Python, Sage, JSON, TOML. Behavioral tests were not run; full language checks and suites run in CI.")
+	sys.exit(bool(errors))

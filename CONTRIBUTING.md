@@ -1,13 +1,29 @@
 # Contributing
 
-Read this before filing an issue or opening a pull request here.
+Development and stabilization have different enforcement standards. This
+document's older, strict policy sections are historical stabilization guidance,
+not instructions to interrupt MVP work with type, style, optimization or review
+tasks.
 
-Most proposals that reach this repository are well-reasoned, technically competent, and
-wrong for it. They assume a model of quality control that this repository rejects, and
-nothing else here states that model plainly enough to catch them. So they arrive, they
-look like ordinary work, and they get built.
+## Development and stabilization are different contracts
 
-## The stances, plainly
+Development is the default. Code completion and correctness of the requested
+capability are the active objective. Commit hooks check supported staged-source
+syntax and the staged comment rule; push hooks check outgoing committed syntax.
+Use one selected case or file during iteration, with the shared runner's default
+60-second budget, prepared dependencies, native result and complete log.
+CI runs full suites and blocks on correctness failures. Type, policy, style,
+complexity and performance debt remains visible in separate CI artifacts.
+An agent must not convert these observations into a reason to delay publishing
+the MVP or undertake unsolicited cleanup.
+
+The policy discussion below documents the *stabilized-phase* standards and the
+history of their rules. It does not govern local development gates, require
+PR creation or review, or authorize an agent to promote its current work into
+stabilization. Stabilization is an explicit later action after a baseline is
+frozen and quality debt addressed.
+
+## Historical stabilized-phase policy
 
 - **QC is not opt-in.** Opting out is a QC failure, not a configuration.
 - **QC is not optional.** A repository does not choose which gates apply to it.
@@ -38,6 +54,23 @@ fleet toward that state, and each one looks locally reasonable while doing it.
 So a rule that fires on correct code is a **defect in the rule**, and the repair happens
 here, in the rule, for everyone. That is the only repair shape there is.
 
+## Source file length
+
+The file-length gate warns at 500 lines and fails above 700 lines of source code.
+It checks tracked and non-ignored untracked program, stylesheet and component/template
+source files. Stored corpus records, serialized indexes and certificates, prose and
+archived source documents (including raw HTML tables) are data, not source code subject
+to this limit. The central recipe owns the source-language selection; consumers do not
+supply exclusions or change the thresholds.
+
+## In-progress database field defaults
+
+Projects carrying the GitHub topic `in-progress-database` are exempt from the
+`no-field-default` Pydantic rule. The central Python scanner reads the origin
+repository's live GitHub topics and disables only that rule. A local configuration,
+environment variable or source comment cannot grant the exception. A failed metadata
+lookup fails the scan; it never grants an exception. Other rules and gates still apply.
+
 ## Where the rules come from
 
 The rules are not defaults, and they are not best practice as generally understood. They
@@ -56,10 +89,11 @@ is what the rule exists to stop.
 
 ## What QC is for
 
-QC exists to stop agents in their tracks.
+Development CI enforces correctness and retains quality-debt diagnostics. The
+stabilized phase may additionally enforce all quality findings.
 
-Not to advise. Not to score. To halt work at a bad pattern or a bad architectural
-decision, and redirect the agent into reading about the correct architecture — which is
+In stabilization, its purpose is to catch a bad pattern or a bad architectural
+decision and support a corrective redesign — which is
 typically **a rewrite that obviates the problem entirely**.
 
 The predictable response is the one to watch for in yourself. Faced with a gate, agents
@@ -152,7 +186,8 @@ Both halves are recorded as enforceable policy — `POLICY.GLOBAL_QC_AUTHORITY` 
 
 The worked example is the issue-linked `xfail`: a red proof test may carry
 `@pytest.mark.xfail(reason="... #N", strict=True)` while issue N is open, and the gate
-rejects the marker once N closes.
+rejects the marker once N closes (`tool-artifacts/pytest_plugins/qc_xfail_issues.py`, loaded
+by every pytest recipe, checks every collected case, `.sage` included).
 
 Note every property. The owner granted it interactively. The runner enforces it. The
 citation is checkable. It expires on its own. A repository cannot grant itself one, and
@@ -306,3 +341,79 @@ other documents own.
 | Agent rules, PR lifecycle, review guidelines | `AGENTS.md` |
 | What the system is and how to install it | `README.md` |
 | Test and proof standards | [`automated-reviews` test guidelines](https://github.com/dzackgarza/automated-reviews/blob/main/src/automated_reviews/resources/skills/test-guidelines/SKILL.md) |
+
+
+## Python QC implementation notes
+
+**`setup`.** private recipes (prefix with _ — never run individually)
+
+**`_python-qc-files`.** rg uses 1 for an empty selection. Callers decide whether a selected
+language is required; source-discovery errors still propagate.
+
+**`_mypy`.** Shared stub library, owned here so downstream repos never grow their own.
+
+**`_check-python-project`.** 1. pyproject.toml must exist
+
+**`_check-python-project`.** 2. must target Python >=3.14
+
+**`_check-python-project`.** 3. Check for local QC tool overrides in pyproject.toml sections.
+   These tools' configs are owned by global QC — projects must not set them locally.
+
+**`_check-python-project`.** 4. Check for standalone Python tool config files (also QC overrides)
+
+**`_check-python-project`.** 5. setup.cfg and tox.ini are config-discovery surfaces too, and went unaudited.
+   Each tool's own rules decide which sections count here: mypy reads setup.cfg
+   (mypy.defaults.SHARED_CONFIG_NAMES), import-linter reads setup.cfg, coverage.py
+   reads both. pytest and pyright are absent on purpose — global QC passes them no
+   config, so a project-local one overrides nothing.
+
+**`_check-python-project`.** 6. Tests must exist
+
+**`_normalize`.** ruff rewrites the working tree, so a fix reaches the commit only when it is
+staged again: a staged file whose working tree equals its staged blob is
+restaged after ruff; a partially staged one is named instead.
+
+**`_diff-cover`.** A clone that checked out a feature branch directly has no local `main`, only
+the remote-tracking ref. Both spellings name the same base branch; try each and
+name every one tried when none resolves, rather than reporting only the first.
+
+**`_vulture`.** Whole tree, never the diff. A symbol is dead only if nothing anywhere
+calls it, so a file subset cannot answer the question: every definition
+whose callers sit in an unchanged file reads as unused, and the false
+positives grow as the diff shrinks.
+
+The shared vulture configuration recognizes Pydantic validator decorators and Sage’s `@abstract_method` because their dispatch is not visible to a token-based usage analysis. Non-executed `*_typecheck.py` fixtures are checked by mypy rather than vulture.
+
+The deptry distribution map includes `pytest`, `_pytest`, and its `py` compatibility shim for `pytest`; `tree_sitter_sage` and `sageparse` are supplied by the current `tree-sitter-sage` distribution, with `sagepython` retained for historical pins.
+
+**`_deptry`.** DEP001 sage/fpylll: provided by the Sage interpreter environment, not pip
+dependency definitions (sage.just wiring contract runs projects under
+SAGE_BIN; fpylll ships inside the Sage distribution — extend on first use).
+tree_sitter_sage: first-party inside the tree-sitter-sage repo itself
+(the binding module lives in the QC-excluded generated bindings/ tree);
+consumers declaring tree-sitter-sage resolve it via the module map.
+Harmless for pure-Python repos, which do not import them.
+
+**`_deptry`.** qc-excludes.toml is the single source of truth for never-scanned
+directories; deptry takes path regexes, so literal dots are escaped
+and glob stars widen to `.*`.
+
+**`_deptry`.** deptry scans the whole tree, so every PEP 723 script in it must be excluded, not only the
+ones in this change set: an untouched uv script with inline dependencies otherwise fails
+DEP001 as soon as any other Python file changes.
+
+**`_aislop`.** The scanner's Python import table is static and can miss standard-library modules or package-to-distribution mappings. Reconcile a Python hallucinated-import diagnostic only when its source import matches the reported location and the Python 3.14 standard-library inventory or installed metadata establishes ownership. Third-party ownership must intersect active, directly declared PEP 621 dependencies; a transitive dependency is not a declaration. Resolve each revision and manifest separately before comparing error signatures. An existing uv lock is read with `--locked` in an isolated environment; otherwise resolve the declared requirements without using the caller environment. Unsupported manifest formats and unproved ownership retain scanner findings. Resolution errors fail the gate, not the underlying project import. No repository-specific import allowlist is introduced.
+
+**`_ast-grep`.** Fail on error-severity findings. Every central rule routes to a POLICY.*
+code and thence to a remediation (enforced in tests/test_policy_index.py);
+there are no non-policy rules. A bridge-burning policy BANS its pattern
+rather than emitting an ignorable warning, so every rule is error-tier and
+blocks here — `error[` matches all of them.
+
+**`_jscpd-python`.** ccn: cyclomatic-complexity threshold. Sage projects pass 15 (lizard's own
+default): mathematical case analysis (axiom stratification, decision
+procedures) is irreducibly branchy; 7 stays the pure-Python default.
+
+**`_jscpd-python`.** lexicon subtrees are declared Sage reflection boundaries; their stub
+verifiers are recursive AST dispatch (dev tooling), not product code.
+Filter the array: lizard -x does not apply to explicitly passed files.

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="1" failures="1" errors="0" time="0.254">
+    <testsuite name="addition.test.ts" timestamp="2026-11-30T19:47:09.266Z" hostname="bahamut" tests="1" failures="1" errors="0" skipped="0" time="0.009959252">
+        <testcase classname="addition.test.ts" name="addition" time="0.008860755">
+            <failure message="expected 5 to be 6 // Object.is equality" type="AssertionError">
+AssertionError: expected 5 to be 6 // Object.is equality
+
+- Expected
++ Received
+
+- 6
++ 5
+
+ ❯ addition.test.ts:1:40
+            </failure>
+        </testcase>
+    </testsuite>
+</testsuites>
