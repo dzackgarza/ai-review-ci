@@ -1,34 +1,19 @@
 #!/usr/bin/env sh
+. "$(dirname -- "$(readlink -f "$0")")/hook-timing.sh"
 set -e
 . "$(dirname -- "$(readlink -f "$0")")/qc-exempt.sh"
-
-if ! qc_should_gate; then
-	exit 0
-fi
-
+check_comments() {
+    if [ ! -x "$qc_hook_repo/.venv/bin/python" ]; then
+        echo "Prepared hook runtime missing. Run uv sync --locked --project $qc_hook_repo once, then retry the commit." >&2
+        return 1
+    fi
+    "$qc_hook_repo/.venv/bin/python" "$qc_hook_repo/scripts/check_staged_comments.py"
+}
+qc_should_gate pre-commit || { check_comments; exit $?; }
 if just test-commit; then
-	exit 0
+    check_comments
+    qc_print_directive pre-commit
+    exit 0
 fi
-
-cat >&2 <<'MSG'
-
-────────────────────────────────────────────────────────────────
-ai-review-ci commit gate FAILED (just test-commit).
-
-If this is an INTENTIONAL red proof — a test that genuinely fails because it
-reproduces a bug, landing before its green fix per the red/green workflow —
-prefer the sanctioned, auditable route (records the owning issue and bypasses
-this gate for that ONE commit only; ordinary hooks stay active):
-
-    ai-review-ci red-commit --issue <owning-issue> -m "<message>"
-
-`git commit --no-verify` is also a permitted bypass for that same TDD red-proof
-audit case (and for wiki repos, repos not under the dzackgarza account, and
-forks of third-party projects, which are auto-detected and skipped above).
-See the git-integration-workflow skill (red-proof route) and test-guidelines.
-
-Any other failure is direct local repair work. Fix the reported object and
-recommit; do not start a PR disposition or subagent remediation workflow.
-────────────────────────────────────────────────────────────────
-MSG
+echo "ai-review-ci commit gate failed: just test-commit; see the output above." >&2
 exit 1

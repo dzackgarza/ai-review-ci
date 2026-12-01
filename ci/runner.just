@@ -6,15 +6,16 @@ infra := justfile_directory() / ".."
 install-gate-tools:
     curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
 
+[doc("Prepare installed QC commands and export them to subsequent CI steps.")]
+setup-infra:
+    uv sync --locked --project "{{infra}}"
+    printf '%s\n' "{{infra}}/.venv/bin" >> "$GITHUB_PATH"
+
 check-semantic-diff base_ref:
     #!/usr/bin/env bash
     set -euo pipefail
     cd {{control_repo}}
-    uvx --from semgrep semgrep scan \
-      --config={{infra}}/tool-configs/semgrep.yml \
-      --baseline-commit="origin/{{base_ref}}" \
-      --scan-unknown-extensions \
-      --error
+    DIFF_COVER_BASE="origin/{{base_ref}}" just -f "{{infra}}/justfiles/shared.just" -d . _semgrep
 
 setup-profile profile:
     #!/usr/bin/env bash
@@ -23,6 +24,8 @@ setup-profile profile:
       --target "{{control_repo}}" \
       --profile "{{profile}}"
     case "{{profile}}" in
+      docs-and-configs)
+        ;;
       python)
         uv sync --project "{{control_repo}}"
         ;;
@@ -53,6 +56,9 @@ setup-profile profile:
           echo "ERROR: configured SAGE_BIN is not executable: $SAGE_BIN" >&2
           exit 1
         fi
+        sage_python="$("$SAGE_BIN" -c 'import sys; print(sys.executable)')"
+        "$sage_python" -c 'import sys, sage.all; assert sys.version_info >= (3, 14); print(sys.version)'
+        uv pip install --python "$sage_python" --editable "{{control_repo}}" pytest coverage
         ;;
       *)
         echo "ERROR: unsupported project profile: {{profile}}" >&2
@@ -93,9 +99,3 @@ check-app-boot profile:
     uv run --project {{infra}} ai-review-ci check-app-boot \
       --target "{{control_repo}}" \
       --profile "{{profile}}"
-
-check-review-threads pr_number:
-    uv run --project {{infra}} ai-review-ci check-review-threads \
-      --repo "${GITHUB_REPOSITORY}" \
-      --pr-number "{{pr_number}}" \
-      --repo-root "{{control_repo}}"

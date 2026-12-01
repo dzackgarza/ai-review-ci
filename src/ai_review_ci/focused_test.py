@@ -1,0 +1,193 @@
+"""One-file native test execution with bounded processes and retained evidence."""
+
+import argparse
+import fcntl
+import json
+import math
+import os
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+from contextlib import suppress
+from pathlib import Path
+from tempfile import mkdtemp
+
+
+def junit_counts(report: Path) -> tuple[int, int, bool]:
+    """Count native test cases, disambiguating Vitest's synthetic suite failures."""
+    root = ET.parse(report).getroot()
+    if root.tag not in {"testsuites", "testsuite"}:
+        raise ValueError(f"{report}: expected a native JUnit testsuite report")
+    cases = [case for case in root.iter("testcase") if case.find("skipped") is None]
+    failures = sum(case.find("failure") is not None for case in cases)
+    errors = any(True for _ in root.iter("error")) or any(
+        int(suite.get("errors", "0")) > 0
+        for suite in root.iter()
+        if suite.tag in {"testsuite", "testsuites"}
+    )
+    if root.get("name") == "vitest tests":
+        native = json.loads(Path(f"{report}.json").read_text())
+        try:
+            results = native["testResults"]
+            statuses = [case["status"] for result in results for case in result["assertionResults"]]
+            if any(status not in {"passed", "failed", "pending", "skipped", "todo", "disabled"} for status in statuses):
+                raise ValueError("Vitest reported an unknown test status")
+            count = sum(status in {"passed", "failed"} for status in statuses)
+            failed = statuses.count("failed")
+            if native["numTotalTests"] != len(statuses) or native["numFailedTests"] != failed:
+                raise ValueError("Vitest native assertion records and totals disagree")
+            errors = errors or any(result["message"] for result in results) or (count, failed) != (len(cases), failures)
+        except (KeyError, TypeError) as error:
+            raise ValueError("Invalid native Vitest JSON evidence") from error
+        return count, failed, errors
+    return len(cases), failures, errors
+
+
+def run_logged(command: list[str], cwd: Path, timeout: float, log: Path, env: dict[str, str] | None = None) -> int:
+    print(f"Command: {shlex.join(command)}\nFull log: {log}", flush=True)
+    started = time.monotonic()
+    with log.open("wb") as output:
+        output.write(f"Command: {shlex.join(command)}\nWorking directory: {cwd}\nProcess bound: {timeout:g}s\n\n".encode())
+        output.flush()
+        process = subprocess.Popen(command, cwd=cwd, env=env, stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            status = process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            status = 124
+            print(f"Test process exceeded {timeout:g}s; terminating its process group.", file=sys.stderr)
+        except KeyboardInterrupt:
+            status = 130
+        finally:
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+        status = status if status >= 0 else 128 - status
+        output.write(f"\nExit status: {status}\nElapsed seconds: {time.monotonic() - started:.2f}\n".encode())
+    with log.open("rb") as output:
+        shutil.copyfileobj(output, sys.stdout.buffer)
+    print(f"Test result: exit {status}; elapsed {time.monotonic() - started:.2f}s; full log: {log}", flush=True)
+    return status
+
+
+def git_path(repo: Path, *args: str) -> Path:
+    return Path(subprocess.run(["git", "rev-parse", *args], cwd=repo, text=True, stdout=subprocess.PIPE, check=True).stdout.strip())
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--runner", choices=["bun", "pytest", "mocha", "vitest", "playwright", "node-script"], required=True)
+    parser.add_argument("--file", type=Path, required=True, help="One literal test file in the current repository.")
+    parser.add_argument("--case", help="One exact native full test name, or a pytest node suffix.")
+    parser.add_argument("--launcher", type=Path, help="Prepared Mocha wrapper that preserves project setup.")
+    parser.add_argument("--require", action="append", default=[], help="Mocha setup module; repeat for multiple modules.")
+    parser.add_argument("--node-import", action="append", default=[], help="Node import for Mocha or a standalone Node test script.")
+    parser.add_argument("--python", help="Prepared Python interpreter; defaults to .venv/bin/python.")
+    parser.add_argument("--junit-report", type=Path, help="Native JUnit output; otherwise retained beside the full log.")
+    parser.add_argument("--timeout", type=float, default=60, help="Whole-process budget in seconds (default: 60).")
+    args = parser.parse_args()
+    if not math.isfinite(args.timeout) or args.timeout <= 0:
+        parser.error("--timeout must be a finite positive number")
+    if args.case is not None and (not args.case.strip() or "\n" in args.case):
+        parser.error("--case requires one nonempty exact test name")
+    cwd = Path.cwd().resolve()
+    root = git_path(cwd, "--show-toplevel").resolve()
+    source = args.file.resolve()
+    if not source.is_file() or not source.is_relative_to(root):
+        parser.error("--file must identify one existing file inside this repository")
+    if args.runner == "pytest" and source.suffix != ".py":
+        parser.error("pytest --file requires a Python test file")
+    if args.runner != "pytest" and source.suffix not in {".js", ".jsx", ".ts", ".tsx", ".mjs", ".mts", ".cjs", ".cts"}:
+        parser.error("--file requires a JavaScript or TypeScript test file for this runner")
+    if args.runner != "pytest" and args.python is not None:
+        parser.error("--python applies only to pytest")
+    if args.runner != "mocha" and (args.launcher is not None or args.require):
+        parser.error("--launcher and --require apply only to Mocha")
+    if args.runner not in {"mocha", "node-script"} and args.node_import:
+        parser.error("--node-import applies only to Mocha and standalone Node scripts")
+    if args.runner == "node-script" and (args.case is not None or args.junit_report is not None):
+        parser.error("A standalone Node script has no native case selector or JUnit reporter")
+    state = git_path(root, "--path-format=absolute", "--git-common-dir") / "ai-review-ci"
+    state.mkdir(exist_ok=True)
+    with (state / "test-focus.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print(f"Another focused test is running for {root}. Wait for it to finish before retrying; lock: {lock.name}", file=sys.stderr)
+            return 75
+        runs = state / "test-focus"
+        runs.mkdir(exist_ok=True)
+        run = Path(mkdtemp(prefix="run-", dir=runs))
+        configured_report = args.junit_report or os.environ.get("AI_REVIEW_CI_JUNIT_REPORT")
+        report = Path(configured_report).resolve() if configured_report else run / "junit.xml"
+        report.parent.mkdir(parents=True, exist_ok=True)
+        report.unlink(missing_ok=True)
+        if args.runner == "pytest":
+            python = args.python or os.environ.get("AI_REVIEW_CI_TEST_PYTHON") or str(cwd / ".venv/bin/python")
+            command = [python, "-m", "pytest", "-q", f"--junitxml={report}", str(source)]
+            if args.case is not None:
+                command[-1] += f"::{args.case}"
+        elif args.runner == "bun":
+            command = ["bun", "test", "--no-install", str(source), "--reporter=junit", f"--reporter-outfile={report}"]
+            if args.case is not None:
+                command.extend(["--test-name-pattern", "^" + re.escape(args.case) + "$"])
+        elif args.runner == "mocha":
+            launcher = args.launcher.resolve() if args.launcher is not None else cwd / "node_modules/.bin/mocha"
+            command = [str(launcher), "--no-config", "--no-package", "--fail-zero", "--forbid-only", "--timeout", "30000", "--reporter", "xunit", "--reporter-option", f"output={report}"]
+            for module in args.node_import:
+                command.extend(["--node-option", f"import={module}"])
+            for module in args.require:
+                command.extend(["--require", module])
+            command.append(str(source))
+            if args.case is not None:
+                command.extend(["--grep", "^" + re.escape(args.case) + "$"])
+        elif args.runner == "vitest":
+            Path(f"{report}.json").unlink(missing_ok=True)
+            command = ["bun", "run", "--no-install", "vitest", "run", str(source), "--no-file-parallelism", "--maxWorkers=1", "--reporter=default", "--reporter=junit", "--reporter=json", f"--outputFile.junit={report}", f"--outputFile.json={report}.json"]
+            if args.case is not None:
+                command.extend(["--testNamePattern", "^" + re.escape(args.case) + "$"])
+        elif args.runner == "playwright":
+            command = ["bun", "run", "--no-install", "playwright", "test", "^" + re.escape(str(source)) + "$", "--workers=1", "--retries=0", "--repeat-each=1", "--reporter=line,junit", "--trace=on", f"--output={run / 'artifacts'}"]
+            if args.case is not None:
+                command.extend(["--grep", "^" + re.escape(args.case) + "$"])
+        else:
+            command = ["node"]
+            for module in args.node_import:
+                command.extend(["--import", module])
+            command.append(str(source))
+        environment = dict(os.environ)
+        artifacts = run / "artifacts"
+        artifacts.mkdir()
+        environment["AI_REVIEW_CI_ARTIFACTS_DIR"] = str(artifacts)
+        if args.runner == "playwright":
+            environment["PLAYWRIGHT_JUNIT_OUTPUT_FILE"] = str(report)
+        try:
+            status = run_logged(command, cwd, args.timeout, run / "output.log", environment)
+        except OSError as error:
+            print(f"Test runtime unavailable; prepare the environment once or supply --python: {error}", file=sys.stderr)
+            return 127
+        if status in {124, 130}:
+            return status
+        if args.runner == "node-script":
+            print("Standalone script result only; no framework test count or native JUnit report.")
+            return status
+        try:
+            count, failures, errors = junit_counts(report)
+        except (OSError, ET.ParseError, ValueError) as error:
+            print(f"No valid test report: {error}", file=sys.stderr)
+            return status or 2
+        print(f"JUnit: {report}; reported non-skipped cases {count}; failure elements {failures}; errors {errors}")
+        if count == 0:
+            print("The selector executed no tests. Supply one existing file and an exact case name.", file=sys.stderr)
+            return status or 5
+        if errors or (failures and status == 0):
+            return status or 2
+        return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())

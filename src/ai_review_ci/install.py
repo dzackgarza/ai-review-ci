@@ -1,30 +1,23 @@
-"""Installer for deterministic QC and published LLM slop-review workflows.
+"""Install development diagnostics by default; PR enforcement is explicit.
 
-``automated-reviews`` publishes the slop-review workflows. ``ai-review-ci`` installs
-them with its deterministic QC scaffold and branch protection contract.
-Installing into a repo writes two minimally-correct trigger workflows —
-plain configuration files (triggers, crons, thresholds) that the repo owns and
-edits directly afterward:
-
-- review-slop.yml     — repo-wide slop review (cron, push to main, dispatch)
-- review-pr.yml       — required test-ci plus the diff-scoped slop review on
-                        every pull request, rendered for the declared profile
-
-Existing files are never overwritten: once installed they are repo-owned
-configuration. Installation also applies the GitHub-side required-check
-contract, because QC setup is incomplete if branch protection can be skipped.
+Development installs a push-triggered diagnostics workflow and no PR review
+or branch protection. Stabilized installations retain the legacy PR contract.
+Existing repository-owned files are never overwritten.
 """
 
 import pathlib
 import sys
 from importlib.resources import files
+from typing import Literal
 
-from automated_reviews.publication import WORKFLOW_NAMES, workflow_text
-
-from ai_review_ci.gates import SUPPORTED_PROFILES, protect_branch
+from ai_review_ci.gates import PROJECT_PROFILES, SUPPORTED_PROFILES, protect_branch
 
 SCAFFOLD_FILES = ("justfile",)
 PR_TEMPLATE = "pull_request_template.md"
+PR_WORKFLOW = "review-pr.yml"
+DEVELOPMENT_WORKFLOW = "development.yml"
+# The scheduled whole-tree audit: the only semgrep scan of the whole tree.
+AMBIENT_WORKFLOW = "ambient.yml"
 # The canonical aislop policy, distributed into every governed repo (#228).
 # aislop has no --config flag; it reads .aislop/config.yml from the scanned
 # directory root, so distribution means writing the file into the target repo.
@@ -55,8 +48,12 @@ def _git_repo_root(target: pathlib.Path) -> pathlib.Path:
     return target
 
 
-def _template_text(name: str, profile: str, ref: str = DEFAULT_INFRA_REF) -> str:
-    return workflow_text(name, profile=profile, review_ref=ref, qc_ref=ref)
+def _template_text(profile: str, ref: str = DEFAULT_INFRA_REF, workflow: str = PR_WORKFLOW) -> str:
+    """Render a trigger workflow for a profile and an ai-review-ci ref."""
+    _validate_profile(profile)
+    source = "review-pr-bun-playwright.yml" if workflow == PR_WORKFLOW and profile == "bun-playwright" else workflow
+    text = (files("ai_review_ci") / "templates" / source).read_text(encoding="utf-8")
+    return text.replace("{{ profile }}", profile).replace("{{ ref }}", ref)
 
 
 def _replace_just_variable(text: str, variable: str, value: str) -> str:
@@ -111,23 +108,30 @@ def _write_scaffold(
         print(f"installed {name}")
 
 
-def _write_trigger_workflows(target: pathlib.Path, profile: str, ref: str = DEFAULT_INFRA_REF) -> None:
-    """Write the repo-owned trigger workflow files."""
+def _write_trigger_workflows(
+    target: pathlib.Path, profile: str, ref: str = DEFAULT_INFRA_REF, *, phase: str = "stabilized"
+) -> None:
+    """Write push diagnostics in development, PR gates only when stabilized."""
     _validate_profile(profile)
+    if phase not in ("development", "stabilized"):
+        raise ValueError(f"invalid QC phase: {phase}")
     target = _git_repo_root(target)
+    workflows = [DEVELOPMENT_WORKFLOW if phase == "development" else PR_WORKFLOW]
+    if PROJECT_PROFILES[profile].has_ambient_audit:
+        workflows.append(AMBIENT_WORKFLOW)
 
-    wf_dir = target / ".github" / "workflows"
-    existing = [n for n in WORKFLOW_NAMES if (wf_dir / n).exists()]
+    existing = [name for name in workflows if (target / ".github" / "workflows" / name).exists()]
     if existing:
         print(
-            f"FATAL: already installed in {target}: {', '.join(existing)} — these are repo-owned configuration; edit them directly, or remove them first to re-initialize.",
+            f"FATAL: already installed in {target}: {', '.join(existing)} — this is repo-owned configuration; edit it directly, or remove it first to re-initialize.",
             file=sys.stderr,
         )
         sys.exit(1)
 
-    wf_dir.mkdir(parents=True, exist_ok=True)
-    for name in WORKFLOW_NAMES:
-        (wf_dir / name).write_text(_template_text(name, profile, ref))
+    for name in workflows:
+        dest = target / ".github" / "workflows" / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(_template_text(profile, ref, name))
         print(f"installed .github/workflows/{name}")
 
 
@@ -152,25 +156,6 @@ def _write_pr_template(target: pathlib.Path) -> None:
         encoding="utf-8",
     )
     print(f"installed .github/{PR_TEMPLATE}")
-
-
-def _write_review_guidelines(target: pathlib.Path) -> None:
-    """Write/idempotently update the canonical ``# Review Guidelines`` section (#232).
-
-    ai-review-ci owns distributing that canonical section (#215): a freshly-installed repo
-    must PASS its own doctor review-guidelines gate, not fail it until someone hand-copies the
-    section. Unlike the other install writes this is an upsert, never a refuse-on-exists —
-    an existing AGENTS.md keeps all its other content and just gets the section
-    inserted/refreshed. Sources the text from ``load_canonical_review_guidelines()`` so there
-    is one copy of the canonical, and re-running neither duplicates nor drifts it.
-    """
-    from ai_review_ci.review_guidelines import load_canonical_review_guidelines, upsert_review_guidelines_section
-
-    target = _git_repo_root(target)
-    dest = target / "AGENTS.md"
-    existing = dest.read_text(encoding="utf-8") if dest.is_file() else None
-    dest.write_text(upsert_review_guidelines_section(existing, load_canonical_review_guidelines()), encoding="utf-8")
-    print(f"installed # {'updated' if existing else 'created'} Review Guidelines section in AGENTS.md")
 
 
 def _write_aislop_config(target: pathlib.Path) -> None:
@@ -234,8 +219,9 @@ def install(
     ref: str = DEFAULT_INFRA_REF,
     release_channel: str = DEFAULT_INFRA_REF,
     skip_scaffold: bool = False,
+    phase: Literal["development", "stabilized"] = "development",
 ) -> None:
-    """Install the slop-review triggers and required branch protection.
+    """Install CI diagnostics; enforce review only in the stabilized phase.
 
     Args:
         target: Target repository root (default: current directory).
@@ -244,6 +230,8 @@ def install(
         profile: Curated project profile to enforce.
         ref: ai-review-ci git ref used by installed workflows.
         release_channel: Human-readable ai-review-ci release channel recorded in the justfile contract.
+        phase: Development (default) records CI diagnostics without requiring a PR.
+            Stabilized explicitly installs the legacy PR gates and branch protection.
         skip_scaffold: Brownfield adoption path. A repo that predates ai-review-ci
             already owns a top-level justfile, and the scaffold step refuses to
             overwrite it. Pass this to skip writing the delegation scaffold and
@@ -255,22 +243,16 @@ def install(
     target = target.resolve()
     if not skip_scaffold:
         _write_scaffold(target, profile, branch=branch, ref=ref, release_channel=release_channel)
-    _write_trigger_workflows(target, profile, ref)
+    _write_trigger_workflows(target, profile, ref, phase=phase)
     _write_aislop_config(target)
-    # PR template last among local writes: it is the opt-in signal for gate
-    # enforcement, so create it only after profile validation and every other
-    # repo-owned-file conflict has already passed. A failed install must not leave
-    # a repo opted into PR-description enforcement.
-    _write_pr_template(target)
-    # Distribute the canonical review guidance so the just-installed repo passes its own
-    # doctor review-guidelines gate instead of failing it (#232).
-    _write_review_guidelines(target)
-    protect_branch(repo, branch, profile)
+    if phase == "stabilized":
+        _write_pr_template(target)
+        protect_branch(repo, branch, profile)
     _prove_installation(target, skip_scaffold=skip_scaffold)
 
     print(
         "\nDone. Commit the installed files; they are now repo-owned "
-        "configuration — edit crons, branches, and upstream refs directly.\n"
-        "Requirements: GitHub code scanning enabled and branch protection "
-        f"requiring the ai-review-ci deterministic gates for {profile}."
+        "configuration — edit branches and upstream refs directly.\n"
+        f"Phase: {phase}. "
+        + ("Required PR protection enabled." if phase == "stabilized" else "No PR review or branch protection installed.")
     )

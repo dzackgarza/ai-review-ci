@@ -18,7 +18,9 @@
     "extension/**/*.css",
     "tests/**/*.test.{js,ts,tsx}",
     "tests/**/*.spec.{js,ts,tsx}",
-    "tests/**/__tests__/**/*.{js,ts,tsx}"
+    "tests/**/__tests__/**/*.{js,ts,tsx}",
+    "src/**/*.vue",
+    "standalone/**/*.{ts,vue}"
   ],
   "project": [
     "src/**/*.ts",
@@ -39,16 +41,23 @@
     "index.css",
     "extension/**/*.{js,ts,tsx}",
     "extension/**/*.css",
-    "tests/**/*.{js,ts,tsx}"
+    "tests/**/*.{js,ts,tsx}",
+    "src/**/*.vue",
+    "standalone/**/*.{ts,vue}",
+    "vendor/**/*.{ts,tsx}"
   ],
   "ignore": [
     "**/env.d.ts",
     "**/tests/fixtures/**",
+    "**/test/fixtures/**",
     "**/test/highlight/**",
     "**/test/tags/**",
     "**/examples/**",
     "**/bindings/**",
+    "**/generated/**",
     "**/node_modules/**",
+    "**/.yarn/**",
+    "**/labextension/**",
     "**/.venv/**",
     "**/.pytest_cache/**",
     "**/.import_linter_cache/**",
@@ -79,6 +88,7 @@
     "**/archives/**",
     "**/src.bak/**",
     "**/notebooks/**",
+    "**/computations/reports/**",
     "**/preamble/**",
     "**/notes/**",
     "**/.webpack/**",
@@ -115,7 +125,11 @@
     "gsettings",
     "pandoc",
     "pgrep",
-    "just"
+    "just",
+    "kitty",
+    "notify-send",
+    "Xvfb",
+    "dbus-daemon"
   ],
   "ignoreExportsUsedInFile": true,
   "ignoreUnresolved": [

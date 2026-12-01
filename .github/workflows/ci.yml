@@ -1,23 +1,62 @@
-# Authoritative remote acceptance tier (just test-ci). Local pre-commit and
-# pre-push hooks run test-commit and test-push respectively.
 name: CI
 
-# ai-review-ci dogfoods the same required test-ci workflow installed in downstream
-# pull requests. Local test-commit and test-push remain hook boundaries; this
-# workflow owns remote acceptance. The ambient debt audit remains separate.
 
 on:
-  push:
-    branches: [main]
-  pull_request: {}
+  push: {}
+
+concurrency:
+  group: development-ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   qc-ci:
     uses: ./.github/workflows/_qc.yml
     permissions:
       contents: read
-      # Granted through to _qc.yml, whose suite reads labels via gh (issue-scoped).
       issues: read
     with:
       tier: test-ci
       profile: python
+  sage-syntax-boundary:
+    runs-on: ubuntu-latest
+    container: ghcr.io/dzackgarza/sage:develop
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Trust the CI checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: extractions/setup-just@v4
+        with:
+          github-token: ${{ github.token }}
+          just-version: '1.59.0'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: false
+      - name: Install QC commands
+        timeout-minutes: 5
+        run: just -f ci/runner.just setup-infra
+      - name: Check installed focused test commands
+        run: ai-test-focus --runner pytest --file tests/test_local_check_scope.py --case 'test_hook_reports_checked_and_unexamined_candidates[cli-staged]'
+      - name: Check QC package provisioning in the Sage container
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" -eq 0
+          uv run --no-project --python 3.14 --with pyyaml==6.0.3 python - <<'PYTHON'
+          from pathlib import Path
+          import subprocess
+          import yaml
+
+          workflow = yaml.safe_load(Path('.github/workflows/_qc.yml').read_text())
+          step, = (step for step in workflow['jobs']['qc']['steps'] if step.get('name') == 'Install QC system packages')
+          subprocess.run(['bash', '-e', '-c', step['run']], check=True, timeout=60 * step['timeout-minutes'])
+          PYTHON
+          for package in sudo pandoc ripgrep unzip jq gh; do
+            test "$(dpkg-query -W -f='${db:Status-Status}' "$package")" = installed
+          done
+      - name: Install coverage in the Sage interpreter
+        run: uv pip install --python "$(sage -c 'import sys; print(sys.executable)')" coverage
+      - name: Check real Sage syntax gates
+        run: uv run --no-project --python 3.14 --with pytest==9.1.1 python -m pytest -q tests/test_sage_local_check.py -m sage_boundary

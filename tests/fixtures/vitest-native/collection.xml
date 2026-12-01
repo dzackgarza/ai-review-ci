@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="1" failures="1" errors="0" time="0.242">
+    <testsuite name="addition.test.ts" timestamp="2026-11-30T19:47:08.734Z" hostname="bahamut" tests="1" failures="1" errors="0" skipped="0" time="0">
+        <testcase classname="addition.test.ts" name="addition.test.ts" time="0">
+            <failure message="Failed to load url ./missing-module.ts (resolved id: ./missing-module.ts) in /tmp/ai-review-ci-vitest-sgdk1scz/addition.test.ts. Does the file exist?" type="Error">
+Error: Failed to load url ./missing-module.ts (resolved id: ./missing-module.ts) in /tmp/ai-review-ci-vitest-sgdk1scz/addition.test.ts. Does the file exist?
+ ❯ loadAndTransform ../../home/dzack/gitclones/dotfiles-feedback/stow/ags/.config/ags/node_modules/.bun/vite@5.4.21+5e10526c4bd1f370/node_modules/vite/dist/node/chunks/dep-BK3b2jBa.js:51969:17
+            </failure>
+        </testcase>
+    </testsuite>
+</testsuites>

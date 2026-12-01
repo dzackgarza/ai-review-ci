@@ -9,16 +9,16 @@ description: "Use when integrating code at the GitHub boundary \u2014 creating o
 
 # Git Integration Workflow
 
-The enforced git *integration* workflow: what agents must do when they take finished work across the GitHub boundary.
-This owns the integration-time gates.
-During-writing hygiene (the Read → Checkpoint → Edit → Verify → Commit edit workflow, commit-message format, staging discipline, safe deletion, destructive-git bans, hard constraints) stays advisory in the `git-guidelines` skill in `~/ai` and is not restated here.
+This skill owns integration when the task requires a PR or an explicitly stabilized release.
+Development otherwise uses ordinary hook-active checkpoints and direct publication under the governing task; do not create a PR or repeat complete reviews after every routine push.
+During-writing checkpoint, staging, commit and deletion hygiene stays in the `git-guidelines` skill in `~/ai` and is not restated here.
 
 For "how to review a suspect PR" — the slop field guide, bridge-burning red flags, and validation-evasion auditing — this skill references [[reviewing-llm-code/SKILL|reviewing-llm-code]] rather than duplicating it.
 For banned patterns, policy codes, and disposition doctrine, reference [[anti-slop/SKILL|anti-slop]] and [[policy-index/SKILL|policy-index]].
 
-## Enforced lifecycle
+## PR integration lifecycle
 
-Nontrivial work crosses the boundary in this order.
+When PR integration is required, work crosses the boundary in this order.
 Each arrow is a gate, not a suggestion.
 
 **work-unit issue → implement with TDD → PR review synthesis → trigger review → disposition feedback → merge**
@@ -33,26 +33,25 @@ Each arrow is a gate, not a suggestion.
    Keep the diff inside the issue boundary.
    Keep issue checklist items open while any in-scope work remains open.
 
-   **Red-proof route.** When the red/green workflow calls for landing the genuinely-failing red proof as its own commit *before* the green fix, the pre-commit gate (`just test-commit`) will reject it.
-   Do NOT reach for `git commit --no-verify` — that is an unaudited bypass.
-   Use the single sanctioned, auditable route:
+   **Red-proof route.** Commit a syntactically valid failing test before its fix with ordinary hooks active. The development syntax gate is expected to pass; it does not run behavioral tests. Do not bypass hooks.
+   For an existing owning issue, the explicit proof command records the staged test's result:
    ```bash
-   ai-review-ci red-commit --issue <owning-issue> -m "<message>"
+   ai-review-ci red-commit --issue <owning-issue> --test-command 'just test-file FILE CASE' -m "<message>"
    ```
-   It runs the same gate, refuses unless the gate genuinely fails (a passing gate is not a red proof), stamps an auditable `Red-Proof: #<issue>` trailer, and bypasses the gate for that one commit only — ordinary hooks stay active.
-   This is the same route named by the pre-commit hook's rejection message and by the `test-guidelines` skill (Red-Green Evidence).
+   It runs the focused command in an isolated snapshot of the actual staged tree. Native exit 1 and a fresh JUnit report with a failing test case and no runner errors are required. Missing, stale, malformed or zero-test reports and invocation/collection/setup failures are rejected. The shared runner consumes the report path in `AI_REVIEW_CI_JUNIT_REPORT`; another runner needs its native report option matching `--junit-report` (default `red-proof.xml`). Prepared source `.venv` Python is supplied through `AI_REVIEW_CI_TEST_PYTHON`, while tested source stays isolated. Complete logs and the native report remain in Git metadata. The route stamps the issue, command and result, then performs an ordinary commit with hooks active. See [[quality-control/SKILL|quality-control]] for the focused command. With no owning issue, use an ordinary red checkpoint; do not invent an issue to commit.
+
+   **Red-by-design tests at push time.** Local push checks outgoing syntax, so a behavioral red proof requires no skip or expected-failure marker to publish. CI still runs the full suite and enforces correctness. Land the fix and satisfy the required final acceptance; do not mask the red proof or bypass the push hook.
 
 3. **PR review synthesis.** Open or update the PR from the current work-unit issue: summarize the issue scope, close/reference split, proof obligations addressed, evidence, and reviewer checklist.
    The PR body is a review submission derived from the issue, not a second planning tracker.
    Open the PR on the first coherent push.
-   Deterministic `test-ci` and slop review start in parallel; do not spend hours polishing an unreviewed architecture before entering this loop.
+   Deterministic `test-ci` starts on that push; do not spend hours polishing an unchecked architecture before entering this loop.
    Use closing keywords (`Closes`) only for the work-unit issue this PR fully completes on merge; use `Refs` or prose for organizational parents and deferred work.
    A visible open checkbox in the PR body is a reviewer-facing blocker copied from the issue; if it is still open, the PR is not ready.
 
 4. **Mark ready.** Only after every in-scope issue and proof obligation is complete and evidenced: push the branch, ensure the issue body/comments are current, publish the PR body, then request review.
 
 5. **Trigger review.** Explicitly start the automated review loop: `gh pr comment <PR_NUMBER> --body '@codex review'` (or the repo's documented equivalent).
-   Before tagging reviewers, ensure the target repo's local `AGENTS.md` carries the canonical `# Review Guidelines` section.
 
 6. **Disposition feedback.** Route every returned item through [[pr-feedback-triage/SKILL|pr-feedback-triage]]. That skill exclusively owns collection, policy/factual disposition, first-principles remediation, thread-local replies, resolution, and convergence.
    This lifecycle owns only the PR and issue-state handoff: if triage reopens required work, update the work-unit issue first and mark the PR not ready if it had already been submitted for review.

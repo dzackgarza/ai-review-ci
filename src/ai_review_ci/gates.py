@@ -1,5 +1,6 @@
 """Deterministic gates that do not depend on reviewer judgment."""
 
+import io
 import json
 import re
 import subprocess
@@ -13,9 +14,11 @@ from unidiff import PatchSet
 JsonDict = dict[str, Any]
 
 _TS_JS_SUFFIXES = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")
-_NON_CODE_SUFFIXES = (".md", ".markdown", ".mdx")
-_DIFF_SECTION_START = re.compile(r"(?m)(?=^diff --git )")
-_NON_TEXT_DIFF_CONTENT = re.compile(r"[\udc80-\udcff\x0b\x0c\x1c-\x1e\x85\u2028\u2029]|\r(?!\n)")
+_NON_CODE_SUFFIXES = (
+    ".md", ".markdown", ".mdx", ".json", ".jsonc", ".jsonl", ".ndjson",
+    ".csv", ".tsv", ".yaml", ".yml", ".xml", ".sql", ".toml", ".ini", ".cfg",
+    ".txt", ".log",
+)
 
 
 class DiffRule(BaseModel):
@@ -40,6 +43,7 @@ class ProjectProfile(BaseModel):
     requires_cargo_manifest: bool = False
     requires_sage_file: bool = False
     requires_app_boot: bool = False
+    has_ambient_audit: bool = True
 
 
 PROJECT_PROFILES = {
@@ -54,11 +58,11 @@ PROJECT_PROFILES = {
     ),
     "bun-python": ProjectProfile(
         name="bun-python",
-        justfile_names=("python.just", "bun.just"),
+        justfile_names=("bun-python.just",),
         required_paths=("pyproject.toml", "package.json"),
         requires_bun_lock=True,
     ),
-    "docs-and-configs": ProjectProfile(name="docs-and-configs", justfile_names=("docs-and-configs.just",), required_paths=()),
+    "docs-and-configs": ProjectProfile(name="docs-and-configs", justfile_names=("docs-and-configs.just",), required_paths=(), has_ambient_audit=False),
     "rust": ProjectProfile(name="rust", justfile_names=("rust.just",), required_paths=(), requires_cargo_manifest=True),
     "sage": ProjectProfile(name="sage", justfile_names=("sage.just",), required_paths=("pyproject.toml",), requires_sage_file=True),
 }
@@ -69,8 +73,6 @@ BASE_REQUIRED_CHECK_CONTEXTS = (
     "delegation-conformance / delegation-conformance",
     "qc-doctor / qc-doctor",
     "pr-description-checklist / pr-description-checklist",
-    "slop / review",
-    "thread-resolution / thread-resolution",
 )
 
 APP_BOOT_CHECK_CONTEXT = "app-boot / app-boot"
@@ -78,11 +80,6 @@ APP_BOOT_CHECK_CONTEXT = "app-boot / app-boot"
 SUPPORTED_PROFILES = tuple(PROJECT_PROFILES)
 
 REQUIRED_CHECK_CONTEXTS = BASE_REQUIRED_CHECK_CONTEXTS
-
-
-# Added-line regex scanning is reserved for lexical suppression markers whose
-# policy significance is carried by source text itself. Semantic code shapes
-# belong to Semgrep or ast-grep, which parse the language syntax tree.
 
 
 LEXICAL_DIFF_RULES = (
@@ -152,83 +149,6 @@ LEXICAL_DIFF_RULES = (
     ),
 )
 
-_THREADS_QUERY = """
-query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
-  repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) {
-      reviewThreads(first: 100, after: $cursor) {
-        pageInfo { hasNextPage endCursor }
-        nodes {
-          id
-          path
-          isResolved
-          comments(first: 100) {
-            pageInfo { hasNextPage endCursor }
-            nodes {
-              body
-              url
-            }
-          }
-        }
-      }
-    }
-  }
-}
-"""
-
-_THREAD_COMMENTS_QUERY = """
-query($threadId: ID!, $cursor: String!) {
-  node(id: $threadId) {
-    ... on PullRequestReviewThread {
-      comments(first: 100, after: $cursor) {
-        pageInfo { hasNextPage endCursor }
-        nodes { body url }
-      }
-    }
-  }
-}
-"""
-
-_PR_COMMITS_QUERY = """
-query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
-  repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) {
-      commits(first: 100, after: $cursor) {
-        pageInfo { hasNextPage endCursor }
-        nodes { commit { oid } }
-      }
-    }
-  }
-}
-"""
-
-_DISPOSITION_FIELD = re.compile(
-    r"^\s*Disposition:\s*"
-    r"(?P<disposition>Accepted as written|Accepted with modified remediation|Rejected|Duplicate|Outdated|"
-    r"Backlogged as minor technical debt)\s*\.?\s*$",
-    re.IGNORECASE | re.MULTILINE,
-)
-_POLICY_CODE = re.compile(r"\bPOLICY\.[A-Z][A-Z0-9_]*\b", re.IGNORECASE)
-_COMMIT_FIELD = re.compile(
-    r"^\s*Commit:\s*(?P<commit>[0-9a-f]{7,40})\s*$",
-    re.IGNORECASE | re.MULTILINE,
-)
-_SUPERSEDING_COMMIT_FIELD = re.compile(
-    r"^\s*Superseding commit:\s*(?P<commit>[0-9a-f]{7,40})\s*$",
-    re.IGNORECASE | re.MULTILINE,
-)
-_CANONICAL_THREAD_FIELD = re.compile(
-    r"^\s*Canonical thread:\s*(?:https?://\S+|[A-Za-z0-9_-]+)\s*$",
-    re.IGNORECASE | re.MULTILINE,
-)
-_DEBT_ISSUE_FIELD = re.compile(
-    r"^\s*Debt issue:\s*https://github\.com/\S+/issues/\d+\s*$",
-    re.IGNORECASE | re.MULTILINE,
-)
-_BURDEN_DISPOSITION = re.compile(
-    r"^(?:solved by|invalidated by|transferred to|remains open in)\b",
-    re.IGNORECASE,
-)
 _DIRECT_PLAYWRIGHT = re.compile(r"\b(?:bunx|npx|npm|pnpm|yarn)\s+(?:exec\s+)?playwright\b|\bplaywright\s+test\b")
 
 
@@ -282,9 +202,10 @@ def lexical_diff_findings(diff_text: str) -> list[str]:
 
     Regex is intentionally limited to source-text markers that syntax-tree tools
     discard. Semantic code shapes are owned by Semgrep or ast-grep.
+    Git patch records use LF; other line separators belong to the changed text.
     """
     findings: list[str] = []
-    for patched_file in PatchSet(diff_text.splitlines(keepends=True)):
+    for patched_file in PatchSet(io.StringIO(diff_text)):
         if patched_file.is_removed_file:
             continue
         file_path = str(patched_file.path)
@@ -301,24 +222,19 @@ def lexical_diff_findings(diff_text: str) -> list[str]:
     return findings
 
 
-def _text_diff_sections(diff_text: str) -> str:
-    """Keep file sections whose content is safe for unified-text parsing."""
-    sections = _DIFF_SECTION_START.split(diff_text)
-    return "".join(section for section in sections if _NON_TEXT_DIFF_CONTENT.search(section) is None)
-
-
 def check_staged_bypass() -> None:
-    """Fail if staged added lines introduce validator or type-system bypasses."""
+    """Fail if staged added lines introduce validator or type-system bypasses.
+
+    Preserve original patch bytes: text capture would normalize CR and corrupt
+    hunk lengths before parsing.
+    """
     result = subprocess.run(
         ["git", "diff", "--cached", "--unified=0", "--diff-filter=ACM"],
         capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="surrogateescape",
     )
     if result.returncode != 0:
-        _fail(f"git diff --cached failed: {result.stderr.strip()}")
-    findings = lexical_diff_findings(_text_diff_sections(result.stdout))
+        _fail(f"git diff --cached failed: {result.stderr.decode('utf-8', errors='backslashreplace').strip()}")
+    findings = lexical_diff_findings(result.stdout.decode("utf-8", errors="surrogateescape"))
     if findings:
         print("Staged bypass gate found introduced violations:", file=sys.stderr)
         for finding in findings:
@@ -346,11 +262,26 @@ def _dry_run_recipe(target: Path, justfile: Path, recipe: str) -> str:
     return result.stdout + result.stderr
 
 
+def delegates_to_installed_local_check(output: str, recipe: str) -> bool:
+    """Recognize the canonical local command without accepting a shell bypass."""
+    return (recipe, output.strip()) in (
+        ("test-commit", "ai-review-ci local-check --scope staged"),
+        ("test-push", "ai-review-ci local-check --scope push"),
+    )
+
+
 def delegates_to_global_qc(output: str, project_profile: ProjectProfile, recipe: str) -> bool:
-    """Require the declared profile delegation, plus Lean auditing only at push/CI tiers."""
+    """Recognize installed local checks or the profile's shared recipes.
+
+    Reject Lean compilation and axiom auditing outside the CI tier.
+    """
+    if delegates_to_installed_local_check(output, recipe):
+        return True
     observed = set(re.findall(r"ai-review-ci/justfiles/([a-z-]+\.just)", output))
     expected = set(project_profile.justfile_names)
     allowed = expected | ({"lean.just"} if recipe in {"test-push", "test-ci"} else set())
+    if recipe != "test-ci" and re.search(r"\blake\s+(?:build|exe)\b|\blean-axiom-audit\b|\blean\.just\b.*\btest-ci\b", output):
+        return False
     command_lines = output.splitlines()
     return expected <= observed <= allowed and all(
         any(f"ai-review-ci/justfiles/{justfile_name}" in line and re.search(r"(?:-d|--working-directory)\s+\.", line) is not None for line in command_lines)
@@ -371,7 +302,7 @@ def check_delegation(target: Path, profile: str) -> None:
             failed.append(recipe)
     if failed:
         required = ", ".join(f"~/ai-review-ci/justfiles/{name}" for name in project_profile.justfile_names)
-        _fail(f"{target} does not delegate {profile} recipe(s) through {required} with -d .: {', '.join(failed)}")
+        _fail(f"{target} does not delegate {profile} recipe(s): {', '.join(failed)}. Use the matching installed local-check scope for local tiers, or {required} with -d .; CI requires the full profile.")
     print(f"Delegation conformance passed for {target} profile {profile}.")
 
 
@@ -402,10 +333,6 @@ def unchecked_checklist_lines(body: str) -> list[int]:
     return [line_no for line_no, line in enumerate(body.splitlines(), start=1) if _UNCHECKED_CHECKLIST_ITEM.search(line)]
 
 
-# Machine marker embedded in the distributed PR template's Policy Alignment Gate
-# section. A repo "opts in" to gate enforcement by installing that template; the
-# gate then requires the marker in every PR body so the section cannot be deleted
-# to bypass the affirmation. See AGENTS.md -> Policy Alignment Gate and #154.
 POLICY_GATE_MARKER = "<!-- policy-alignment-gate -->"
 
 
@@ -418,9 +345,6 @@ def gate_template_requires_marker(repo_root: Path) -> bool:
     gate does not break repos that have not installed the template.
     """
     template = repo_root / ".github" / "pull_request_template.md"
-    # The template carries non-ASCII glyphs; the gate runs in CI where the locale
-    # is not guaranteed UTF-8, so read_text() without an explicit encoding could
-    # raise. Pin UTF-8 (the template's actual encoding).
     return template.is_file() and POLICY_GATE_MARKER in template.read_text(encoding="utf-8")
 
 
@@ -465,303 +389,6 @@ def check_pr_description(repo: str, pr_number: int, repo_root: Path = Path("."))
             print(f"- PR body line {line_no}: unchecked checklist item", file=sys.stderr)
         sys.exit(1)
     print("PR description checklist gate found no unchecked items.")
-
-
-def _graphql_object(value: object, context: str) -> JsonDict:
-    if not isinstance(value, dict):
-        _fail(f"GitHub returned invalid {context}: expected an object")
-    return value
-
-
-def _graphql_nodes(value: object, context: str) -> list[JsonDict]:
-    if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
-        _fail(f"GitHub returned invalid {context}: expected an object array")
-    return value
-
-
-def _append_remaining_thread_comments(node: JsonDict) -> None:
-    connection = _graphql_object(node.get("comments"), "review-thread comments connection")
-    comments = _graphql_nodes(connection.get("nodes"), "review-thread comments")
-    page_info = _graphql_object(connection.get("pageInfo"), "review-thread comment page info")
-    cursor = page_info.get("endCursor")
-    while page_info.get("hasNextPage"):
-        if not isinstance(cursor, str) or not cursor:
-            _fail("GitHub reported another review-thread comment page without an end cursor")
-        payload = _gh_json(
-            [
-                "api",
-                "graphql",
-                "-f",
-                f"query={_THREAD_COMMENTS_QUERY}",
-                "-F",
-                f"threadId={node['id']}",
-                "-F",
-                f"cursor={cursor}",
-            ]
-        )
-        data = _graphql_object(payload.get("data"), "GraphQL data")
-        thread = data.get("node")
-        if thread is None:
-            _fail(f"review thread {node['id']} not found or inaccessible")
-        connection = _graphql_object(
-            _graphql_object(thread, "review thread").get("comments"),
-            "review-thread comments connection",
-        )
-        comments.extend(_graphql_nodes(connection.get("nodes"), "review-thread comments"))
-        page_info = _graphql_object(
-            connection.get("pageInfo"),
-            "review-thread comment page info",
-        )
-        cursor = page_info.get("endCursor")
-    _graphql_object(node.get("comments"), "review-thread comments connection")["nodes"] = comments
-
-
-def _thread_nodes(repo: str, pr_number: int) -> list[JsonDict]:
-    owner, name = repo.split("/", 1)
-    nodes: list[JsonDict] = []
-    cursor: str | None = None
-    while True:
-        args = [
-            "api",
-            "graphql",
-            "-f",
-            f"query={_THREADS_QUERY}",
-            "-F",
-            f"owner={owner}",
-            "-F",
-            f"name={name}",
-            "-F",
-            f"number={pr_number}",
-        ]
-        if cursor:
-            args.extend(["-F", f"cursor={cursor}"])
-        payload = _gh_json(args)
-        data = _graphql_object(payload.get("data"), "GraphQL data")
-        repository = data.get("repository")
-        if repository is None:
-            _fail(f"repository {repo} not found or inaccessible")
-        pull_request = _graphql_object(repository, "repository").get("pullRequest")
-        if pull_request is None:
-            _fail(f"pull request #{pr_number} not found in {repo}")
-        page = _graphql_object(
-            _graphql_object(pull_request, "pull request").get("reviewThreads"),
-            "review-threads connection",
-        )
-        page_nodes = _graphql_nodes(page.get("nodes"), "review-thread nodes")
-        for node in page_nodes:
-            _append_remaining_thread_comments(node)
-            nodes.append(node)
-        page_info = _graphql_object(page.get("pageInfo"), "review-thread page info")
-        if not page_info.get("hasNextPage"):
-            return nodes
-        cursor = page_info.get("endCursor")
-        if not isinstance(cursor, str) or not cursor:
-            _fail("GitHub reported another review-thread page without an end cursor")
-
-
-def _comments(node: JsonDict) -> list[JsonDict]:
-    connection = _graphql_object(node.get("comments"), "review-thread comments connection")
-    return _graphql_nodes(connection.get("nodes"), "review-thread comments")
-
-
-def _field_value(body: str, label: str) -> str | None:
-    match = re.search(
-        rf"^\s*{re.escape(label)}:\s*(?P<value>\S(?:.*\S)?)\s*$",
-        body,
-        re.IGNORECASE | re.MULTILINE,
-    )
-    if match is None:
-        return None
-    value = match.group("value").strip()
-    if re.fullmatch(r"<[^>]+>", value):
-        return None
-    return value
-
-
-def _basis_is_valid(body: str) -> bool:
-    policy = _field_value(body, "Policy basis")
-    if policy is not None and _POLICY_CODE.search(policy):
-        return True
-    return _field_value(body, "Factual/contract basis") is not None
-
-
-def _deletion_fields_are_valid(body: str) -> bool:
-    artifact = _field_value(body, "Deleted artifact")
-    if artifact is None:
-        return False
-    if artifact.casefold() == "none":
-        return True
-    disposition = _field_value(body, "Burden disposition")
-    return bool(_field_value(body, "Original burden") and disposition and _BURDEN_DISPOSITION.search(disposition) and _field_value(body, "Verification"))
-
-
-def _reply_has_resolution_evidence(body: str) -> bool:
-    disposition_match = _DISPOSITION_FIELD.search(body)
-    if disposition_match is None or not _basis_is_valid(body):
-        return False
-    if not all(
-        _field_value(body, label)
-        for label in (
-            "Pre-filter",
-            "Claim",
-            "Code/action taken or explicit non-change",
-            "Audit anchor",
-        )
-    ):
-        return False
-
-    disposition = disposition_match.group("disposition").lower()
-    if disposition.startswith("accepted"):
-        return bool(_field_value(body, "Remediation") and _field_value(body, "Proof") and _COMMIT_FIELD.search(body) and _deletion_fields_are_valid(body))
-    if disposition == "duplicate":
-        return bool(_CANONICAL_THREAD_FIELD.search(body))
-    if disposition == "outdated":
-        return bool(_SUPERSEDING_COMMIT_FIELD.search(body))
-    if disposition == "backlogged as minor technical debt":
-        return bool(_DEBT_ISSUE_FIELD.search(body))
-    return disposition == "rejected"
-
-
-def _resolution_reply(node: JsonDict) -> str | None:
-    for comment in reversed(_comments(node)[1:]):
-        body = str(comment.get("body", ""))
-        if _reply_has_resolution_evidence(body):
-            return body
-    return None
-
-
-def _has_resolution_evidence(node: JsonDict) -> bool:
-    return _resolution_reply(node) is not None
-
-
-def _pr_commit_shas(repo: str, pr_number: int) -> set[str]:
-    owner, name = repo.split("/", 1)
-    commits: set[str] = set()
-    cursor: str | None = None
-    while True:
-        args = [
-            "api",
-            "graphql",
-            "-f",
-            f"query={_PR_COMMITS_QUERY}",
-            "-F",
-            f"owner={owner}",
-            "-F",
-            f"name={name}",
-            "-F",
-            f"number={pr_number}",
-        ]
-        if cursor:
-            args.extend(["-F", f"cursor={cursor}"])
-        payload = _gh_json(args)
-        data = _graphql_object(payload.get("data"), "GraphQL data")
-        repository = data.get("repository")
-        if repository is None:
-            _fail(f"repository {repo} not found or inaccessible")
-        pull_request = _graphql_object(repository, "repository").get("pullRequest")
-        if pull_request is None:
-            _fail(f"pull request #{pr_number} not found in {repo}")
-        connection = _graphql_object(
-            _graphql_object(pull_request, "pull request").get("commits"),
-            "pull-request commits connection",
-        )
-        for node in _graphql_nodes(connection.get("nodes"), "pull-request commit nodes"):
-            commit = _graphql_object(node.get("commit"), "pull-request commit")
-            oid = commit.get("oid")
-            if not isinstance(oid, str) or not re.fullmatch(r"[0-9a-f]{40}", oid, re.IGNORECASE):
-                _fail("GitHub returned an invalid pull-request commit SHA")
-            commits.add(oid.lower())
-        page_info = _graphql_object(connection.get("pageInfo"), "commit page info")
-        if not page_info.get("hasNextPage"):
-            return commits
-        cursor = page_info.get("endCursor")
-        if not isinstance(cursor, str) or not cursor:
-            _fail("GitHub reported another commit page without an end cursor")
-
-
-def _commit_match_count(cited: str, commits: set[str]) -> int:
-    return sum(sha.startswith(cited.lower()) for sha in commits)
-
-
-def _audit_anchor_error(
-    body: str,
-    commits: set[str],
-    repo_root: Path,
-) -> str | None:
-    anchor = _field_value(body, "Audit anchor")
-    assert anchor is not None
-    if re.fullmatch(r"https?://\S+", anchor):
-        return None
-    if re.fullmatch(r"[0-9a-f]{7,40}", anchor, re.IGNORECASE):
-        if _commit_match_count(anchor, commits) == 1:
-            return None
-        return f"proof anchor {anchor} is not a unique commit on this PR"
-    path_text = anchor.split("::", 1)[0]
-    path_text = re.sub(r"#L\d+(?:-L\d+)?$", "", path_text)
-    path_text = re.sub(r":\d+(?::\d+)?$", "", path_text)
-    if path_text and (repo_root / path_text).is_file():
-        return None
-    return f"proof anchor {anchor} does not exist"
-
-
-def _reply_semantic_errors(
-    body: str,
-    commits: set[str],
-    repo_root: Path,
-) -> list[str]:
-    disposition_match = _DISPOSITION_FIELD.search(body)
-    assert disposition_match is not None
-    disposition = disposition_match.group("disposition").lower()
-    errors: list[str] = []
-    if disposition.startswith("accepted"):
-        commit_match = _COMMIT_FIELD.search(body)
-        assert commit_match is not None
-        cited = commit_match.group("commit")
-        if _commit_match_count(cited, commits) != 1:
-            errors.append(f"cited commit {cited} is not on this PR")
-        anchor_error = _audit_anchor_error(body, commits, repo_root)
-        if anchor_error:
-            errors.append(anchor_error)
-    elif disposition == "outdated":
-        commit_match = _SUPERSEDING_COMMIT_FIELD.search(body)
-        assert commit_match is not None
-        cited = commit_match.group("commit")
-        if _commit_match_count(cited, commits) != 1:
-            errors.append(f"superseding commit {cited} is not on this PR")
-    return errors
-
-
-def check_review_threads(
-    repo: str,
-    pr_number: int,
-    repo_root: Path = Path("."),
-) -> None:
-    """Fail unless every PR review thread is resolved with visible evidence."""
-    failures: list[str] = []
-    commits: set[str] | None = None
-    for node in _thread_nodes(repo, pr_number):
-        path = str(node["path"])
-        if not node["isResolved"]:
-            failures.append(f"{path}: unresolved review thread")
-            continue
-        reply = _resolution_reply(node)
-        if reply is None:
-            failures.append(f"{path}: resolved review thread lacks a thread-local evidenced disposition")
-            continue
-        disposition_match = _DISPOSITION_FIELD.search(reply)
-        assert disposition_match is not None
-        disposition = disposition_match.group("disposition").lower()
-        if disposition.startswith("accepted") or disposition == "outdated":
-            if commits is None:
-                commits = _pr_commit_shas(repo, pr_number)
-            for error in _reply_semantic_errors(reply, commits, repo_root):
-                failures.append(f"{path}: {error}")
-    if failures:
-        print("Review thread gate found unresolved or unevidenced threads:", file=sys.stderr)
-        for failure in failures:
-            print(f"- {failure}", file=sys.stderr)
-        sys.exit(1)
-    print(f"Review thread gate passed for {repo} PR #{pr_number}.")
 
 
 def required_check_contexts(profile: str) -> tuple[str, ...]:
