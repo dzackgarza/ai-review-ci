@@ -380,6 +380,12 @@ def test_doctor_checks_every_reusable_workflow_job(tmp_path: pathlib.Path) -> No
         "  acceptance:\n"
         "    uses: dzackgarza/ai-review-ci/.github/workflows/_acceptance.yml@main\n"
         "    with: {infra_ref: main, setup_recipe: provision, shards: '{}', unexpected: true}\n"
+        "  opencode-invalid:\n"
+        "    uses: dzackgarza/ai-review-ci/.github/workflows/_opencode.yml@main\n"
+        "    with: {model: auto, bogus: 1}\n"
+        "  opencode-valid:\n"
+        "    uses: dzackgarza/ai-review-ci/.github/workflows/_opencode.yml@main\n"
+        "    with: {profile: python, publish_mode: push, max_attempts: 3}\n"
         "  valid-optional:\n"
         "    uses: dzackgarza/ai-review-ci/.github/workflows/_qc.yml@main\n"
         "    with: {tier: ambient, profile: python, run_gh_boundary: false}\n"
@@ -391,11 +397,15 @@ def test_doctor_checks_every_reusable_workflow_job(tmp_path: pathlib.Path) -> No
     status, payload = status_for(project)
     assert status == "misconfigured"
     evidence = [finding["evidence"] for finding in payload["findings"]]
-    assert len(evidence) == 2
+    assert len(evidence) == 3
     assert any("job missing-with" in item and "missing required input(s): profile, tier" in item for item in evidence)
     assert any(
         "job acceptance" in item and "missing required input(s): image" in item
         and "undeclared input(s): unexpected" in item for item in evidence
+    )
+    assert any(
+        "job opencode-invalid" in item and "missing required input(s): profile" in item
+        and "undeclared input(s): bogus" in item for item in evidence
     )
 
 
@@ -422,7 +432,6 @@ def test_doctor_ci_does_not_hide_workflow_input_errors_behind_remote_warnings(tm
 def test_doctor_resolves_historical_workflow_at_pinned_ref(tmp_path: pathlib.Path) -> None:
     project = create_target(tmp_path, "python")
     workflow = project / ".github" / "workflows" / "pinned.yml"
-    # This immutable revision predates the setup_cache_period input.
     old_ref = "22f5887c43ad1d026aeee4d3790adf2a0f76f33f"
     caller = (
         "name: Pinned\non: {push: {}}\njobs:\n  qc:\n"

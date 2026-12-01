@@ -99,3 +99,15 @@ check-app-boot profile:
     uv run --project {{infra}} ai-review-ci check-app-boot \
       --target "{{control_repo}}" \
       --profile "{{profile}}"
+
+[doc("Select the next ready itree issue and run OpenCode until clean committed work lands.")]
+run-itree-worker:
+    uv run --project {{infra}} ai-review-ci run-itree-worker \
+      --repo "${GITHUB_REPOSITORY}" \
+      --target "{{control_repo}}" \
+      --artifact-dir "${WORKER_ARTIFACT_DIR}" \
+      --model "${WORKER_MODEL}" \
+      --max-attempts "${WORKER_MAX_ATTEMPTS}" \
+      --turn-timeout-seconds "${WORKER_TURN_TIMEOUT_SECONDS}" \
+      --publish-mode "${WORKER_PUBLISH_MODE}" \
+      --branch "${GITHUB_REF_NAME}"

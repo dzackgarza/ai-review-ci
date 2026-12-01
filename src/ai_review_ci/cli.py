@@ -37,6 +37,7 @@ from ai_review_ci.gates import (
 from ai_review_ci.install import install
 from ai_review_ci.labels import install_labels
 from ai_review_ci.local_check import local_check
+from ai_review_ci.opencode_itree import run_itree_worker
 from ai_review_ci.red_commit import red_commit
 from ai_review_ci.tripwire_index import check_tripwire_index, tripwire_index
 
@@ -47,6 +48,7 @@ app = App(
 
 app.command(install)
 app.command(red_commit, name="red-commit")
+app.command(run_itree_worker, name="run-itree-worker")
 app.command(local_check)
 app.command(install_labels)
 app.command(version_command, name="version")

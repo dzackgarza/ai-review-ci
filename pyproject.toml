@@ -49,6 +49,7 @@ packages = ["src/ai_review_ci"]
 "scripts/check-sage-syntax.py" = "ai_review_ci/check-sage-syntax.py"
 ".github/workflows/_acceptance.yml" = "ai_review_ci/reusable_workflows/_acceptance.yml"
 ".github/workflows/_gates.yml" = "ai_review_ci/reusable_workflows/_gates.yml"
+".github/workflows/_opencode.yml" = "ai_review_ci/reusable_workflows/_opencode.yml"
 ".github/workflows/_qc.yml" = "ai_review_ci/reusable_workflows/_qc.yml"
 
 [tool.uv.sources]

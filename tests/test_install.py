@@ -693,7 +693,7 @@ def test_qc_tier_provisions_the_scratch_directory_declared_by_the_consumer(tmp_p
     assert created.is_file()
 
 
-@pytest.mark.parametrize("workflow", ["_qc.yml", "_gates.yml", "_acceptance.yml"])
+@pytest.mark.parametrize("workflow", ["_qc.yml", "_gates.yml", "_acceptance.yml", "_opencode.yml"])
 def test_reusable_workflows_pin_the_just_release(workflow: str) -> None:
     """An empty version specifier can make setup-just fail before CI runs."""
     jobs = _workflow_jobs(workflow)
