@@ -2545,7 +2545,7 @@ def test_aislop_resolves_python_import_ownership(tmp_path: pathlib.Path, mode: s
         assert (project / "uv.lock").read_bytes() == lock_before
 
 
-@pytest.mark.parametrize("location", ["configured-hook", "runtime", "unconfigured-hook", "transitive-build", "inactive-build", "explicit-hook", "hatch-file", "hatch-override", "requested-runtime", "hook-dependency", "requested-feature"])
+@pytest.mark.parametrize("location", ["configured-hook", "runtime", "unconfigured-hook", "transitive-build", "inactive-build", "explicit-hook", "hatch-file", "hatch-override", "requested-runtime", "hook-dependency", "requested-feature", "inherited-feature", "uv-source", "hook-enabled", "hooks-enabled", "hooks-disabled", "hooks-disabled-precedence"])
 def test_aislop_distinguishes_hatch_build_hook_ownership(tmp_path: pathlib.Path, location: str) -> None:
     caller = tmp_path / "consumer"
     project = caller / "mcp-server"
@@ -2555,6 +2555,9 @@ def test_aislop_distinguishes_hatch_build_hook_ownership(tmp_path: pathlib.Path,
     requirements = ["hatchling>=1.27,<2"]
     if location == "inactive-build":
         requirements.append("packaging; python_version < '3.0'")
+    if location == "uv-source":
+        wheel = _aislop_fixture_wheel(tmp_path, "qc-fixture-distribution", "qc_fixture_import")
+        requirements.append("qc-fixture-distribution")
     config = (
         f'[build-system]\nrequires = {json.dumps(requirements)}\nbuild-backend = "hatchling.build"\n'
         '[project]\nname = "consumer"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n'
@@ -2564,17 +2567,19 @@ def test_aislop_distinguishes_hatch_build_hook_ownership(tmp_path: pathlib.Path,
     if location == "explicit-hook":
         hook_path = "hooks/custom.py"
         config += '[tool.hatch.build.targets.wheel.hooks.custom]\npath = "hooks/custom.py"\n'
-    elif location in {"requested-runtime", "hook-dependency", "requested-feature"}:
+    elif location in {"requested-runtime", "hook-dependency", "requested-feature", "inherited-feature"}:
         wheel = _aislop_fixture_wheel(tmp_path, "qc-fixture-distribution", "qc_fixture_import")
         requirement = f"qc-fixture-distribution @ {wheel.as_uri()}"
         if location == "requested-runtime":
             config = config.replace('[tool.hatch.build.targets.wheel]', f'dependencies = {json.dumps([requirement])}\n[tool.hatch.build.targets.wheel]', 1)
-        elif location == "requested-feature":
+        elif location in {"requested-feature", "inherited-feature"}:
             config = config.replace('[tool.hatch.build.targets.wheel]', f'[project.optional-dependencies]\nbuild-extra = {json.dumps([requirement])}\n[tool.hatch.build.targets.wheel]', 1)
+        if location == "inherited-feature":
+            config = config.replace(f'build-extra = {json.dumps([requirement])}', f'base = {json.dumps([requirement])}\nbuild-extra = ["consumer[base]"]')
         config += '[tool.hatch.metadata]\nallow-direct-references = true\n[tool.hatch.build.targets.wheel.hooks.custom]\n'
         if location == "requested-runtime":
             config += 'require-runtime-dependencies = true\n'
-        elif location == "requested-feature":
+        elif location in {"requested-feature", "inherited-feature"}:
             config += 'require-runtime-features = ["build_extra"]\n'
         else:
             config += f'dependencies = {json.dumps([requirement])}\n'
@@ -2585,6 +2590,17 @@ def test_aislop_distinguishes_hatch_build_hook_ownership(tmp_path: pathlib.Path,
         if location == "hatch-file":
             hatch_config += '[build.hooks.custom]\n'
         (project / "hatch.toml").write_text(hatch_config)
+    if location == "uv-source":
+        config += f'[tool.uv.sources]\nqc-fixture-distribution = {{ path = "../../{wheel.name}" }}\n'
+    if location in {"hook-enabled", "hooks-enabled"}:
+        config += 'enable-by-default = false\n'
+    activation = {
+        "hook-enabled": {"HATCH_BUILD_HOOK_ENABLE_CUSTOM": "true"},
+        "hooks-enabled": {"HATCH_BUILD_HOOKS_ENABLE": "1"},
+        "hooks-disabled": {"HATCH_BUILD_NO_HOOKS": "true"},
+        "hooks-disabled-precedence": {"HATCH_BUILD_NO_HOOKS": "1", "HATCH_BUILD_HOOKS_ENABLE": "true"},
+    }.get(location, {})
+    build_env = {name: value for name, value in os.environ.items() if not name.startswith("HATCH_BUILD_")} | activation
     manifest.write_text(config)
     hook_import = 'from hatchling.builders.hooks.plugin.interface import BuildHookInterface\n'
     (project / "consumer.py").write_text(hook_import if location == "runtime" else 'VALUE = 7\n')
@@ -2593,7 +2609,7 @@ def test_aislop_distinguishes_hatch_build_hook_ownership(tmp_path: pathlib.Path,
     if location in {"transitive-build", "inactive-build"}:
         dependency_import = "from packaging.version import Version\n"
         marker_name = 'f"hook-marker-{Version(\'1\')}.toml"'
-    elif location in {"requested-runtime", "hook-dependency", "requested-feature"}:
+    elif location in {"requested-runtime", "hook-dependency", "requested-feature", "inherited-feature", "uv-source"}:
         dependency_import = "from qc_fixture_import import VALUE\n"
         marker_name = 'f"hook-marker-{VALUE}.toml"'
     else:
@@ -2606,15 +2622,15 @@ def test_aislop_distinguishes_hatch_build_hook_ownership(tmp_path: pathlib.Path,
         + '    def initialize(self, version, build_data):\n'
         + f'        build_data["force_include"][self.root + "/pyproject.toml"] = {marker_name}\n'
     )
-    build = subprocess.run(["uv", "build", "--wheel", "--out-dir", str(tmp_path / "dist")], cwd=project, capture_output=True, text=True, check=False)
+    build = subprocess.run(["uv", "build", "--wheel", "--out-dir", str(tmp_path / "dist")], cwd=project, env=build_env, capture_output=True, text=True, check=False)
     assert build.returncode == 0, build.stdout + build.stderr
     wheel = next((tmp_path / "dist").glob("*.whl"))
     with zipfile.ZipFile(wheel) as archive:
-        expected_marker = ("hook-marker-7.toml" if location in {"requested-runtime", "hook-dependency", "requested-feature"} else "hook-marker-1.toml") if dependency_import else "hook-marker.toml"
-        assert (expected_marker in archive.namelist()) == (location not in {"unconfigured-hook", "hatch-override"})
-    result = run_just(ROOT / "justfiles" / "shared.just", caller, "_aislop", env=os.environ | {"QC_TIER": "ambient", "DIFF_COVER_BASE": ""})
+        expected_marker = ("hook-marker-7.toml" if location in {"requested-runtime", "hook-dependency", "requested-feature", "inherited-feature", "uv-source"} else "hook-marker-1.toml") if dependency_import else "hook-marker.toml"
+        assert (expected_marker in archive.namelist()) == (location not in {"unconfigured-hook", "hatch-override", "hooks-disabled", "hooks-disabled-precedence"})
+    result = run_just(ROOT / "justfiles" / "shared.just", caller, "_aislop", env=build_env | {"QC_TIER": "ambient", "DIFF_COVER_BASE": ""})
     output = result.stdout + result.stderr
-    if location in {"configured-hook", "explicit-hook", "hatch-file", "requested-runtime", "hook-dependency", "requested-feature"}:
+    if location in {"configured-hook", "explicit-hook", "hatch-file", "requested-runtime", "hook-dependency", "requested-feature", "inherited-feature", "uv-source", "hook-enabled", "hooks-enabled"}:
         assert result.returncode == 0, output
         assert "import hatchling owned by directly declared distribution(s): hatchling" in output
         if dependency_import:
