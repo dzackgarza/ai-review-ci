@@ -14,7 +14,7 @@
 
 An agent does work in a checkout and never starts a workflow run. When it commits, the shared commit hook refuses the commit and tells the agent to start or recover a run before the work.
 
-**Why this priority**: On 2026-12-02 a session made about 20 commits and 18 self-written reviews with no run. The workflow rule was prose only, and no program checked it.
+**Why this priority**: The workflow rule was prose only, and no program checked it.
 
 **Independent Test**: Run the commit hook in a repository that has no run, and in a repository whose only run is finished. Each time the hook exits with a failure and prints the instruction.
 
@@ -47,11 +47,6 @@ The global instructions say that an edit of the shared workflow definitions or t
 - **FR-003**: The hook MUST apply FR-001 in every repository where it runs, before the test that decides whether the syntax checks apply.
 - **FR-004**: The hook MUST pass FR-001 for a commit in the repository at `$HOME/ai` when every staged path is under `spec-kit/workflows/`.
 - **FR-005**: The check MUST read the run state from the files of the working tree. It MUST NOT start the Spec Kit command-line program.
-
-### Key Entities
-
-- **Workflow run**: One run of a shared Spec Kit workflow. Spec Kit stores it at `.specify/workflows/runs/<run id>/state.json` in the working tree. The file gives the status.
-- **Open run**: A workflow run with a status other than `completed` or `aborted`. `speckit-flow start` uses the same two statuses to decide that a run is finished.
 
 ## Assumptions
 
