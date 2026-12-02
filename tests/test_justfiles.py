@@ -2681,7 +2681,7 @@ def test_aislop_distinguishes_hatch_build_hook_ownership(tmp_path: pathlib.Path,
 
 
 
-@pytest.mark.parametrize("case", ["constraint", "discovery-writes", "disabled-unavailable", "nested-requirements", "different-target-owners", "disabled-hook-unavailable", "symlink-hook", "host-filesystem", "host-environment"])
+@pytest.mark.parametrize("case", ["constraint", "discovery-writes", "disabled-unavailable", "nested-requirements", "different-target-owners", "disabled-hook-unavailable", "symlink-hook", "host-filesystem", "host-environment", "git-context"])
 def test_aislop_hatch_native_boundary(tmp_path: pathlib.Path, case: str) -> None:
     project = tmp_path / "consumer"
     project.mkdir()
@@ -2739,6 +2739,12 @@ def test_aislop_hatch_native_boundary(tmp_path: pathlib.Path, case: str) -> None
             "if os.environ.get('AISLOP_TEST_DUMMY_CREDENTIAL') == 'fixture-secret':\n"
             "    raise RuntimeError('dummy credential was visible during discovery')\n"
         )
+    if case == "git-context":
+        side_effect = (
+            "import subprocess\n"
+            "assert subprocess.check_output(['git', 'describe', '--tags', '--exact-match'], text=True).strip() == 'v0.1.0'\n"
+            "assert subprocess.run(['git', 'config', '--local', '--get', 'fixture.secret'], capture_output=True).returncode != 0\n"
+        )
     if case == "symlink-hook":
         hook.symlink_to("actual_hook.py")
         hook = project / "actual_hook.py"
@@ -2751,6 +2757,11 @@ def test_aislop_hatch_native_boundary(tmp_path: pathlib.Path, case: str) -> None
         + ('        marker = f"hook-marker-{VALUE}.toml"\n' if hook_dependency else '        marker = "hook-marker.toml"\n')
         + '        build_data["force_include"][self.root + "/pyproject.toml"] = marker\n'
     )
+    if case == "git-context":
+        init_git_repo(project)
+        run_git(project, "add", "-A").check_returncode()
+        commit_without_hooks(project, "native hook fixture")
+        run_git(project, "tag", "v0.1.0").check_returncode()
     for target in (["wheel", "sdist"] if case == "different-target-owners" else ["wheel"]):
         dist = tmp_path / target
         build = subprocess.run(["uv", "build", f"--{target}", "--out-dir", str(dist)], cwd=project, env=build_env, capture_output=True, text=True, check=False)
@@ -2770,6 +2781,8 @@ def test_aislop_hatch_native_boundary(tmp_path: pathlib.Path, case: str) -> None
         outside_write.unlink()
     if case == "host-environment":
         build_env["AISLOP_TEST_DUMMY_CREDENTIAL"] = "fixture-secret"
+    if case == "git-context":
+        run_git(project, "config", "--local", "fixture.secret", "synthetic-fixture-secret").check_returncode()
     if case in {"disabled-unavailable", "disabled-hook-unavailable"}:
         wheel.unlink()
     result = run_just(ROOT / "justfiles" / "shared.just", project, "_aislop", env=build_env | {"QC_TIER": "ambient", "DIFF_COVER_BASE": ""})
