@@ -1,9 +1,11 @@
 from collections.abc import Mapping
+import base64
 import json
 import os
 from pathlib import Path
 import secrets
 import subprocess
+import sys
 
 import pytest
 from pydantic import ValidationError
@@ -24,6 +26,7 @@ from ai_review_ci.opencode_itree import (
     WorkerBackend,
     WorkerConfig,
     _cli_run_turn,
+    _push_env,
     _sanitized_env,
     build_continuation_prompt,
     build_initial_prompt,
@@ -139,6 +142,7 @@ def test_classify_worktree_and_continuation_prompts_cover_all_five_states() -> N
     assert "zero commits" in build_continuation_prompt(issue, no_commit, templates, start_head="aaa", attempt=2, max_attempts=3)
 
 
+@pytest.mark.opencode_boundary
 def test_real_opencode_models_standalone_resolves_free_model_without_credentials(tmp_path: Path) -> None:
     home = tmp_path / "home"
     home.mkdir()
@@ -160,6 +164,7 @@ def test_real_opencode_models_standalone_resolves_free_model_without_credentials
     assert requested in (artifacts / "summary.md").read_text(encoding="utf-8")
 
 
+@pytest.mark.opencode_boundary
 def test_real_opencode_turn_reads_stdin_prompt_and_continue_resumes_the_session(tmp_path: Path) -> None:
     home = tmp_path / "home"
     home.mkdir()
@@ -187,27 +192,6 @@ def test_real_opencode_turn_reads_stdin_prompt_and_continue_resumes_the_session(
     assert token in first.stdout
     assert second.exit_code == 0
     assert token in second.stdout
-
-
-def test_real_opencode_run_cli_accepts_every_worker_flag() -> None:
-    initial_cmd = opencode_run_command("opencode/big-pickle", "initial", 900)
-    continue_cmd = opencode_run_command("opencode/big-pickle", "continue", 900)
-    assert initial_cmd == (
-        "timeout",
-        "--kill-after=10",
-        "900",
-        "opencode",
-        "run",
-        "--standalone",
-        "--auto",
-        "--model",
-        "opencode/big-pickle",
-    )
-    assert continue_cmd == (*initial_cmd, "--continue")
-    help_proc = subprocess.run(["opencode", "run", "--help"], text=True, capture_output=True, check=True)
-    opencode_flags = {arg for arg in continue_cmd[continue_cmd.index("run") + 1 :] if arg.startswith("--")}
-    for flag in opencode_flags:
-        assert flag in help_proc.stdout
 
 
 def test_runner_just_recipe_fails_loud_and_exports_summary_on_real_itree_error(
@@ -308,13 +292,16 @@ def test_execute_worker_embeds_work_package_commits_and_pushes_to_origin(
         _timeout: int,
     ) -> AgentTurnResult:
         assert env["OPENCODE_API_KEY"] == api_key
+        assert "GH_TOKEN" not in env
+        assert "VIRTUAL_ENV" not in env
+        assert not env["PATH"].startswith(str(Path(sys.prefix) / "bin"))
         assert model == "opencode/big-pickle"
         assert mode == "initial"
         marker = [line.split("=", 1)[1] for line in prompt.splitlines() if line.startswith("REQUIRED_TOKEN=")][0]
         (cwd / "delivered.txt").write_text(f"{marker}\n", encoding="utf-8")
         _git(cwd, "add", "delivered.txt")
         _git(cwd, "commit", "-qm", f"feat: deliver {marker}")
-        return AgentTurnResult(exit_code=0, stdout=f"used {env['OPENCODE_API_KEY']}", stderr=f"token {env['GH_TOKEN']}")
+        return AgentTurnResult(exit_code=0, stdout=f"used {env['OPENCODE_API_KEY']}", stderr="")
 
     def list_models(_cwd: Path, export: ArtifactExportContext) -> str:
         assert "OPENCODE_API_KEY" not in export.env
@@ -333,7 +320,14 @@ def test_execute_worker_embeds_work_package_commits_and_pushes_to_origin(
     execute_worker(
         config,
         backend,
-        os.environ | {"OPENCODE_API_KEY": api_key, "GH_TOKEN": gh_token, "GITHUB_STEP_SUMMARY": str(summary_file)},
+        os.environ
+        | {
+            "OPENCODE_API_KEY": api_key,
+            "GH_TOKEN": gh_token,
+            "VIRTUAL_ENV": str(Path(sys.prefix)),
+            "PATH": f"{Path(sys.prefix) / 'bin'}:{os.environ['PATH']}",
+            "GITHUB_STEP_SUMMARY": str(summary_file),
+        },
         target=work,
     )
 
@@ -483,7 +477,12 @@ def test_execute_worker_exhaustion_and_push_failure_fail_loud_with_artifacts(
     )
     exhausted_dir = tmp_path / "exhausted-artifacts"
     with pytest.raises(SystemExit) as exc_exhausted:
-        execute_worker(WorkerConfig("dzackgarza/example", "main", "auto", 2, 60, "push", exhausted_dir), idle_backend, os.environ, target=work)
+        execute_worker(
+            WorkerConfig("dzackgarza/example", "main", "auto", 2, 60, "push", exhausted_dir),
+            idle_backend,
+            os.environ | {"GH_TOKEN": "ghs_placeholder"},
+            target=work,
+        )
     assert exc_exhausted.value.code == 1
     assert _git(origin, "rev-parse", "refs/heads/main").stdout.strip() == start_head
     exhausted_records = [json.loads(line) for line in (exhausted_dir / "attempts.jsonl").read_text(encoding="utf-8").splitlines()]
@@ -510,7 +509,12 @@ def test_execute_worker_exhaustion_and_push_failure_fail_loud_with_artifacts(
     )
     push_fail_dir = tmp_path / "push-fail-artifacts"
     with pytest.raises(SystemExit) as exc_push:
-        execute_worker(WorkerConfig("dzackgarza/example", "main", "auto", 2, 60, "push", push_fail_dir), push_fail_backend, os.environ, target=work)
+        execute_worker(
+            WorkerConfig("dzackgarza/example", "main", "auto", 2, 60, "push", push_fail_dir),
+            push_fail_backend,
+            os.environ | {"GH_TOKEN": "ghs_placeholder"},
+            target=work,
+        )
     assert exc_push.value.code == 1
     assert "+ok = 1" in (push_fail_dir / "changes.patch").read_text(encoding="utf-8")
     assert "git push failed" in (push_fail_dir / "summary.md").read_text(encoding="utf-8")
@@ -529,34 +533,73 @@ def test_execute_worker_empty_queue_exits_cleanly_without_running_turns(
         run_turn=_unexpected_turn_call,
     )
     artifacts = tmp_path / "artifacts"
-    execute_worker(WorkerConfig("dzackgarza/example", "main", "auto", 3, 60, "push", artifacts), backend, os.environ, target=work)
+    execute_worker(WorkerConfig("dzackgarza/example", "main", "auto", 3, 60, "local", artifacts), backend, os.environ, target=work)
     assert json.loads((artifacts / "selected-issue.json").read_text(encoding="utf-8")) == {"status": "empty"}
     assert "No ready work units found" in (artifacts / "summary.md").read_text(encoding="utf-8")
 
 
-def test_execute_worker_records_a_summary_when_itree_returns_malformed_json(
+def test_runner_just_recipe_writes_a_crash_summary_when_the_worker_dies_before_one(
+    tmp_path: Path,
+    target_checkout: tuple[Path, Path],
+) -> None:
+    work, _ = target_checkout
+    artifacts = tmp_path / "artifacts"
+    step_summary = tmp_path / "step-summary.md"
+    env = os.environ | {
+        "GITHUB_WORKSPACE": str(work),
+        "GITHUB_REPOSITORY": "dzackgarza/example",
+        "GITHUB_REF_NAME": "main",
+        "GITHUB_STEP_SUMMARY": str(step_summary),
+        "WORKER_ARTIFACT_DIR": str(artifacts),
+        "WORKER_MODEL": "auto",
+        "WORKER_MAX_ATTEMPTS": "not-a-number",
+        "WORKER_TURN_TIMEOUT_SECONDS": "60",
+        "WORKER_PUBLISH_MODE": "local",
+    }
+    result = subprocess.run(
+        ["just", "-f", str(ROOT / "ci" / "runner.just"), "run-itree-worker"],
+        cwd=work,
+        env=env,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    summary = (artifacts / "summary.md").read_text(encoding="utf-8")
+    assert f"status {result.returncode}" in summary
+    assert step_summary.read_text(encoding="utf-8") == summary
+
+
+def test_push_requires_gh_token_before_any_turn_and_authenticates_only_the_push(
     tmp_path: Path,
     target_checkout: tuple[Path, Path],
 ) -> None:
     work, _ = target_checkout
     backend = WorkerBackend(
-        fetch_next_json=lambda _r, _c, _e: '{"number": "not-a-number"}',
+        fetch_next_json=_unexpected_repo_call,
         fetch_empty_status=_unexpected_repo_call,
         fetch_work_package=_unexpected_repo_call,
         list_models=_unexpected_models_call,
         run_turn=_unexpected_turn_call,
     )
     artifacts = tmp_path / "artifacts"
-    step_summary = tmp_path / "step-summary.md"
-    with pytest.raises(ValidationError):
-        execute_worker(
-            WorkerConfig("dzackgarza/example", "main", "auto", 3, 60, "push", artifacts),
-            backend,
-            os.environ | {"GITHUB_STEP_SUMMARY": str(step_summary)},
-            target=work,
-        )
-    assert "ValidationError" in (artifacts / "summary.md").read_text(encoding="utf-8")
-    assert "ValidationError" in step_summary.read_text(encoding="utf-8")
+    base_env = {key: value for key, value in os.environ.items() if key not in {"GH_TOKEN", "GITHUB_TOKEN"}}
+    with pytest.raises(SystemExit) as missing_token:
+        execute_worker(WorkerConfig("dzackgarza/example", "main", "auto", 3, 60, "push", artifacts), backend, base_env, target=work)
+    assert missing_token.value.code == 1
+    assert "GH_TOKEN" in (artifacts / "summary.md").read_text(encoding="utf-8")
+
+    token = f"ghs_{secrets.token_hex(8)}"
+    header = subprocess.run(
+        ["git", "-C", str(work), "config", "--get", "http.https://github.com/.extraheader"],
+        env=_push_env(os.environ | {"GH_TOKEN": token}),
+        text=True,
+        capture_output=True,
+        check=True,
+    ).stdout.strip()
+    scheme, encoded = header.removeprefix("AUTHORIZATION: ").split(" ")
+    assert scheme == "basic"
+    assert base64.b64decode(encoded).decode() == f"x-access-token:{token}"
 
 
 @pytest.mark.parametrize(

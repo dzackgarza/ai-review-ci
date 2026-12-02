@@ -1,6 +1,8 @@
+import base64
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from importlib.resources import files
+import itertools
 import json
 import os
 from pathlib import Path
@@ -19,6 +21,7 @@ AncestryState = Literal["ancestor", "diverged"]
 AttemptOutcome = Literal["committed", "agent_failed", "non_fast_forward", "dirty_tree", "no_commit"]
 
 SECRET_ENV_NAMES = ("GH_TOKEN", "GITHUB_TOKEN", "OPENCODE_API_KEY")
+AGENT_EXCLUDED_ENV_NAMES = ("GH_TOKEN", "GITHUB_TOKEN", "VIRTUAL_ENV")
 TURN_BUDGET_SECONDS = 5400
 REPO_SLUG_PATTERN = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 BRANCH_NAME_PATTERN = re.compile(r"^[A-Za-z0-9._/-]+$")
@@ -181,14 +184,40 @@ def _fail_staged(message: str, export: ArtifactExportContext) -> NoReturn:
     _fail(message)
 
 
+def _without_blank_api_key(base_env: Mapping[str, str]) -> dict[str, str]:
+    return {
+        key: value
+        for key, value in base_env.items()
+        if not (key == "OPENCODE_API_KEY" and value.strip() == "")
+    }
+
+
 def _sanitized_env(base_env: Mapping[str, str]) -> dict[str, str]:
-    cleaned = dict(base_env)
-    venv_bin = str(Path(sys.prefix) / "bin")
-    existing_path = cleaned["PATH"] if "PATH" in cleaned else ""
-    cleaned["PATH"] = f"{venv_bin}:{existing_path}" if existing_path else venv_bin
-    if "OPENCODE_API_KEY" in cleaned and cleaned["OPENCODE_API_KEY"].strip() == "":
-        del cleaned["OPENCODE_API_KEY"]
+    cleaned = _without_blank_api_key(base_env)
+    cleaned["PATH"] = f"{Path(sys.prefix) / 'bin'}:{base_env['PATH']}"
     return cleaned
+
+
+def agent_env(base_env: Mapping[str, str]) -> dict[str, str]:
+    venv_bin = str(Path(sys.prefix) / "bin")
+    entries = base_env["PATH"].split(":")
+    leading_venv = len(entries) - len(list(itertools.dropwhile(venv_bin.__eq__, entries)))
+    cleaned = {
+        key: value
+        for key, value in _without_blank_api_key(base_env).items()
+        if key not in AGENT_EXCLUDED_ENV_NAMES
+    }
+    cleaned["PATH"] = ":".join(entries[leading_venv:])
+    return cleaned
+
+
+def _push_env(env: Mapping[str, str]) -> dict[str, str]:
+    credential = base64.b64encode(f"x-access-token:{env['GH_TOKEN']}".encode()).decode()
+    return dict(env) | {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
+        "GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {credential}",
+    }
 
 
 def _run_checked(args: list[str], cwd: Path, env: Mapping[str, str], label: str) -> str:
@@ -201,8 +230,7 @@ def _run_checked(args: list[str], cwd: Path, env: Mapping[str, str], label: str)
 
 
 def _run_staged_checked(args: list[str], cwd: Path, export: ArtifactExportContext, label: str) -> str:
-    search_path = export.env["PATH"] if "PATH" in export.env else ""
-    if shutil.which(args[0], path=search_path) is None:
+    if shutil.which(args[0], path=export.env["PATH"]) is None:
         _fail_staged(f"{label} failed: executable {args[0]!r} not found on PATH", export)
     result = subprocess.run(args, cwd=cwd, env=export.env, text=True, capture_output=True, check=False)
     if result.returncode != 0:
@@ -457,7 +485,16 @@ def _cli_run_turn(
     turn_timeout_seconds: int,
 ) -> AgentTurnResult:
     cmd = list(opencode_run_command(model, mode, turn_timeout_seconds))
-    proc = subprocess.run(cmd, cwd=target, env=env, input=prompt, text=True, capture_output=True, check=False)
+    proc = subprocess.run(
+        cmd,
+        cwd=target,
+        env=env,
+        input=prompt,
+        text=True,
+        errors="replace",
+        capture_output=True,
+        check=False,
+    )
     return AgentTurnResult(exit_code=proc.returncode, stdout=proc.stdout, stderr=proc.stderr)
 
 
@@ -485,6 +522,7 @@ def _run_attempt(
     target: Path,
     artifact_dir: Path,
     env: Mapping[str, str],
+    secrets_env: Mapping[str, str],
     model: str,
     mode: SessionStepMode,
     attempt: int,
@@ -497,7 +535,7 @@ def _run_attempt(
         f"attempt={attempt} mode={mode} model={model} exit_code={turn.exit_code}\n"
         f"--- stdout ---\n{turn.stdout}\n--- stderr ---\n{turn.stderr}\n"
     )
-    (artifact_dir / f"attempt-{attempt}.log").write_text(redact_secrets(log_text, env), encoding="utf-8")
+    (artifact_dir / f"attempt-{attempt}.log").write_text(redact_secrets(log_text, secrets_env), encoding="utf-8")
     return turn.exit_code
 
 
@@ -525,8 +563,8 @@ def _validate_inputs(config: WorkerConfig) -> None:
         _fail(f"--branch contains invalid characters: {config.branch!r}")
     if not (1 <= config.max_attempts <= 10):
         _fail(f"--max-attempts must be between 1 and 10 (got {config.max_attempts})")
-    if not (60 <= config.turn_timeout_seconds <= 7200):
-        _fail(f"--turn-timeout-seconds must be between 60 and 7200 (got {config.turn_timeout_seconds})")
+    if not (60 <= config.turn_timeout_seconds <= TURN_BUDGET_SECONDS):
+        _fail(f"--turn-timeout-seconds must be between 60 and {TURN_BUDGET_SECONDS} (got {config.turn_timeout_seconds})")
     if config.max_attempts * config.turn_timeout_seconds > TURN_BUDGET_SECONDS:
         _fail(
             f"--max-attempts × --turn-timeout-seconds must not exceed {TURN_BUDGET_SECONDS} "
@@ -548,7 +586,7 @@ def _publish_commits(publish_mode: PublishMode, branch: str, repo_root: Path, ex
             _run_staged_checked(
                 ["git", "push", "origin", f"HEAD:refs/heads/{branch}"],
                 repo_root,
-                export,
+                replace(export, env=_push_env(export.env)),
                 "git push",
             )
         case "local":
@@ -590,7 +628,6 @@ def _finish_committed_turn(
     records: list[AttemptRecord],
 ) -> None:
     issue_ref = f"{selection.repo}#{selection.number}"
-    _write_attempts_jsonl(export.artifact_dir, records)
     _write_change_evidence(repo_root, export, start_head)
     _publish_commits(config.publish_mode, config.branch, repo_root, export)
     summary = templates.summaries.committed.format(
@@ -612,6 +649,7 @@ def _finish_committed_turn(
 
 def _execute_issue_attempts(
     repo_root: Path,
+    base_env: Mapping[str, str],
     env: Mapping[str, str],
     config: WorkerConfig,
     backend: WorkerBackend,
@@ -644,6 +682,7 @@ def _execute_issue_attempts(
     start_head = _run_staged_checked(["git", "rev-parse", "HEAD"], repo_root, export, "git rev-parse HEAD").strip()
 
     records: list[AttemptRecord] = []
+    turn_env = agent_env(base_env)
     prompt = build_initial_prompt(selection, work_package, templates)
     for attempt in range(1, config.max_attempts + 1):
         step_mode: SessionStepMode = "initial" if attempt == 1 else "continue"
@@ -651,7 +690,8 @@ def _execute_issue_attempts(
             backend=backend,
             target=repo_root,
             artifact_dir=config.artifact_dir,
-            env=env,
+            env=turn_env,
+            secrets_env=env,
             model=chosen_model,
             mode=step_mode,
             attempt=attempt,
@@ -662,6 +702,7 @@ def _execute_issue_attempts(
         match verification:
             case TurnCommitted():
                 records.append(AttemptRecord(attempt, step_mode, exit_code, verification.head, "committed"))
+                _write_attempts_jsonl(config.artifact_dir, records)
                 _finish_committed_turn(
                     repo_root=repo_root,
                     export=export,
@@ -678,6 +719,7 @@ def _execute_issue_attempts(
             case (TurnAgentFailed() | TurnNonFastForward() | TurnDirtyTree() | TurnNoCommit()) as incomplete:
                 outcome = _attempt_outcome(incomplete)
                 records.append(AttemptRecord(attempt, step_mode, exit_code, incomplete.head, outcome))
+                _write_attempts_jsonl(config.artifact_dir, records)
                 if attempt < config.max_attempts:
                     prompt = build_continuation_prompt(
                         selection,
@@ -690,7 +732,6 @@ def _execute_issue_attempts(
             case _ as unreachable:
                 assert_never(unreachable)
 
-    _write_attempts_jsonl(config.artifact_dir, records)
     _write_change_evidence(repo_root, export, start_head)
     final_outcome = records[-1].outcome
     failure_summary = templates.summaries.exhausted.format(
@@ -723,17 +764,26 @@ def execute_worker(
         env=env,
         heading=f"OpenCode itree worker failed (`{config.repo}`)",
     )
-    try:
-        _select_and_execute(config, backend, templates, env, repo_root, queue_export)
-    except Exception as error:
-        _write_summary(queue_export, f"## {queue_export.heading}\n\nFATAL: {type(error).__name__}: {error}\n")
-        raise
+    _require_publish_credentials(config.publish_mode, queue_export)
+    _select_and_execute(config, backend, templates, base_env, env, repo_root, queue_export)
+
+
+def _require_publish_credentials(publish_mode: PublishMode, export: ArtifactExportContext) -> None:
+    match publish_mode:
+        case "push":
+            if "GH_TOKEN" not in export.env or not export.env["GH_TOKEN"].strip():
+                _fail_staged("publish_mode push requires GH_TOKEN for the worker's git push", export)
+        case "local":
+            return
+        case _ as unreachable:
+            assert_never(unreachable)
 
 
 def _select_and_execute(
     config: WorkerConfig,
     backend: WorkerBackend,
     templates: PromptTemplates,
+    base_env: Mapping[str, str],
     env: Mapping[str, str],
     repo_root: Path,
     queue_export: ArtifactExportContext,
@@ -750,7 +800,7 @@ def _select_and_execute(
             _write_summary(queue_export, summary)
             print(human_status)
         case SelectedIssue():
-            _execute_issue_attempts(repo_root, env, config, backend, templates, selection)
+            _execute_issue_attempts(repo_root, base_env, env, config, backend, templates, selection)
         case _ as unreachable:
             assert_never(unreachable)
 

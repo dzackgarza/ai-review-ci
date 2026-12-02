@@ -36,8 +36,9 @@ testpaths = ["tests"]
 markers = [
     "sage_boundary: real Sage runtime tests, run in the Sage CI image",
     "gh_boundary: real GitHub API boundary tests; need GH_TOKEN, deselected by default (#218)",
+    "opencode_boundary: real OpenCode CLI and free-model service tests, run in the opencode-boundary CI job",
 ]
-addopts = ["-m", "not gh_boundary and not sage_boundary"]
+addopts = ["-m", "not gh_boundary and not sage_boundary and not opencode_boundary"]
 
 [tool.importlinter]
 root_packages = ["ai_review_ci"]

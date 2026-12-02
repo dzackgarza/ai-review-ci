@@ -17,7 +17,28 @@ jobs:
     with:
       tier: test-ci
       profile: python
-      setup_recipe: setup-ci
+  opencode-boundary:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: extractions/setup-just@v4
+        with:
+          github-token: ${{ github.token }}
+          just-version: '1.59.0'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: false
+      - name: Install QC commands
+        timeout-minutes: 5
+        run: just -f ci/runner.just setup-infra
+      - name: Install OpenCode
+        timeout-minutes: 5
+        run: just -f ci/runner.just setup-opencode
+      - name: Check the real OpenCode boundary
+        timeout-minutes: 10
+        run: python -m pytest -q -m opencode_boundary tests/test_opencode_itree.py
   sage-syntax-boundary:
     runs-on: ubuntu-latest
     container: ghcr.io/dzackgarza/sage:develop
