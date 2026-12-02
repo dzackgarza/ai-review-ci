@@ -4,6 +4,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.test_hooks import write_open_run
+
 
 @pytest.mark.parametrize(("filename", "code", "comment"), [
     ("a.py", 's = "#"', "# note"),
@@ -217,6 +219,7 @@ def test_script_metadata_passes_pre_commit_but_staged_explanatory_comment_fails(
     hook = root / "repo-hooks/pre-commit"
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     subprocess.run(["git", "config", "core.autocrlf", "false"], cwd=tmp_path, check=True)
+    write_open_run(tmp_path)
     (tmp_path / "justfile").write_text(
         f'test-commit:\n    @just -f "{root / "justfiles/python.just"}" -d . test-commit\n'
     )
@@ -341,6 +344,7 @@ def test_haskell_upstream_legal_header_and_ordinary_commit(
     assert base.returncode == 0, base.stderr
     (tmp_path / "justfile").write_text(f'test-commit:\n    @just -f "{root / "justfiles/python.just"}" -d . test-commit\n')
     assert git("config", "core.hooksPath", str(root / "repo-hooks")).returncode == 0
+    write_open_run(tmp_path)
     repaired = source.replace("x = 1", "x = 2")
     path.write_text(repaired)
     assert git("add", "Markdown.hs").returncode == 0

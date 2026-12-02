@@ -1,3 +1,4 @@
+import json
 import os
 import pathlib
 import shutil
@@ -63,6 +64,7 @@ def hook_source_repo(tmp_path: pathlib.Path) -> pathlib.Path:
     shutil.copy(ROOT / "scripts" / "qc-fork-snapshot.py", repo / "scripts" / "qc-fork-snapshot.py")
     shutil.copy(ROOT / "scripts" / "check-sage-syntax.py", repo / "scripts" / "check-sage-syntax.py")
     shutil.copy(ROOT / "scripts" / "hook-timing.py", repo / "scripts" / "hook-timing.py")
+    shutil.copy(ROOT / "scripts" / "check_open_run.py", repo / "scripts" / "check_open_run.py")
     shutil.copy(ROOT / "scripts" / "check_staged_comments.py", repo / "scripts" / "check_staged_comments.py")
     shutil.copy(ROOT / "pyproject.toml", repo / "pyproject.toml")
     shutil.copy(ROOT / "uv.lock", repo / "uv.lock")
@@ -98,6 +100,7 @@ def test_ai_review_ci_hooks_skip_linked_ai_review_ci_worktrees(
         check=True,
     )
     (worktree / "justfile").write_text(f"{recipe}:\n    @echo should-not-run\n")
+    write_open_run(worktree)
 
     env = git_test_env(PATH=path_with_only(tmp_path, "sh", "git", "readlink", "dirname", "date", "python3", "uv", "mktemp", "cat", "rm"))
     result = subprocess.run(
@@ -132,6 +135,7 @@ def test_ai_review_ci_hooks_still_run_in_downstream_repos(
     downstream.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=downstream, env=git_test_env(), check=True)
     (downstream / "justfile").write_text(f"{recipe}:\n    @echo downstream-ran\n")
+    write_open_run(downstream)
 
     result = subprocess.run(
         hook_command(hook_source_repo / hook_dir / hook, downstream),
@@ -161,6 +165,7 @@ def test_pre_commit_preserves_pathspec_temporary_index(hook_source_repo: pathlib
     downstream.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=downstream, env=git_test_env(), check=True)
     (downstream / "justfile").write_text(delegating_justfile(hook_source_repo))
+    write_open_run(downstream)
     if fork:
         subprocess.run(["git", "remote", "add", "origin", "https://github.com/dzackgarza/fork.git"], cwd=downstream, env=git_test_env(), check=True)
         _cache_upstream_owner(downstream, "jlevy")
@@ -253,7 +258,24 @@ def path_with_only(tmp_path: pathlib.Path, *commands: str) -> str:
     return str(bin_dir)
 
 
+def _write_run(repo: pathlib.Path, run_id: str, status: str, step: str, work_unit: str) -> None:
+    run = repo / ".specify" / "workflows" / "runs" / run_id
+    run.mkdir(parents=True)
+    state = {"run_id": run_id, "workflow_id": "owner-sdd", "status": status, "current_step_id": step, "inputs": {"work_unit": work_unit}}
+    (run / "state.json").write_text(json.dumps(state))
+
+
+def write_open_run(repo: pathlib.Path) -> None:
+    _write_run(repo, "6067d297", "paused", "intake", "fixture/project#12")
+
+
 def _init_downstream(path: pathlib.Path, recipe: str, body: str, remote: str | None = None) -> pathlib.Path:
+    _init_repo(path, recipe, body, remote)
+    write_open_run(path)
+    return path
+
+
+def _init_repo(path: pathlib.Path, recipe: str, body: str, remote: str | None = None) -> pathlib.Path:
     path.mkdir(parents=True, exist_ok=True)
     subprocess.run(["git", "init", "-q"], cwd=path, env=git_test_env(), check=True)
     if remote is not None:
@@ -641,3 +663,54 @@ def test_outgoing_wired_fork_ref_is_checked_when_head_is_unwired(hook_source_rep
     assert rejected.returncode != 0, rejected.stdout + rejected.stderr
     assert "candidate Justfile recipe graph differs" in rejected.stderr
     assert subprocess.run(["git", "--git-dir", str(remote), "show-ref", "--verify", "--quiet", "refs/heads/candidate"], env=env, check=False).returncode == 1
+
+
+def _run_pre_commit(hook_source_repo: pathlib.Path, repo: pathlib.Path, **env: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([str(hook_source_repo / "repo-hooks" / "pre-commit")], cwd=repo, env=git_test_env(**env), text=True, capture_output=True, check=False)
+
+
+@pytest.mark.parametrize("finished_status", [None, "completed", "aborted"])
+def test_pre_commit_refuses_a_working_tree_with_no_open_run(hook_source_repo: pathlib.Path, tmp_path: pathlib.Path, finished_status: str | None) -> None:
+    downstream = _init_repo(tmp_path / "downstream", "test-commit", "@echo downstream-ran")
+    if finished_status is not None:
+        _write_run(downstream, "e96aa957", finished_status, "delivery-not-complete", "shared-opencode-itree-ci")
+
+    result = _run_pre_commit(hook_source_repo, downstream)
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "speckit-flow start WORK_UNIT" in result.stderr
+    assert "spec-kit/workflows/README.md" in result.stderr
+
+
+def test_pre_commit_lists_each_open_run_and_then_checks(hook_source_repo: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    downstream = _init_repo(tmp_path / "downstream", "test-commit", "@echo downstream-ran")
+    _write_run(downstream, "6067d297", "paused", "intake", "fixture/project#12")
+    _write_run(downstream, "85b61eb0", "failed", "execute", "control-plane-native-primary-owner")
+    _write_run(downstream, "e96aa957", "completed", "delivery-not-complete", "shared-opencode-itree-ci")
+
+    result = _run_pre_commit(hook_source_repo, downstream)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    listed = [line.split() for line in result.stderr.splitlines() if line.startswith("  ")]
+    assert listed == [
+        ["6067d297", "owner-sdd", "intake", "fixture/project#12"],
+        ["85b61eb0", "owner-sdd", "execute", "control-plane-native-primary-owner"],
+    ]
+    assert "downstream-ran" in result.stdout
+
+
+def test_pre_commit_needs_no_run_for_an_edit_of_the_workflow_definitions(hook_source_repo: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    home = tmp_path / "home"
+    ai = _init_repo(home / "ai", "test-commit", "@echo downstream-ran")
+    (ai / "spec-kit" / "workflows").mkdir(parents=True)
+    (ai / "spec-kit" / "workflows" / "owner-sdd.yml").write_text("schema_version: '1.0'\n")
+    subprocess.run(["git", "add", "spec-kit/workflows/owner-sdd.yml"], cwd=ai, env=git_test_env(), check=True)
+
+    definitions_only = _run_pre_commit(hook_source_repo, ai, HOME=str(home))
+
+    subprocess.run(["git", "add", "justfile"], cwd=ai, env=git_test_env(), check=True)
+    with_another_file = _run_pre_commit(hook_source_repo, ai, HOME=str(home))
+
+    assert definitions_only.returncode == 0, definitions_only.stdout + definitions_only.stderr
+    assert "downstream-ran" in definitions_only.stdout
+    assert with_another_file.returncode == 1, with_another_file.stdout + with_another_file.stderr
