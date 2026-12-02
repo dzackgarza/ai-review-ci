@@ -286,15 +286,30 @@ def test_real_opencode_turn_writes_a_valid_issue_report_outside_the_checkout(tmp
     turn = _cli_run_turn(work, env, model, "initial", prompt, 120)
 
     assert turn.exit_code == 0
-    assert read_issue_report(report_path, env) == ReportComplete(f"Delivered {token}.")
+    assert read_issue_report(report_path) == ReportComplete(f"Delivered {token}.")
     assert _git(work, "status", "--porcelain", "--untracked-files=all").stdout == ""
 
 
-def test_installed_gh_accepts_the_issue_report_commands() -> None:
-    comment_help = subprocess.run(["gh", "issue", "comment", "--help"], text=True, capture_output=True, check=True).stdout
-    close_help = subprocess.run(["gh", "issue", "close", "--help"], text=True, capture_output=True, check=True).stdout
-    assert "--body-file" in comment_help and "--repo" in comment_help
-    assert "--reason" in close_help and "completed" in close_help
+@pytest.mark.gh_boundary
+@pytest.mark.parametrize("operation", ["comment", "close"])
+def test_real_gh_issue_adapters_stage_a_summary_when_github_rejects_them(tmp_path: Path, operation: str) -> None:
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    export = ArtifactExportContext(artifact_dir=artifacts, env=_sanitized_env(os.environ), heading="Issue report check")
+    issue = SelectedIssue("dzackgarza/nonexistent-itree-boundary-probe", 1, "Probe", "https://github.com/dzackgarza/nonexistent-itree-boundary-probe/issues/1")
+    body = artifacts / "issue-comment.md"
+    body.write_text("probe\n", encoding="utf-8")
+    backend = cli_worker_backend()
+
+    with pytest.raises(SystemExit) as failure:
+        match operation:
+            case "comment":
+                backend.comment_issue(issue, body, export)
+            case "close":
+                backend.close_issue(issue, export)
+
+    assert failure.value.code == 1
+    assert f"gh issue {operation} failed" in (artifacts / "summary.md").read_text(encoding="utf-8")
 
 
 def _live_export(tmp_path: Path) -> ArtifactExportContext:

@@ -392,12 +392,10 @@ def parse_issue_report(text: str) -> ReportReading:
             return ReportMissing(f"the first line must be `complete` or `in-progress` (got {other!r})")
 
 
-def read_issue_report(report_path: Path, secrets_env: Mapping[str, str]) -> ReportReading:
+def read_issue_report(report_path: Path) -> ReportReading:
     if not report_path.is_file():
         return ReportMissing("no report file was written")
-    redacted = redact_secrets(report_path.read_text(encoding="utf-8", errors="replace"), secrets_env)
-    report_path.write_text(redacted, encoding="utf-8")
-    return parse_issue_report(redacted)
+    return parse_issue_report(report_path.read_text(encoding="utf-8", errors="replace"))
 
 
 def _dirty_suffix(status_lines: tuple[str, ...]) -> str:
@@ -626,6 +624,10 @@ def _run_attempt(
         f"--- stdout ---\n{turn.stdout}\n--- stderr ---\n{turn.stderr}\n"
     )
     (artifact_dir / f"attempt-{attempt}.log").write_text(redact_secrets(log_text, secrets_env), encoding="utf-8")
+    report_path = artifact_dir / ISSUE_REPORT_NAME
+    if report_path.is_file():
+        report_text = report_path.read_text(encoding="utf-8", errors="replace")
+        report_path.write_text(redact_secrets(report_text, secrets_env), encoding="utf-8")
     return turn.exit_code
 
 
@@ -785,7 +787,7 @@ def _verify_turn(
     verification = _inspect_worktree(repo_root, start_head, exit_code, export)
     match verification:
         case TurnCommitted(head=head, commit_count=count):
-            reading = read_issue_report(export.artifact_dir / ISSUE_REPORT_NAME, export.env)
+            reading = read_issue_report(export.artifact_dir / ISSUE_REPORT_NAME)
             match reading:
                 case ReportComplete() | ReportInProgress():
                     return TurnReported(head=head, commit_count=count, report=reading)
