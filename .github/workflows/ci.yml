@@ -78,6 +78,10 @@ jobs:
           for package in sudo pandoc ripgrep unzip jq gh bubblewrap; do
             test "$(dpkg-query -W -f='${db:Status-Status}' "$package")" = installed
           done
+      - name: Install node in the Sage boundary container
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
       - name: Check Hatch source build isolation in the Sage container
         timeout-minutes: 5
         run: uv run --locked pytest -q tests/test_justfiles.py -k aislop_hatch_source_build_isolation
