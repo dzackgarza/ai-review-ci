@@ -657,3 +657,35 @@ def test_execute_worker_rejects_turn_budget_and_artifact_dir_inside_the_checkout
         execute_worker(WorkerConfig("dzackgarza/example", "main", "auto", 3, 60, "push", work / "artifacts"), backend, os.environ, target=work)
     assert inside.value.code == 1
     assert _git(work, "status", "--porcelain", "--untracked-files=all").stdout == ""
+
+
+def test_execute_worker_pushes_and_keeps_the_patch_of_a_non_utf8_commit(
+    tmp_path: Path,
+    target_checkout: tuple[Path, Path],
+) -> None:
+    work, origin = target_checkout
+    latin1 = "café résumé\n".encode("latin-1")
+
+    def commit_latin1(cwd: Path, _env: Mapping[str, str], _m: str, _mode: SessionStepMode, _p: str, _t: int) -> AgentTurnResult:
+        (cwd / "refs.bib").write_bytes(latin1)
+        _git(cwd, "add", "refs.bib")
+        _git(cwd, "commit", "-qm", "feat: add latin-1 bibliography")
+        return AgentTurnResult(0, "committed", "")
+
+    backend = WorkerBackend(
+        fetch_next_json=lambda _r, _c, _e: json.dumps({"number": 30, "title": "Bib", "html_url": "https://github.com/dzackgarza/example/issues/30"}),
+        fetch_empty_status=_unexpected_repo_call,
+        fetch_work_package=lambda _ref, _c, _e: "# Work package: dzackgarza/example#30\n",
+        list_models=lambda _c, _e: "opencode/big-pickle\n",
+        run_turn=commit_latin1,
+    )
+    artifacts = tmp_path / "artifacts"
+    execute_worker(
+        WorkerConfig("dzackgarza/example", "main", "auto", 1, 60, "push", artifacts),
+        backend,
+        os.environ | {"GH_TOKEN": "ghs_placeholder"},
+        target=work,
+    )
+
+    assert _git(origin, "rev-parse", "refs/heads/main").stdout == _git(work, "rev-parse", "HEAD").stdout
+    assert b"+" + latin1 in (artifacts / "changes.patch").read_bytes()
