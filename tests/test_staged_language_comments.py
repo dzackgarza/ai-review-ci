@@ -372,3 +372,28 @@ def test_haskell_upstream_legal_header_and_ordinary_commit(
     new_header = subprocess.run([sys.executable, checker], cwd=tmp_path, capture_output=True, text=True)
     assert new_header.returncode == 1
     assert "New.hs:2: remove code comment" in new_header.stderr
+
+
+@pytest.mark.parametrize(("filename", "source", "rejected_line"), [
+    ("native.pyx", "# distutils: libraries = gmp NTL_LIBRARIES\n# distutils: extra_compile_args = NTL_CFLAGS\n# distutils: include_dirs = NTL_INCDIR\n# distutils: library_dirs = NTL_LIBDIR\n# distutils: extra_link_args = NTL_LIBEXTRA\n# distutils: language = c++\ncdef int x\n", 0),
+    ("native.pxd", "\n# distutils: libraries = [gmp, ntl]\ncdef int x\n", 0),
+    ("native.pyx", "#!/usr/bin/env cython\n# distutils: libraries = gmp\ncdef int x\n", 0),
+    ("native.pxd", "# ordinary header\n# distutils: libraries = gmp\ncdef int x\n", 1),
+    ("native.pyx", "# distutils: libraries = gmp\n# explanation\ncdef int x\n", 2),
+    ("native.pyx", "# distutils: explanation = arbitrary prose\ncdef int x\n", 1),
+    ("native.pyx", "# distutils: libraries\ncdef int x\n", 1),
+    ("native.pyx", "# distutils: np_pythran = True\ncdef int x\n", 0),
+    ("native.pyx", "# distutils: np_pythran = off\ncdef int x\n", 0),
+    ("native.pyx", "# distutils: np_pythran = arbitrary prose\ncdef int x\n", 1),
+    ("native.pyx", "cdef int x\n# distutils: libraries = gmp\n", 2),
+    ("native.py", "# distutils: libraries = gmp\nx = 1\n", 1),
+])
+def test_cython_distutils_build_directives(tmp_path: Path, filename: str, source: str, rejected_line: int) -> None:
+    checker = Path(__file__).resolve().parents[1] / "scripts/check_staged_comments.py"
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    (tmp_path / filename).write_text(source)
+    subprocess.run(["git", "add", "-f", "--", filename], cwd=tmp_path, check=True)
+    result = subprocess.run([sys.executable, checker], cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == int(rejected_line != 0), result.stderr
+    if rejected_line:
+        assert f"{filename}:{rejected_line}: remove code comment" in result.stderr
