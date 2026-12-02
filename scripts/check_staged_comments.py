@@ -190,6 +190,33 @@ def lfs_payload(path: Path, data: bytes) -> bytes:
     return payload
 
 
+CYTHON_BUILD_SETTINGS = frozenset({
+    "name", "sources", "define_macros", "undef_macros", "libraries",
+    "library_dirs", "runtime_library_dirs", "include_dirs", "extra_objects",
+    "extra_compile_args", "extra_link_args", "export_symbols", "depends",
+    "language", "np_pythran",
+})
+
+
+def cython_build_directive(source: str, offset: int, value: str) -> bool:
+    """Recognize Cython's leading distutils assignment syntax, not prose.
+
+    Cython.Build.Dependencies.DistutilsInfo reads only the initial blank/comment
+    lines and applies keys from distutils_settings. Values may contain build-time
+    aliases, which are resolved by cythonize, not by the comment checker.
+    The np_pythran setting is parsed as a truth value by Cython itself.
+    """
+    match = re.fullmatch(r"#[ \t]*distutils:[ \t]*(\w+)[ \t]*=[ \t]*(\S[^\r\n]*)", value.rstrip("\r\n"))
+    return (
+        match is not None
+        and match[1] in CYTHON_BUILD_SETTINGS
+        and (match[1] != "np_pythran" or match[2].strip().lower() in {
+            "y", "yes", "t", "true", "on", "1", "n", "no", "f", "false", "off", "0",
+        })
+        and all(not line.strip() or line.lstrip().startswith("#") for line in source[:offset].splitlines())
+    )
+
+
 def main() -> int:
     records = subprocess.check_output(
         ["git", "diff", "--cached", "--raw", "--no-abbrev", "--no-renames", "--diff-filter=AMT", "-z"]
@@ -262,6 +289,8 @@ def main() -> int:
             if metadata_started and offset in metadata:
                 continue
             if offset == 0 and value.startswith("#!"):
+                continue
+            if path.suffix in {".pyx", ".pxd"} and cython_build_directive(source, offset, value):
                 continue
             if is_justfile and recipe_shebang(source, offset, value):
                 continue
