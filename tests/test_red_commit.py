@@ -7,6 +7,8 @@ import sys
 
 import pytest
 
+from tests.test_hooks import write_open_run
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 _GATE_JUSTFILE = f"test-commit:\n    @just -f {shlex.quote(str(ROOT / 'justfiles/python.just'))} -d . test-commit\n"
 _RED_SOURCE = "def add(left, right):\n    return left - right\n\ndef test_addition():\n    assert add(2, 3) == 5\n"
@@ -27,6 +29,7 @@ def repo(tmp_path: pathlib.Path) -> pathlib.Path:
     _git(repo, "config", "user.name", "T")
     _git(repo, "config", "user.email", "t@e.x")
     (repo / "justfile").write_text(_GATE_JUSTFILE)
+    write_open_run(repo)
     (repo / ".gitignore").write_text(".venv/\n__pycache__/\n.pytest_cache/\n")
     hooks = repo / ".git/hooks"
     (hooks / "pre-commit").symlink_to(ROOT / "repo-hooks/pre-commit")

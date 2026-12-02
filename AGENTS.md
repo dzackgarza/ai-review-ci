@@ -146,6 +146,9 @@ same path, found by running the gate and reading its output, is `#409`.
 - test-commit: staged syntax; test-push: outgoing committed syntax; no dependency installation,
   complete suite, mypy, clippy, formatting, complexity, performance, slop, or
   PR policy checks.
+- The pre-commit hook first requires an open Spec Kit workflow run in the working tree, in every
+  repository. `scripts/check_open_run.py` owns the check and
+  `specs/001-commit-run-gate/spec.md` gives its requirements.
 - A successful hook run also prints the hook's agent directive: pre-commit prints
   `hooks/pre-commit.md` and pre-push prints `hooks/pre-push.md` from the ai vault
   repository (`~/ai`). The directives are version-controlled there; the hooks only
