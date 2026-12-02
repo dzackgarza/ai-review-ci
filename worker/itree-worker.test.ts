@@ -120,10 +120,21 @@ describe("stop policy against a real OpenCode service whose provider returns 402
     rmSync(root, { recursive: true, force: true })
   })
 
+  test("a failure inside supervision stops the OpenCode server it started", async () => {
+    const servers = () => Bun.spawnSync(["pgrep", "-f", "opencode serve --hostname 127.0.0.1"]).stdout.toString().split("\n").filter((line) => line !== "").length
+    const before = servers()
+    const config = { repo: probeIssue.repo, target: work, artifactDir: artifacts, model: "nope/nope", callerWorkflowRef: `${probeIssue.repo}/.github/workflows/worker.yml@refs/heads/main`, backoffSeconds: 1 }
+
+    expect(superviseGoal(config, probeIssue, "itree/7", "Unused.", [])).rejects.toThrow("nope/nope is not in the OpenCode model catalog")
+    await Bun.sleep(1000)
+
+    expect(servers()).toBe(before)
+  }, 30_000)
+
   test("three stops are resumed, the fourth hands off, and the work reaches the issue branch", async () => {
     const config = { repo: probeIssue.repo, target: work, artifactDir: artifacts, model: "failprov/m", callerWorkflowRef: `${probeIssue.repo}/.github/workflows/worker.yml@refs/heads/main`, backoffSeconds: 1 }
 
-    const outcome = await superviseGoal(config, probeIssue, "itree/7", "Create a.txt and commit it.", { providerID: "failprov", id: "m" }, [])
+    const outcome = await superviseGoal(config, probeIssue, "itree/7", "Create a.txt and commit it.", [])
 
     expect(outcome.kind).toBe("handoff")
     const paused = readFileSync(join(artifacts, "events.ndjson"), "utf8").split("\n").filter((line) => line.includes('"status":"paused"'))
