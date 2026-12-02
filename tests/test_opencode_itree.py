@@ -15,7 +15,6 @@ import yaml
 from ai_review_ci.opencode_itree import (
     AgentTurnResult,
     ArtifactExportContext,
-    IssueReport,
     ReportComplete,
     ReportInProgress,
     ReportMissing,
@@ -67,8 +66,12 @@ def _unexpected_models_call(_cwd: Path, _export: ArtifactExportContext) -> str:
     raise AssertionError("unexpected models backend call")
 
 
-def _unexpected_record(_issue: SelectedIssue, _report: IssueReport, _comment: str, _export: ArtifactExportContext) -> None:
-    raise AssertionError("record_issue_report should not be called")
+def _unexpected_comment(_issue: SelectedIssue, _body: Path, _export: ArtifactExportContext) -> None:
+    raise AssertionError("comment_issue should not be called")
+
+
+def _unexpected_close(_issue: SelectedIssue, _export: ArtifactExportContext) -> None:
+    raise AssertionError("close_issue should not be called")
 
 
 def _write_report(prompt: str, status: str, body: str) -> None:
@@ -283,7 +286,7 @@ def test_real_opencode_turn_writes_a_valid_issue_report_outside_the_checkout(tmp
     turn = _cli_run_turn(work, env, model, "initial", prompt, 120)
 
     assert turn.exit_code == 0
-    assert read_issue_report(report_path) == ReportComplete(f"Delivered {token}.")
+    assert read_issue_report(report_path, env) == ReportComplete(f"Delivered {token}.")
     assert _git(work, "status", "--porcelain", "--untracked-files=all").stdout == ""
 
 
@@ -347,7 +350,7 @@ def test_execute_worker_embeds_work_package_commits_and_pushes_to_origin(
 
     api_key = f"sk-{secrets.token_hex(12)}"
     gh_token = f"ghs_{secrets.token_hex(12)}"
-    recorded: list[tuple[int, IssueReport, str, str]] = []
+    calls: list[tuple[str, int, str, str]] = []
 
     def run_turn(
         cwd: Path,
@@ -382,7 +385,8 @@ def test_execute_worker_embeds_work_package_commits_and_pushes_to_origin(
         fetch_work_package=lambda _ref, _cwd, _exp: work_package,
         list_models=list_models,
         run_turn=run_turn,
-        record_issue_report=lambda issue, report, comment, export: recorded.append((issue.number, report, comment, export.env["GH_TOKEN"])),
+        comment_issue=lambda issue, body, export: calls.append(("comment", issue.number, body.read_text(encoding="utf-8"), export.env["GH_TOKEN"])),
+        close_issue=lambda issue, export: calls.append(("close", issue.number, "", export.env["GH_TOKEN"])),
     )
     artifacts = tmp_path / "artifacts"
     summary_file = tmp_path / "step-summary.md"
@@ -421,9 +425,10 @@ def test_execute_worker_embeds_work_package_commits_and_pushes_to_origin(
     assert f"+{token}" in (artifacts / "changes.patch").read_text(encoding="utf-8")
     assert "dzackgarza/example#245" in summary_file.read_text(encoding="utf-8")
     head = _git(work, "rev-parse", "HEAD").stdout.strip()
-    (number, report, comment, token_seen), = recorded
-    assert (number, report, token_seen) == (245, ReportComplete(f"Delivered {token}.\nKey: ***"), gh_token)
-    assert f"Delivered {token}." in comment and head[:7] in comment
+    (comment_call, comment_number, comment, comment_token), close_call = calls
+    assert (comment_call, comment_number, comment_token) == ("comment", 245, gh_token)
+    assert close_call == ("close", 245, "", gh_token)
+    assert f"Delivered {token}.\nKey: ***" in comment and head[:7] in comment
     assert api_key not in comment
     retained = "".join(path.read_text(encoding="utf-8") for path in artifacts.iterdir())
     assert api_key not in retained
@@ -473,7 +478,8 @@ def test_execute_worker_continues_across_no_commit_agent_crash_and_dirty_tree(
         fetch_work_package=lambda _ref, _c, _e: "# Work package: dzackgarza/example#12\n",
         list_models=lambda _c, _e: "opencode/deepseek-v4.1-flash-free\n",
         run_turn=run_turn,
-        record_issue_report=_unexpected_record,
+        comment_issue=_unexpected_comment,
+        close_issue=_unexpected_close,
     )
     artifacts = tmp_path / "artifacts"
     config = WorkerConfig("dzackgarza/example", "main", "opencode/deepseek-v4.1-flash-free", 4, 60, "local", artifacts)
@@ -530,7 +536,8 @@ def test_execute_worker_rejects_non_fast_forward_amend_and_recovers_on_continuat
         fetch_work_package=lambda _ref, _c, _e: "# Work package: dzackgarza/example#8\n",
         list_models=lambda _c, _e: "opencode/big-pickle\n",
         run_turn=run_turn,
-        record_issue_report=_unexpected_record,
+        comment_issue=_unexpected_comment,
+        close_issue=_unexpected_close,
     )
     artifacts = tmp_path / "artifacts"
     execute_worker(WorkerConfig("dzackgarza/example", "main", "auto", 2, 60, "local", artifacts), backend, os.environ, target=work)
@@ -562,7 +569,8 @@ def test_execute_worker_exhaustion_and_push_failure_fail_loud_with_artifacts(
         fetch_work_package=lambda _ref, _c, _e: "# Work package: dzackgarza/example#7\n",
         list_models=lambda _c, _e: "opencode/big-pickle\n",
         run_turn=partial_work,
-        record_issue_report=_unexpected_record,
+        comment_issue=_unexpected_comment,
+        close_issue=_unexpected_close,
     )
     exhausted_dir = tmp_path / "exhausted-artifacts"
     with pytest.raises(SystemExit) as exc_exhausted:
@@ -596,7 +604,8 @@ def test_execute_worker_exhaustion_and_push_failure_fail_loud_with_artifacts(
         fetch_work_package=lambda _ref, _c, _e: "# Work package: dzackgarza/example#19\n",
         list_models=lambda _c, _e: "opencode/big-pickle\n",
         run_turn=commit_once,
-        record_issue_report=_unexpected_record,
+        comment_issue=_unexpected_comment,
+        close_issue=_unexpected_close,
     )
     push_fail_dir = tmp_path / "push-fail-artifacts"
     with pytest.raises(SystemExit) as exc_push:
@@ -622,7 +631,8 @@ def test_execute_worker_empty_queue_exits_cleanly_without_running_turns(
         fetch_work_package=_unexpected_repo_call,
         list_models=_unexpected_models_call,
         run_turn=_unexpected_turn_call,
-        record_issue_report=_unexpected_record,
+        comment_issue=_unexpected_comment,
+        close_issue=_unexpected_close,
     )
     artifacts = tmp_path / "artifacts"
     execute_worker(WorkerConfig("dzackgarza/example", "main", "auto", 3, 60, "local", artifacts), backend, os.environ, target=work)
@@ -674,7 +684,8 @@ def test_push_requires_gh_token_before_any_turn_and_authenticates_only_the_push(
         fetch_work_package=_unexpected_repo_call,
         list_models=_unexpected_models_call,
         run_turn=_unexpected_turn_call,
-        record_issue_report=_unexpected_record,
+        comment_issue=_unexpected_comment,
+        close_issue=_unexpected_close,
     )
     artifacts = tmp_path / "artifacts"
     base_env = {key: value for key, value in os.environ.items() if key not in {"GH_TOKEN", "GITHUB_TOKEN"}}
@@ -732,7 +743,8 @@ def test_execute_worker_rejects_turn_budget_and_artifact_dir_inside_the_checkout
         fetch_work_package=_unexpected_repo_call,
         list_models=_unexpected_models_call,
         run_turn=_unexpected_turn_call,
-        record_issue_report=_unexpected_record,
+        comment_issue=_unexpected_comment,
+        close_issue=_unexpected_close,
     )
     with pytest.raises(SystemExit) as over_budget:
         execute_worker(WorkerConfig("dzackgarza/example", "main", "auto", 10, 900, "push", tmp_path / "a"), backend, os.environ, target=work)
@@ -763,7 +775,8 @@ def test_execute_worker_pushes_and_keeps_the_patch_of_a_non_utf8_commit(
         fetch_work_package=lambda _ref, _c, _e: "# Work package: dzackgarza/example#30\n",
         list_models=lambda _c, _e: "opencode/big-pickle\n",
         run_turn=commit_latin1,
-        record_issue_report=lambda _i, _r, _c, _e: None,
+        comment_issue=lambda _i, _b, _e: None,
+        close_issue=lambda _i, _e: None,
     )
     artifacts = tmp_path / "artifacts"
     execute_worker(
@@ -794,14 +807,15 @@ def test_committed_turn_without_issue_report_is_continued_until_reported(
         _write_report(prompt, "complete", "Feature delivered and verified.")
         return AgentTurnResult(0, "reported", "")
 
-    recorded: list[tuple[int, IssueReport]] = []
+    calls: list[tuple[str, int]] = []
     backend = WorkerBackend(
         fetch_next_json=lambda _r, _c, _e: json.dumps({"number": 41, "title": "Feature", "html_url": "https://github.com/dzackgarza/example/issues/41"}),
         fetch_empty_status=_unexpected_repo_call,
         fetch_work_package=lambda _ref, _c, _e: "# Work package: dzackgarza/example#41\n",
         list_models=lambda _c, _e: "opencode/big-pickle\n",
         run_turn=run_turn,
-        record_issue_report=lambda issue, report, _comment, _export: recorded.append((issue.number, report)),
+        comment_issue=lambda issue, _body, _export: calls.append(("comment", issue.number)),
+        close_issue=lambda issue, _export: calls.append(("close", issue.number)),
     )
     artifacts = tmp_path / "artifacts"
     execute_worker(
@@ -814,4 +828,41 @@ def test_committed_turn_without_issue_report_is_continued_until_reported(
     records = [json.loads(line) for line in (artifacts / "attempts.jsonl").read_text(encoding="utf-8").splitlines()]
     assert [(item["attempt"], item["outcome"]) for item in records] == [(1, "missing_report"), (2, "committed")]
     assert "no report file was written" in prompts[1]
-    assert recorded == [(41, ReportComplete("Feature delivered and verified."))]
+    assert calls == [("comment", 41), ("close", 41)]
+
+
+def test_in_progress_report_is_commented_on_the_issue_but_does_not_close_it(
+    tmp_path: Path,
+    target_checkout: tuple[Path, Path],
+) -> None:
+    work, origin = target_checkout
+
+    def run_turn(cwd: Path, _env: Mapping[str, str], _m: str, _mode: SessionStepMode, prompt: str, _t: int) -> AgentTurnResult:
+        (cwd / "step.py").write_text("step = 1\n", encoding="utf-8")
+        _git(cwd, "add", "step.py")
+        _git(cwd, "commit", "-qm", "feat: first step")
+        _write_report(prompt, "in-progress", "First step pushed; second step remains.")
+        return AgentTurnResult(0, "reported", "")
+
+    calls: list[tuple[str, int, str]] = []
+    backend = WorkerBackend(
+        fetch_next_json=lambda _r, _c, _e: json.dumps({"number": 52, "title": "Steps", "html_url": "https://github.com/dzackgarza/example/issues/52"}),
+        fetch_empty_status=_unexpected_repo_call,
+        fetch_work_package=lambda _ref, _c, _e: "# Work package: dzackgarza/example#52\n",
+        list_models=lambda _c, _e: "opencode/big-pickle\n",
+        run_turn=run_turn,
+        comment_issue=lambda issue, body, _export: calls.append(("comment", issue.number, body.read_text(encoding="utf-8"))),
+        close_issue=lambda issue, _export: calls.append(("close", issue.number, "")),
+    )
+    artifacts = tmp_path / "artifacts"
+    execute_worker(
+        WorkerConfig("dzackgarza/example", "main", "auto", 1, 60, "push", artifacts),
+        backend,
+        os.environ | {"GH_TOKEN": "ghs_placeholder"},
+        target=work,
+    )
+
+    (call, number, body), = calls
+    assert (call, number) == ("comment", 52)
+    assert "First step pushed; second step remains." in body
+    assert _git(origin, "rev-parse", "refs/heads/main").stdout == _git(work, "rev-parse", "HEAD").stdout

@@ -192,7 +192,8 @@ class WorkerBackend:
     fetch_work_package: Callable[[str, Path, ArtifactExportContext], str]
     list_models: Callable[[Path, ArtifactExportContext], str]
     run_turn: Callable[[Path, Mapping[str, str], str, SessionStepMode, str, int], AgentTurnResult]
-    record_issue_report: Callable[[SelectedIssue, IssueReport, str, ArtifactExportContext], None]
+    comment_issue: Callable[[SelectedIssue, Path, ArtifactExportContext], None]
+    close_issue: Callable[[SelectedIssue, ArtifactExportContext], None]
 
 
 def load_prompt_templates() -> PromptTemplates:
@@ -391,10 +392,12 @@ def parse_issue_report(text: str) -> ReportReading:
             return ReportMissing(f"the first line must be `complete` or `in-progress` (got {other!r})")
 
 
-def read_issue_report(report_path: Path) -> ReportReading:
+def read_issue_report(report_path: Path, secrets_env: Mapping[str, str]) -> ReportReading:
     if not report_path.is_file():
         return ReportMissing("no report file was written")
-    return parse_issue_report(report_path.read_text(encoding="utf-8", errors="replace"))
+    redacted = redact_secrets(report_path.read_text(encoding="utf-8", errors="replace"), secrets_env)
+    report_path.write_text(redacted, encoding="utf-8")
+    return parse_issue_report(redacted)
 
 
 def _dirty_suffix(status_lines: tuple[str, ...]) -> str:
@@ -564,33 +567,22 @@ def _cli_run_turn(
     return AgentTurnResult(exit_code=proc.returncode, stdout=proc.stdout, stderr=proc.stderr)
 
 
-def _cli_record_issue_report(
-    issue: SelectedIssue,
-    report: IssueReport,
-    comment: str,
-    export: ArtifactExportContext,
-) -> None:
-    body_path = export.artifact_dir / "issue-comment.md"
-    body_path.write_text(comment, encoding="utf-8")
-    number = str(issue.number)
+def _cli_comment_issue(issue: SelectedIssue, body_path: Path, export: ArtifactExportContext) -> None:
     _run_staged_checked(
-        ["gh", "issue", "comment", number, "--repo", issue.repo, "--body-file", str(body_path)],
+        ["gh", "issue", "comment", str(issue.number), "--repo", issue.repo, "--body-file", str(body_path)],
         export.artifact_dir,
         export,
         "gh issue comment",
     )
-    match report:
-        case ReportComplete():
-            _run_staged_checked(
-                ["gh", "issue", "close", number, "--repo", issue.repo, "--reason", "completed"],
-                export.artifact_dir,
-                export,
-                "gh issue close",
-            )
-        case ReportInProgress():
-            return
-        case _ as unreachable:
-            assert_never(unreachable)
+
+
+def _cli_close_issue(issue: SelectedIssue, export: ArtifactExportContext) -> None:
+    _run_staged_checked(
+        ["gh", "issue", "close", str(issue.number), "--repo", issue.repo, "--reason", "completed"],
+        export.artifact_dir,
+        export,
+        "gh issue close",
+    )
 
 
 def cli_worker_backend() -> WorkerBackend:
@@ -608,7 +600,8 @@ def cli_worker_backend() -> WorkerBackend:
             ["opencode", "models", "--standalone"], cwd, export, "opencode models"
         ),
         run_turn=_cli_run_turn,
-        record_issue_report=_cli_record_issue_report,
+        comment_issue=_cli_comment_issue,
+        close_issue=_cli_close_issue,
     )
 
 
@@ -729,11 +722,13 @@ def _finish_committed_turn(
         head_short=verification.head[:7],
         branch=config.branch,
     )
+    comment_path = export.artifact_dir / "issue-comment.md"
+    comment_path.write_text(comment, encoding="utf-8")
     match config.publish_mode:
         case "push":
-            backend.record_issue_report(selection, verification.report, comment, export)
+            _record_issue_report(backend, selection, verification.report, comment_path, export)
         case "local":
-            (export.artifact_dir / "issue-comment.md").write_text(comment, encoding="utf-8")
+            pass
         case _ as unreachable:
             assert_never(unreachable)
     summary = templates.summaries.committed.format(
@@ -752,6 +747,23 @@ def _finish_committed_turn(
     )
     _write_summary(export, summary)
     print(f"Completed {issue_ref} in {attempt} attempt(s) at {verification.head}.")
+
+
+def _record_issue_report(
+    backend: WorkerBackend,
+    selection: SelectedIssue,
+    report: IssueReport,
+    comment_path: Path,
+    export: ArtifactExportContext,
+) -> None:
+    backend.comment_issue(selection, comment_path, export)
+    match report:
+        case ReportComplete():
+            backend.close_issue(selection, export)
+        case ReportInProgress():
+            return
+        case _ as unreachable:
+            assert_never(unreachable)
 
 
 def _report_status(report: IssueReport) -> str:
@@ -773,7 +785,7 @@ def _verify_turn(
     verification = _inspect_worktree(repo_root, start_head, exit_code, export)
     match verification:
         case TurnCommitted(head=head, commit_count=count):
-            reading = read_issue_report(export.artifact_dir / ISSUE_REPORT_NAME)
+            reading = read_issue_report(export.artifact_dir / ISSUE_REPORT_NAME, export.env)
             match reading:
                 case ReportComplete() | ReportInProgress():
                     return TurnReported(head=head, commit_count=count, report=reading)
