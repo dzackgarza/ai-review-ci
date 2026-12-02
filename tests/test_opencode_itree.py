@@ -194,6 +194,7 @@ def test_real_opencode_turn_reads_stdin_prompt_and_continue_resumes_the_session(
     assert token in second.stdout
 
 
+@pytest.mark.gh_boundary
 def test_runner_just_recipe_fails_loud_and_exports_summary_on_real_itree_error(
     tmp_path: Path,
     target_checkout: tuple[Path, Path],
@@ -576,6 +577,7 @@ def test_runner_just_recipe_writes_a_crash_summary_when_the_worker_dies_before_o
     assert result.returncode != 0
     summary = (artifacts / "summary.md").read_text(encoding="utf-8")
     assert f"status {result.returncode}" in summary
+    assert "not-a-number" in summary
     assert step_summary.read_text(encoding="utf-8") == summary
 
 

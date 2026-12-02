@@ -112,6 +112,8 @@ check-app-boot profile:
 run-itree-worker:
     #!/usr/bin/env bash
     set -uo pipefail
+    mkdir -p "${WORKER_ARTIFACT_DIR}"
+    stderr_log="${WORKER_ARTIFACT_DIR}/worker-stderr.log"
     uv run --project {{infra}} ai-review-ci run-itree-worker \
       --repo "${GITHUB_REPOSITORY}" \
       --target "{{control_repo}}" \
@@ -120,11 +122,15 @@ run-itree-worker:
       --max-attempts "${WORKER_MAX_ATTEMPTS}" \
       --turn-timeout-seconds "${WORKER_TURN_TIMEOUT_SECONDS}" \
       --publish-mode "${WORKER_PUBLISH_MODE}" \
-      --branch "${GITHUB_REF_NAME}"
+      --branch "${GITHUB_REF_NAME}" 2> "$stderr_log"
     status=$?
+    cat "$stderr_log" >&2
     if (( status != 0 )) && [ ! -s "${WORKER_ARTIFACT_DIR}/summary.md" ]; then
-      mkdir -p "${WORKER_ARTIFACT_DIR}"
-      printf '## OpenCode itree worker crashed\n\nThe worker exited with status %s before it wrote a summary. The step log holds the error.\n' "$status" > "${WORKER_ARTIFACT_DIR}/summary.md"
+      {
+        printf '## OpenCode itree worker crashed\n\nThe worker exited with status %s before it wrote a summary. Last lines of `worker-stderr.log`:\n\n```\n' "$status"
+        tail -n 20 "$stderr_log"
+        printf '```\n'
+      } > "${WORKER_ARTIFACT_DIR}/summary.md"
       cat "${WORKER_ARTIFACT_DIR}/summary.md" >> "${GITHUB_STEP_SUMMARY}"
     fi
     exit "$status"

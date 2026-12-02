@@ -2,7 +2,6 @@ import base64
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from importlib.resources import files
-import itertools
 import json
 import os
 from pathlib import Path
@@ -199,15 +198,15 @@ def _sanitized_env(base_env: Mapping[str, str]) -> dict[str, str]:
 
 
 def agent_env(base_env: Mapping[str, str]) -> dict[str, str]:
-    venv_bin = str(Path(sys.prefix) / "bin")
-    entries = base_env["PATH"].split(":")
-    leading_venv = len(entries) - len(list(itertools.dropwhile(venv_bin.__eq__, entries)))
+    worker_bin = (Path(sys.prefix) / "bin").resolve()
     cleaned = {
         key: value
         for key, value in _without_blank_api_key(base_env).items()
         if key not in AGENT_EXCLUDED_ENV_NAMES
     }
-    cleaned["PATH"] = ":".join(entries[leading_venv:])
+    cleaned["PATH"] = ":".join(
+        entry for entry in base_env["PATH"].split(":") if Path(entry).resolve() != worker_bin
+    )
     return cleaned
 
 
