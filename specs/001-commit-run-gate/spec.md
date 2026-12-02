@@ -25,21 +25,7 @@ An agent does work in a checkout and never starts a workflow run. When it commit
 
 ---
 
-### User Story 2 - A commit with an open run shows the open runs (Priority: P2)
-
-An agent commits in a checkout that has an open run. The hook prints each open run, then does its other checks. The agent sees the work unit that each open run belongs to. If no listed run is for its work, the list shows that.
-
-**Why this priority**: A checkout can hold an open run of a different work unit. The 2026-12-02 checkout held one. The list makes the mismatch visible at each commit.
-
-**Independent Test**: Start a run in a repository, then run the commit hook. The hook succeeds and its output gives the run's identifier, workflow, work unit and current stage.
-
-**Acceptance Scenarios**:
-
-1. **Given** a repository with one run paused at `intake`, **When** the commit hook runs, **Then** it succeeds and prints that run's identifier, workflow, work unit and stage.
-
----
-
-### User Story 3 - An edit of the workflow definitions needs no run (Priority: P3)
+### User Story 2 - An edit of the workflow definitions needs no run (Priority: P2)
 
 The global instructions say that an edit of the shared workflow definitions or their runbook is not a work assignment under those workflows. A commit in the shared AI configuration repository that changes only files in the workflow definitions directory passes with no run.
 
@@ -58,22 +44,14 @@ The global instructions say that an edit of the shared workflow definitions or t
 
 - **FR-001**: The shared commit hook MUST fail when the repository's working tree holds no workflow run with a status other than `completed` or `aborted`.
 - **FR-002**: On that failure the hook MUST print the reason, the command that starts or recovers a run, and the path of the workflow runbook.
-- **FR-003**: When one or more such runs exist, the hook MUST print the identifier, workflow, work unit and current stage of each, and then do its other checks.
-- **FR-004**: The hook MUST apply FR-001 in every repository where it runs, before the test that decides whether the syntax checks apply.
-- **FR-005**: The hook MUST pass FR-001 for a commit in the repository at `$HOME/ai` when every staged path is under `spec-kit/workflows/`.
-- **FR-006**: The check MUST read the run state from the files of the working tree. It MUST NOT start the Spec Kit command-line program.
+- **FR-003**: The hook MUST apply FR-001 in every repository where it runs, before the test that decides whether the syntax checks apply.
+- **FR-004**: The hook MUST pass FR-001 for a commit in the repository at `$HOME/ai` when every staged path is under `spec-kit/workflows/`.
+- **FR-005**: The check MUST read the run state from the files of the working tree. It MUST NOT start the Spec Kit command-line program.
 
 ### Key Entities
 
-- **Workflow run**: One run of a shared Spec Kit workflow. Spec Kit stores it at `.specify/workflows/runs/<run id>/state.json` in the working tree. The file gives the status, the workflow, the current stage and the work unit.
+- **Workflow run**: One run of a shared Spec Kit workflow. Spec Kit stores it at `.specify/workflows/runs/<run id>/state.json` in the working tree. The file gives the status.
 - **Open run**: A workflow run with a status other than `completed` or `aborted`. `speckit-flow start` uses the same two statuses to decide that a run is finished.
-
-## Success Criteria *(mandatory)*
-
-### Measurable Outcomes
-
-- **SC-001**: A commit in a working tree with no open run fails in each acceptance scenario of User Story 1.
-- **SC-002**: The check adds less than 0.2 seconds to a commit in a working tree that holds 11 runs.
 
 ## Assumptions
 

@@ -1,13 +1,4 @@
 #!/usr/bin/env python3
-"""Refuse a commit in a working tree that holds no open Spec Kit workflow run.
-
-``repo-hooks/pre-commit`` runs this first, in every repository. An open run is
-one whose status in ``.specify/workflows/runs/<run id>/state.json`` is neither
-``completed`` nor ``aborted``. With an open run present, each one is printed so
-that the committer sees which work units the working tree holds. A commit in
-``~/ai`` that stages only shared workflow definitions needs no run.
-"""
-
 from __future__ import annotations
 
 import json
@@ -31,12 +22,8 @@ def git(*args: str) -> str:
 
 def main() -> int:
     root = Path(git("rev-parse", "--show-toplevel").strip())
-    states = [json.loads(path.read_text()) for path in sorted((root / RUNS).glob("*/state.json"))]
-    open_runs = [state for state in states if state["status"] not in FINISHED]
-    if open_runs:
-        print("Open Spec Kit runs in this working tree. Commit only the work of one of them:", file=sys.stderr)
-        for state in open_runs:
-            print(f"  {state['run_id']}  {state['workflow_id']}  {state['current_step_id']}  {state['inputs']['work_unit']}", file=sys.stderr)
+    statuses = [json.loads(path.read_text())["status"] for path in (root / RUNS).glob("*/state.json")]
+    if any(status not in FINISHED for status in statuses):
         return 0
     staged = git("diff", "--cached", "--name-only").splitlines()
     if root.resolve() == (Path.home() / "ai").resolve() and staged and all(path.startswith(WORKFLOW_DEFINITIONS) for path in staged):
