@@ -2474,11 +2474,11 @@ def test_aislop_pr_tier_allows_errors_unchanged_from_diff_base(tmp_path: pathlib
     assert "aislop: error findings are unchanged relative to DIFF_COVER_BASE." in output
 
 
-def _aislop_fixture_wheel(directory: pathlib.Path, name: str, module: str, dependency: str | None = None) -> pathlib.Path:
+def _aislop_fixture_wheel(directory: pathlib.Path, name: str, module: str, dependency: str | None = None, version: str = "1.0") -> pathlib.Path:
     normalized = name.replace("-", "_")
-    dist_info = f"{normalized}-1.0.dist-info"
-    wheel = directory / f"{normalized}-1.0-py3-none-any.whl"
-    metadata = f"Metadata-Version: 2.1\nName: {name}\nVersion: 1.0\n"
+    dist_info = f"{normalized}-{version}.dist-info"
+    wheel = directory / f"{normalized}-{version}-py3-none-any.whl"
+    metadata = f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n"
     if dependency is not None:
         metadata += f"Requires-Dist: {dependency}\n"
     contents = {
@@ -2675,6 +2675,87 @@ def test_aislop_distinguishes_hatch_build_hook_ownership(tmp_path: pathlib.Path,
         source = "consumer.py" if location == "runtime" else hook_path
         assert f"mcp-server/{source}:1 [ai-slop/hallucinated-import]" in output
 
+
+
+@pytest.mark.parametrize("case", ["constraint", "discovery-writes", "disabled-unavailable", "nested-requirements", "different-target-owners"])
+def test_aislop_hatch_native_boundary(tmp_path: pathlib.Path, case: str) -> None:
+    project = tmp_path / "consumer"
+    project.mkdir()
+    (project / "consumer.py").write_text("VALUE = 7\n")
+    manifest = project / "pyproject.toml"
+    hook_path = "hooks/custom.py" if case == "nested-requirements" else "hatch_build.py"
+    requirements = ["hatchling>=1.27,<2"]
+    hook_dependency = ""
+    target_config = ""
+    build_env = {name: value for name, value in os.environ.items() if not name.startswith("HATCH_BUILD_")}
+    if case == "constraint":
+        _aislop_fixture_wheel(tmp_path, "qc-constraint-dependency", "qc_constrained_import")
+        _aislop_fixture_wheel(tmp_path, "qc-constraint-dependency", "qc_other_import", version="2.0")
+        requirements.append("qc-constraint-dependency")
+        constraints = tmp_path / "build-constraints.txt"
+        constraints.write_text("qc-constraint-dependency==1.0\n")
+        build_env |= {"UV_BUILD_CONSTRAINT": str(constraints), "UV_FIND_LINKS": str(tmp_path)}
+        hook_dependency = "        from qc_constrained_import import VALUE\n"
+    elif case == "different-target-owners":
+        for target in ("wheel", "sdist"):
+            wheel = _aislop_fixture_wheel(tmp_path, f"qc-{target}-owner", "qc_target_import")
+            target_config += f'[tool.hatch.build.targets.{target}]\ndependencies = ["qc-{target}-owner @ {wheel.as_uri()}"]\n'
+        hook_dependency = "        from qc_target_import import VALUE\n"
+    elif case == "disabled-unavailable":
+        wheel = _aislop_fixture_wheel(tmp_path, "qc-disabled-dependency", "qc_disabled_import")
+        requirements.append(f"qc-disabled-dependency @ {wheel.as_uri()}")
+        build_env["HATCH_BUILD_NO_HOOKS"] = "true"
+    manifest.write_text(
+        f'[build-system]\nrequires = {json.dumps(requirements)}\nbuild-backend = "hatchling.build"\n'
+        '[project]\nname = "consumer"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n'
+        '[tool.hatch.build.hooks.custom]\n'
+        f'path = "{hook_path}"\n'
+        + target_config
+    )
+    hook = project / hook_path
+    hook.parent.mkdir(exist_ok=True)
+    if case == "nested-requirements":
+        (hook.parent / "requirements.txt").write_text("# Dependencies of other scripts\n")
+    side_effect = (
+        "from pathlib import Path\n"
+        'Path(__file__).with_name("generated-at-import.txt").write_text("discovered")\n'
+        if case == "discovery-writes" else ""
+    )
+    hook.write_text(
+        "from hatchling.builders.hooks.plugin.interface import BuildHookInterface\n"
+        + side_effect
+        + "\nclass CustomBuildHook(BuildHookInterface):\n"
+        + "    def initialize(self, version, build_data):\n"
+        + hook_dependency
+        + ('        marker = f"hook-marker-{VALUE}.toml"\n' if hook_dependency else '        marker = "hook-marker.toml"\n')
+        + '        build_data["force_include"][self.root + "/pyproject.toml"] = marker\n'
+    )
+    for target in (["wheel", "sdist"] if case == "different-target-owners" else ["wheel"]):
+        dist = tmp_path / target
+        build = subprocess.run(["uv", "build", f"--{target}", "--out-dir", str(dist)], cwd=project, env=build_env, capture_output=True, text=True, check=False)
+        assert build.returncode == 0, build.stdout + build.stderr
+        expected_marker = "hook-marker-7.toml" if hook_dependency else "hook-marker.toml"
+        if target == "wheel":
+            with zipfile.ZipFile(next(dist.glob("*.whl"))) as archive:
+                assert (expected_marker in archive.namelist()) == (case != "disabled-unavailable")
+        else:
+            import tarfile
+            with tarfile.open(next(dist.glob("*.tar.gz"))) as archive:
+                assert any(name.endswith("/" + expected_marker) for name in archive.getnames())
+    if case == "discovery-writes":
+        (project / "generated-at-import.txt").unlink()
+    if case == "disabled-unavailable":
+        wheel.unlink()
+    result = run_just(ROOT / "justfiles" / "shared.just", project, "_aislop", env=build_env | {"QC_TIER": "ambient", "DIFF_COVER_BASE": ""})
+    output = result.stdout + result.stderr
+    if case == "disabled-unavailable":
+        assert result.returncode != 0, output
+        assert 'Imports "hatchling"' in output
+        assert "could not establish Hatch build requirements" not in output
+    else:
+        assert result.returncode == 0, output
+        assert "import hatchling owned by directly declared distribution(s): hatchling" in output
+    assert not (project / "generated-at-import.txt").exists()
 
 def test_aislop_surfaces_warnings_without_blocking(tmp_path: pathlib.Path) -> None:
     project = tmp_path / "aislop-project"
