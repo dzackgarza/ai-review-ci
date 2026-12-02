@@ -866,3 +866,36 @@ def test_in_progress_report_is_commented_on_the_issue_but_does_not_close_it(
     assert (call, number) == ("comment", 52)
     assert "First step pushed; second step remains." in body
     assert _git(origin, "rev-parse", "refs/heads/main").stdout == _git(work, "rev-parse", "HEAD").stdout
+
+
+def test_exhausted_run_keeps_no_secret_in_the_issue_report(
+    tmp_path: Path,
+    target_checkout: tuple[Path, Path],
+) -> None:
+    work, _ = target_checkout
+    api_key = f"sk-{secrets.token_hex(12)}"
+
+    def timed_out(_cwd: Path, env: Mapping[str, str], _m: str, _mode: SessionStepMode, prompt: str, _t: int) -> AgentTurnResult:
+        _write_report(prompt, "in-progress", f"Work in progress with key {env['OPENCODE_API_KEY']}.")
+        return AgentTurnResult(124, "", "timed out")
+
+    backend = WorkerBackend(
+        fetch_next_json=lambda _r, _c, _e: json.dumps({"number": 60, "title": "Timeout", "html_url": "https://github.com/dzackgarza/example/issues/60"}),
+        fetch_empty_status=_unexpected_repo_call,
+        fetch_work_package=lambda _ref, _c, _e: "# Work package: dzackgarza/example#60\n",
+        list_models=lambda _c, _e: "opencode/big-pickle\n",
+        run_turn=timed_out,
+        comment_issue=_unexpected_comment,
+        close_issue=_unexpected_close,
+    )
+    artifacts = tmp_path / "artifacts"
+    with pytest.raises(SystemExit):
+        execute_worker(
+            WorkerConfig("dzackgarza/example", "main", "auto", 1, 60, "local", artifacts),
+            backend,
+            os.environ | {"OPENCODE_API_KEY": api_key},
+            target=work,
+        )
+
+    assert "Work in progress with key ***." in (artifacts / "issue-report.md").read_text(encoding="utf-8")
+    assert all(api_key not in path.read_text(encoding="utf-8", errors="replace") for path in artifacts.iterdir())
