@@ -92,79 +92,64 @@ def _dependency_manifest(path: Path, root: Path) -> Path | None:
     return None
 
 
-def _hatch_feature_requirements(
-    project_name: str, features: dict[str, list[str]], feature: str, ancestors: frozenset[str] = frozenset()
-) -> list[str]:
-    feature = canonicalize_name(feature)
-    if feature in ancestors:
-        raise ValueError(f"Circular Hatch feature inheritance: {feature}")
-    if feature not in features:
-        raise ValueError(f"Unknown Hatch feature: {feature}")
-    requirements = []
-    for value in features[feature]:
-        requirement = Requirement(value)
-        if canonicalize_name(requirement.name) == project_name:
-            for inherited in sorted(requirement.extras):
-                requirements.extend(_hatch_feature_requirements(project_name, features, inherited, ancestors | {feature}))
-        else:
-            requirements.append(value)
-    return requirements
+def _potential_custom_hook(path: Path, manifest: Path, metadata: dict[str, Any]) -> bool:
+    configurations = [metadata.get("tool", {}).get("hatch", {})]
+    hatch_file = manifest.parent / "hatch.toml"
+    if hatch_file.is_file():
+        configurations.append(tomllib.loads(hatch_file.read_text(encoding="utf-8")))
+    for configuration in configurations:
+        build = configuration.get("build", {})
+        for scope in [build, *build.get("targets", {}).values()]:
+            custom = scope.get("hooks", {}).get("custom")
+            if custom is None:
+                continue
+            script = custom.get("path", "hatch_build.py")
+            if isinstance(script, str) and script and (manifest.parent / script).resolve() == path:
+                return True
+    return False
 
 
-def _hatch_env_enabled(name: str) -> bool:
-    return os.environ.get(name) in {"1", "true"}
+def _active_requirements(declared: list[str] | tuple[str, ...]) -> list[Requirement]:
+    return [requirement for value in declared if (requirement := Requirement(value)).marker is None or requirement.marker.evaluate()]
+
+
+_HATCH_BUILD_ENVIRONMENTS = """\
+import json
+import sys
+from pathlib import Path
+from hatchling.builders.sdist import SdistBuilder
+from hatchling.builders.wheel import WheelBuilder
+
+root = Path.cwd()
+path = Path(sys.argv[1])
+output = Path(sys.argv[2])
+environments = []
+for builder_type in (WheelBuilder, SdistBuilder):
+    builder = builder_type(str(root))
+    custom = builder.config.hook_config.get("custom")
+    if custom is not None and (root / custom.get("path", "hatch_build.py")).resolve() == path:
+        environments.append(builder.config.dependencies)
+output.write_text(json.dumps(environments), encoding="utf-8")
+"""
 
 
 def _import_environments(path: Path, manifest: Path) -> tuple[tuple[str, ...] | None, ...]:
     metadata = tomllib.loads(manifest.read_text(encoding="utf-8"))
     build_system = metadata.get("build-system", {})
-    if build_system.get("build-backend") != "hatchling.build":
+    if build_system.get("build-backend") != "hatchling.build" or not _potential_custom_hook(path, manifest, metadata):
         return (None,)
-    hatch = metadata.get("tool", {}).get("hatch", {})
-    hatch_file = manifest.parent / "hatch.toml"
-    if hatch_file.is_file():
-        hatch = hatch | tomllib.loads(hatch_file.read_text(encoding="utf-8"))
-    build = hatch.get("build", {})
-    project = metadata.get("project", {})
-    features = {canonicalize_name(name): requirements for name, requirements in project.get("optional-dependencies", {}).items()}
-    environments = []
-    if _hatch_env_enabled("HATCH_BUILD_NO_HOOKS"):
-        return (None,)
-    for target_name in ("wheel", "sdist"):
-        target = build.get("targets", {}).get(target_name, {})
-        hooks = {
-            name: config
-            for name, config in (build.get("hooks", {}) | target.get("hooks", {})).items()
-            if (_hatch_env_enabled("HATCH_BUILD_HOOKS_ENABLE")
-                or config.get("enable-by-default", True)
-                or _hatch_env_enabled(f"HATCH_BUILD_HOOK_ENABLE_{name.upper()}")
-            )
-        }
-        custom = hooks.get("custom")
-        if custom is None:
-            continue
-        script = custom.get("path", "hatch_build.py")
-        if not isinstance(script, str) or not script or (manifest.parent / script).resolve() != path:
-            continue
-        requirements = [
-            *build_system["requires"],
-            *build.get("dependencies", []),
-            *target.get("dependencies", []),
-        ]
-        if target.get("require-runtime-dependencies", build.get("require-runtime-dependencies", False)) or any(
-            config.get("require-runtime-dependencies", False) for config in hooks.values()
-        ):
-            requirements.extend(project.get("dependencies", []))
-        requested_features = [
-            *target.get("require-runtime-features", build.get("require-runtime-features", [])),
-        ]
-        for config in hooks.values():
-            requirements.extend(config.get("dependencies", []))
-            requested_features.extend(config.get("require-runtime-features", []))
-        for feature in requested_features:
-            requirements.extend(_hatch_feature_requirements(canonicalize_name(project["name"]), features, feature))
-        environments.append(tuple(sorted(set(requirements))))
-    return tuple(dict.fromkeys(environments)) or (None,)
+    declared = build_system["requires"]
+    active = _active_requirements(declared)
+    uv_config = metadata.get("tool", {}).get("uv", {})
+    sources = _uv_build_sources(manifest, uv_config)
+    try:
+        with tempfile.TemporaryDirectory(prefix="aislop-hatch-") as directory:
+            output = Path(directory) / "environments.json"
+            _build_probe(manifest, active, sources, _HATCH_BUILD_ENVIRONMENTS, [str(path), str(output)])
+            environments = json.loads(output.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError, AttributeError, subprocess.TimeoutExpired) as exc:
+        raise SystemExit(f"ERROR: could not establish Hatch build requirements in {manifest}: {exc}") from exc
+    return tuple(dict.fromkeys(tuple(sorted(set(declared) | set(requirements))) for requirements in environments)) or (None,)
 
 
 def _uv_output(command: list[str], directory: Path) -> str:
@@ -198,7 +183,14 @@ def _uv_build_sources(manifest: Path, uv_config: dict[str, Any]) -> dict[str, An
     return rebased
 
 
-def _mapped_build_ownership(manifest: Path, active: list[Requirement], sources: dict[str, Any], probe: str) -> str:
+def _build_probe(
+    manifest: Path, active: list[Requirement], sources: dict[str, Any], probe: str, args: list[str] | None = None
+) -> str:
+    arguments = args or []
+    if not sources:
+        command = ["uv", "run", "--isolated", "--python", "3.14", "--no-project"]
+        command.extend(f"--with={requirement}" for requirement in active)
+        return _uv_output([*command, "python", "-I", "-c", probe, *arguments], manifest.parent)
     with tempfile.TemporaryDirectory(prefix="aislop-build-") as directory:
         scratch = Path(directory)
         config = scratch / "pyproject.toml"
@@ -210,7 +202,7 @@ def _mapped_build_ownership(manifest: Path, active: list[Requirement], sources: 
         _uv_output(["uv", "venv", "--python", "3.14", str(environment)], manifest.parent)
         python = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         _uv_output(["uv", "pip", "install", "--python", str(python), "--no-editable", "--project", str(manifest.parent), "-r", str(config)], manifest.parent)
-        return _uv_output([str(python), "-I", "-c", probe], manifest.parent)
+        return _uv_output([str(python), "-I", "-c", probe, *arguments], manifest.parent)
 
 
 def _installed_direct_owners(manifest: Path, build_requirements: tuple[str, ...] | None) -> dict[str, list[str]]:
@@ -219,8 +211,7 @@ def _installed_direct_owners(manifest: Path, build_requirements: tuple[str, ...]
         project = metadata.get("project", {})
         uv_config = metadata.get("tool", {}).get("uv", {})
         declared = build_requirements if build_requirements is not None else project.get("dependencies", [])
-        requirements = [Requirement(value) for value in declared]
-        active = [requirement for requirement in requirements if requirement.marker is None or requirement.marker.evaluate()]
+        active = _active_requirements(declared)
         if not active:
             return {}
         direct = {canonicalize_name(requirement.name) for requirement in active}
@@ -230,15 +221,14 @@ def _installed_direct_owners(manifest: Path, build_requirements: tuple[str, ...]
             "print(json.dumps({name: owners for name, owners in packages_distributions().items() "
             "if name.isidentifier() and find_spec(name) is not None}))"
         )
-        sources = _uv_build_sources(manifest, uv_config) if build_requirements is not None else {}
-        if sources:
-            output = _mapped_build_ownership(manifest, active, sources, probe)
+        if build_requirements is not None:
+            output = _build_probe(manifest, active, _uv_build_sources(manifest, uv_config), probe)
         else:
             command = ["uv", "run", "--isolated", "--python", "3.14"]
-            if build_requirements is None and (manifest.parent / "uv.lock").is_file():
+            if (manifest.parent / "uv.lock").is_file():
                 command.extend(["--project", str(manifest.parent), "--locked", "--no-dev", "--no-editable"])
             else:
-                if build_requirements is None and (uv_config.get("sources") or uv_config.get("workspace")):
+                if uv_config.get("sources") or uv_config.get("workspace"):
                     return {}
                 command.append("--no-project")
                 for requirement in active:
@@ -258,6 +248,7 @@ def _installed_direct_owners(manifest: Path, build_requirements: tuple[str, ...]
 def _reconcile_python_imports(diagnostics: list[dict[str, Any]], root: Path) -> list[dict[str, Any]]:
     root = root.resolve()
     ownership_by_manifest: dict[tuple[Path, tuple[str, ...] | None], dict[str, list[str]]] = {}
+    environments_by_path: dict[Path, tuple[tuple[str, ...] | None, ...]] = {}
     remaining = []
     for diagnostic in diagnostics:
         source = _python_import_source(diagnostic, root)
@@ -273,7 +264,9 @@ def _reconcile_python_imports(diagnostics: list[dict[str, Any]], root: Path) -> 
             remaining.append(diagnostic)
             continue
         owners_by_environment = []
-        for build_requirements in _import_environments(path, manifest):
+        if path not in environments_by_path:
+            environments_by_path[path] = _import_environments(path, manifest)
+        for build_requirements in environments_by_path[path]:
             key = (manifest, build_requirements)
             if key not in ownership_by_manifest:
                 ownership_by_manifest[key] = _installed_direct_owners(manifest, build_requirements)
