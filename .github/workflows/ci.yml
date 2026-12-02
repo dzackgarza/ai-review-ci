@@ -75,7 +75,7 @@ jobs:
           step, = (step for step in workflow['jobs']['qc']['steps'] if step.get('name') == 'Install QC system packages')
           subprocess.run(['bash', '-e', '-c', step['run']], check=True, timeout=60 * step['timeout-minutes'])
           PYTHON
-          for package in sudo pandoc ripgrep unzip jq gh; do
+          for package in sudo pandoc ripgrep unzip jq gh bubblewrap; do
             test "$(dpkg-query -W -f='${db:Status-Status}' "$package")" = installed
           done
       - name: Check real Sage syntax gates
