@@ -166,6 +166,19 @@ output.write_text(json.dumps(environments), encoding="utf-8")
 """
 
 
+def _snapshot_git_context(root: Path, snapshot: Path) -> None:
+    if not (root / ".git").exists():
+        return
+    environment = {"PATH": os.defpath, "HOME": str(snapshot.parent), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0"}
+    metadata = snapshot.parent / "git-context"
+    _command_output(["git", "-c", f"safe.directory={root}", "clone", "--quiet", "--no-local", "--no-checkout", "--template=", "--", str(root), str(metadata)], root, env=environment)
+    shutil.move(metadata / ".git", snapshot / ".git")
+    _command_output(["git", "config", "--local", "--remove-section", "remote.origin"], snapshot, env=environment)
+    head = subprocess.run(["git", "rev-parse", "--verify", "HEAD"], cwd=snapshot, env=environment, capture_output=True, check=False, timeout=180)
+    if head.returncode == 0:
+        _command_output(["git", "read-tree", "HEAD"], snapshot, env=environment)
+
+
 def _import_environments(path: Path, manifest: Path, root: Path) -> tuple[tuple[str, ...] | None, ...]:
     metadata = tomllib.loads(manifest.read_text(encoding="utf-8"))
     build_system = metadata.get("build-system", {})
@@ -178,6 +191,7 @@ def _import_environments(path: Path, manifest: Path, root: Path) -> tuple[tuple[
             scratch = Path(directory)
             snapshot = scratch / "source"
             shutil.copytree(root, snapshot, symlinks=True, ignore=shutil.ignore_patterns(*_PROBE_EXCLUDED_DIRECTORIES))
+            _snapshot_git_context(root, snapshot)
             output = scratch / "environments.json"
             _build_probe(manifest, active, sources, _HATCH_BUILD_ENVIRONMENTS, [str(manifest.parent), str(path), str(output)], source=(root, snapshot))
             environments = json.loads(output.read_text(encoding="utf-8"))
@@ -186,15 +200,15 @@ def _import_environments(path: Path, manifest: Path, root: Path) -> tuple[tuple[
     return tuple(dict.fromkeys(tuple(sorted(set(declared) | set(requirements))) for requirements in environments)) or (None,)
 
 
-def _uv_output(command: list[str], directory: Path) -> str:
-    execution = subprocess.run(command, cwd=directory, capture_output=True, text=True, check=False, timeout=180)
+def _command_output(command: list[str], directory: Path, *, env: dict[str, str] | None = None) -> str:
+    execution = subprocess.run(command, cwd=directory, env=env, capture_output=True, text=True, check=False, timeout=180)
     if execution.returncode != 0:
         raise ValueError(execution.stderr)
     return execution.stdout
 
 
 def _uv_build_sources(manifest: Path, uv_config: dict[str, Any]) -> dict[str, Any]:
-    root = Path(_uv_output(["uv", "workspace", "dir"], manifest.parent).strip())
+    root = Path(_command_output(["uv", "workspace", "dir"], manifest.parent).strip())
     root_config = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8")).get("tool", {}).get("uv", {})
     sources = {
         canonicalize_name(name): (root, value)
@@ -210,7 +224,7 @@ def _uv_build_sources(manifest: Path, uv_config: dict[str, Any]) -> dict[str, An
             if "path" in entry:
                 entry["path"] = str((directory / entry["path"]).resolve())
             elif entry.get("workspace") is True:
-                member = _uv_output(["uv", "workspace", "dir", "--package", name], manifest.parent).strip()
+                member = _command_output(["uv", "workspace", "dir", "--package", name], manifest.parent).strip()
                 del entry["workspace"]
                 entry["path"] = member
         rebased[name] = entries if isinstance(value, list) else entries[0]
@@ -254,20 +268,20 @@ def _build_probe(
             "tool": {"uv": {"sources": sources}},
         }).encode("utf-8"))
         environment = scratch / "env"
-        _uv_output(["uv", "venv", "--python", "3.14", str(environment)], manifest.parent)
+        _command_output(["uv", "venv", "--python", "3.14", str(environment)], manifest.parent)
         python = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         command = ["uv", "pip", "install", "--python", str(python), "--no-editable", "--project", str(manifest.parent), "-r", str(config)]
         for constraint in shlex.split(os.environ.get("UV_BUILD_CONSTRAINT", "")):
             command.extend(["--constraints", constraint])
-        workspace = Path(_uv_output(["uv", "workspace", "dir"], manifest.parent).strip())
+        workspace = Path(_command_output(["uv", "workspace", "dir"], manifest.parent).strip())
         uv_config = tomllib.loads((workspace / "pyproject.toml").read_text(encoding="utf-8")).get("tool", {}).get("uv", {})
         configured_constraints = uv_config.get("build-constraint-dependencies", [])
         if configured_constraints:
             constraints_file = scratch / "build-constraints.txt"
             constraints_file.write_text("\n".join(configured_constraints) + "\n", encoding="utf-8")
             command.extend(["--constraints", str(constraints_file)])
-        _uv_output(command, manifest.parent)
-        return _uv_output(_isolated_build_python(python, probe, arguments, source), manifest.parent)
+        _command_output(command, manifest.parent)
+        return _command_output(_isolated_build_python(python, probe, arguments, source), manifest.parent)
 
 
 def _installed_direct_owners(manifest: Path, build_requirements: tuple[str, ...] | None) -> dict[str, list[str]]:
@@ -299,7 +313,7 @@ def _installed_direct_owners(manifest: Path, build_requirements: tuple[str, ...]
                 for requirement in active:
                     command.append(f"--with={requirement}")
             command.extend(["python", "-I", "-c", probe])
-            output = _uv_output(command, manifest.parent)
+            output = _command_output(command, manifest.parent)
         ownership = json.loads(output)
     except (OSError, ValueError, TypeError, AttributeError, subprocess.TimeoutExpired) as exc:
         raise SystemExit(f"ERROR: could not establish installed import ownership in {manifest}: {exc}") from exc
