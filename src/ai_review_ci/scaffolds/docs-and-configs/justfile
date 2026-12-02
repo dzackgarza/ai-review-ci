@@ -7,17 +7,21 @@ ai_review_ci_local_delegation := "global-justfile"
 ai_review_ci_default_branch := "main"
 
 [doc("List available recipes.")]
+[private]
 default:
     @just --list
 
 [doc("Reformat Markdown and structured configuration before commit.")]
+[private]
 test-commit:
     @just -d . -f ~/ai-review-ci/justfiles/docs-and-configs.just test-commit
 
 [doc("Validate documentation links before push.")]
+[private]
 test-push:
     @just -d . -f ~/ai-review-ci/justfiles/docs-and-configs.just test-push
 
 [doc("Validate documentation links in CI.")]
+[private]
 test-ci:
     @just -d . -f ~/ai-review-ci/justfiles/docs-and-configs.just test-ci

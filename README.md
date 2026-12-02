@@ -93,7 +93,8 @@ The staged comment check distinguishes Haskell compiler pragmas from ordinary co
 It recognizes complete GHC pragma delimiters and known directive names ([GHC pragmas](https://downloads.haskell.org/ghc/latest/docs/users_guide/exts/pragmas.html)). It also preserves an unchanged, already tracked leading Haddock module header containing structured copyright and recognized license fields, including Pandoc's GPL notice.
 Compare the header against the prior Git blob, not the working tree: new or modified mixed prose headers do not qualify.
 The eight pinned Spec Kit 1.4.4 scaffold assets are recognized only at their exact upstream paths and SHA256 contents; altered assets, forged manifests and authored copies remain checked.
-Other ordinary comments, including upstream explanatory prose, remain subject to the staged comment rule; there is no language or repository exemption.
+Markdown documents and BibTeX bibliographic data (`.bib`) are not program source; generated Better BibTeX headers and quality reports remain untouched.
+Other ordinary comments in source, including upstream explanatory prose, remain subject to the staged comment rule; there is no source-language or repository exemption.
 
 At push, the hook sets `AI_REVIEW_CI_PRE_PUSH_REMOTE` and passes Git's ref list on stdin for that recipe.
 

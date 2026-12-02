@@ -138,6 +138,30 @@ def test_markdown_fenced_code_is_not_source(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
 
 
+@pytest.mark.parametrize("suffix", [".bib", ".BIB"])
+def test_bibliography_export_is_data_not_source(tmp_path: Path, suffix: str) -> None:
+    checker = Path(__file__).resolve().parents[1] / "scripts/check_staged_comments.py"
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    bibliography = tmp_path / "bib" / f"references{suffix}"
+    bibliography.parent.mkdir()
+    bibliography.write_text(
+        "% Better BibTeX export\n"
+        "% Quality report for example:\n"
+        "% ? Title capitalization\n"
+        "@article{example,\n  title = {An example},\n  year = {2026}\n}\n"
+    )
+    subprocess.run(["git", "add", "--", bibliography.relative_to(tmp_path)], cwd=tmp_path, check=True)
+    result = subprocess.run([sys.executable, checker], cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+
+    (tmp_path / "article.tex").write_text("% ordinary source comment\n")
+    subprocess.run(["git", "add", "--", "article.tex"], cwd=tmp_path, check=True)
+    result = subprocess.run([sys.executable, checker], cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == 1, result.stderr
+    assert "article.tex:1: remove code comment" in result.stderr
+    assert bibliography.name not in result.stderr
+
+
 @pytest.fixture
 def lfs_staged_repo(tmp_path: Path) -> Path:
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)

@@ -175,7 +175,7 @@ Language-specific checks stay in the appropriate profile; shared checks must not
 require unrelated languages. A required tool, test set or report being absent is
 an actual failed check, not a reason to return success.
 
-When a source change affects a public gate recipe, update the central implementation
+When a source change affects a private gate recipe, update the central implementation
 and every governed consumer that calls it. The scaffold installer does not overwrite
 existing project-owned justfiles, so editing scaffolds alone does not migrate them.
 See [README](../../README.md) for installation, profile contracts and CI behavior.

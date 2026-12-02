@@ -230,7 +230,7 @@ def main() -> int:
         if any(blob_in(head, raw_path) == blob for head in heads):
             continue
         path = Path(os.fsdecode(raw_path))
-        if path.parent == SEMGREP_RULE_FIXTURES or path.suffix.lower() in {".md", ".markdown"}:
+        if path.parent == SEMGREP_RULE_FIXTURES or path.suffix.lower() in {".md", ".markdown", ".bib"}:
             continue
         data = subprocess.check_output(["git", "cat-file", "blob", blob])
         try:

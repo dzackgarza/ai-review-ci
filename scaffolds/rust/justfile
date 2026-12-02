@@ -7,21 +7,26 @@ ai_review_ci_local_delegation := "global-justfile"
 ai_review_ci_default_branch := "main"
 
 [doc("List available recipes.")]
+[private]
 default:
     @just --list
 
 [doc("Run commit-tier Rust QC through the central implementation.")]
+[private]
 test-commit:
     @just -d . -f ~/ai-review-ci/justfiles/rust.just test-commit
 
 [doc("Run the full Rust test suite before pushing.")]
+[private]
 test-push:
     @just -d . -f ~/ai-review-ci/justfiles/rust.just test-push
 
 [doc("Run CI acceptance QC through the central implementation.")]
+[private]
 test-ci:
     @just -d . -f ~/ai-review-ci/justfiles/rust.just test-ci
 
 [doc("Run the scheduled whole-tree audit (semgrep and debt scans) through the central implementation.")]
+[private]
 ambient:
     @just -f ~/ai-review-ci/justfiles/rust.just -d . ambient
