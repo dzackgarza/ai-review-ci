@@ -18,9 +18,17 @@ describe("parseNext", () => {
 })
 
 describe("selectModel", () => {
-  const catalog = "anthropic/claude-x\nopencode/big-pickle\nopencode/mimo-free\n"
+  const free = { input: 0, output: 0, cache: { read: 0, write: 0 } }
+  const paid = { input: 3, output: 15, cache: { read: 0, write: 0 } }
+  const model = (providerID: string, modelID: string, status: "active" | "deprecated", cost: typeof free) => ({ providerID, modelID, status, enabled: true, cost: [cost] })
+  const catalog = [
+    model("opencode", "beam-free", "deprecated", free),
+    model("opencode", "paid-pro", "active", paid),
+    model("opencode", "big-pickle", "active", free),
+    model("anthropic", "claude-x", "active", paid),
+  ]
 
-  test("auto picks the first credential-free opencode model", () => {
+  test("auto picks the first active free opencode model, skipping deprecated and paid ones", () => {
     expect(selectModel("auto", catalog)).toEqual({ providerID: "opencode", id: "big-pickle" })
   })
 
