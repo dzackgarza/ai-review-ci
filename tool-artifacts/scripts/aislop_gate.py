@@ -9,6 +9,8 @@ import collections
 import json
 import os
 import re
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -93,6 +95,8 @@ def _dependency_manifest(path: Path, root: Path) -> Path | None:
 
 
 def _potential_custom_hook(path: Path, manifest: Path, metadata: dict[str, Any]) -> bool:
+    if os.environ.get("HATCH_BUILD_NO_HOOKS") in {"1", "true"}:
+        return False
     configurations = [metadata.get("tool", {}).get("hatch", {})]
     hatch_file = manifest.parent / "hatch.toml"
     if hatch_file.is_file():
@@ -109,20 +113,35 @@ def _potential_custom_hook(path: Path, manifest: Path, metadata: dict[str, Any])
     return False
 
 
+def _custom_hook_manifest(path: Path, root: Path) -> Path | None:
+    for directory in (path.parent, *path.parent.parents):
+        if not directory.is_relative_to(root):
+            break
+        manifest = directory / "pyproject.toml"
+        if not manifest.is_file() or not manifest.resolve().is_relative_to(root):
+            continue
+        metadata = tomllib.loads(manifest.read_text(encoding="utf-8"))
+        if metadata.get("build-system", {}).get("build-backend") == "hatchling.build" and _potential_custom_hook(path, manifest, metadata):
+            return manifest
+    return None
+
+
 def _active_requirements(declared: list[str] | tuple[str, ...]) -> list[Requirement]:
     return [requirement for value in declared if (requirement := Requirement(value)).marker is None or requirement.marker.evaluate()]
 
 
 _HATCH_BUILD_ENVIRONMENTS = """\
 import json
+import os
 import sys
 from pathlib import Path
 from hatchling.builders.sdist import SdistBuilder
 from hatchling.builders.wheel import WheelBuilder
 
-root = Path.cwd()
-path = Path(sys.argv[1])
-output = Path(sys.argv[2])
+root = Path(sys.argv[1])
+path = Path(sys.argv[2])
+output = Path(sys.argv[3])
+os.chdir(root)
 environments = []
 for builder_type in (WheelBuilder, SdistBuilder):
     builder = builder_type(str(root))
@@ -133,7 +152,7 @@ output.write_text(json.dumps(environments), encoding="utf-8")
 """
 
 
-def _import_environments(path: Path, manifest: Path) -> tuple[tuple[str, ...] | None, ...]:
+def _import_environments(path: Path, manifest: Path, root: Path) -> tuple[tuple[str, ...] | None, ...]:
     metadata = tomllib.loads(manifest.read_text(encoding="utf-8"))
     build_system = metadata.get("build-system", {})
     if build_system.get("build-backend") != "hatchling.build" or not _potential_custom_hook(path, manifest, metadata):
@@ -144,8 +163,13 @@ def _import_environments(path: Path, manifest: Path) -> tuple[tuple[str, ...] | 
     sources = _uv_build_sources(manifest, uv_config)
     try:
         with tempfile.TemporaryDirectory(prefix="aislop-hatch-") as directory:
-            output = Path(directory) / "environments.json"
-            _build_probe(manifest, active, sources, _HATCH_BUILD_ENVIRONMENTS, [str(path), str(output)])
+            scratch = Path(directory)
+            snapshot = scratch / "source"
+            shutil.copytree(root, snapshot, ignore=shutil.ignore_patterns(".git", ".venv", "node_modules", ".qc-triage", "__pycache__", ".ruff_cache", ".pytest_cache", ".mypy_cache"))
+            copied_project = snapshot / manifest.parent.relative_to(root)
+            copied_hook = snapshot / path.relative_to(root)
+            output = scratch / "environments.json"
+            _build_probe(manifest, active, sources, _HATCH_BUILD_ENVIRONMENTS, [str(copied_project), str(copied_hook), str(output)])
             environments = json.loads(output.read_text(encoding="utf-8"))
     except (OSError, ValueError, TypeError, AttributeError, subprocess.TimeoutExpired) as exc:
         raise SystemExit(f"ERROR: could not establish Hatch build requirements in {manifest}: {exc}") from exc
@@ -187,10 +211,6 @@ def _build_probe(
     manifest: Path, active: list[Requirement], sources: dict[str, Any], probe: str, args: list[str] | None = None
 ) -> str:
     arguments = args or []
-    if not sources:
-        command = ["uv", "run", "--isolated", "--python", "3.14", "--no-project"]
-        command.extend(f"--with={requirement}" for requirement in active)
-        return _uv_output([*command, "python", "-I", "-c", probe, *arguments], manifest.parent)
     with tempfile.TemporaryDirectory(prefix="aislop-build-") as directory:
         scratch = Path(directory)
         config = scratch / "pyproject.toml"
@@ -201,7 +221,17 @@ def _build_probe(
         environment = scratch / "env"
         _uv_output(["uv", "venv", "--python", "3.14", str(environment)], manifest.parent)
         python = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-        _uv_output(["uv", "pip", "install", "--python", str(python), "--no-editable", "--project", str(manifest.parent), "-r", str(config)], manifest.parent)
+        command = ["uv", "pip", "install", "--python", str(python), "--no-editable", "--project", str(manifest.parent), "-r", str(config)]
+        for constraint in shlex.split(os.environ.get("UV_BUILD_CONSTRAINT", "")):
+            command.extend(["--constraints", constraint])
+        workspace = Path(_uv_output(["uv", "workspace", "dir"], manifest.parent).strip())
+        uv_config = tomllib.loads((workspace / "pyproject.toml").read_text(encoding="utf-8")).get("tool", {}).get("uv", {})
+        configured_constraints = uv_config.get("build-constraint-dependencies", [])
+        if configured_constraints:
+            constraints_file = scratch / "build-constraints.txt"
+            constraints_file.write_text("\n".join(configured_constraints) + "\n", encoding="utf-8")
+            command.extend(["--constraints", str(constraints_file)])
+        _uv_output(command, manifest.parent)
         return _uv_output([str(python), "-I", "-c", probe, *arguments], manifest.parent)
 
 
@@ -248,7 +278,7 @@ def _installed_direct_owners(manifest: Path, build_requirements: tuple[str, ...]
 def _reconcile_python_imports(diagnostics: list[dict[str, Any]], root: Path) -> list[dict[str, Any]]:
     root = root.resolve()
     ownership_by_manifest: dict[tuple[Path, tuple[str, ...] | None], dict[str, list[str]]] = {}
-    environments_by_path: dict[Path, tuple[tuple[str, ...] | None, ...]] = {}
+    environments_by_path: dict[Path, tuple[Path | None, tuple[tuple[str, ...] | None, ...]]] = {}
     remaining = []
     for diagnostic in diagnostics:
         source = _python_import_source(diagnostic, root)
@@ -259,19 +289,23 @@ def _reconcile_python_imports(diagnostics: list[dict[str, Any]], root: Path) -> 
         if module in sys.stdlib_module_names:
             print(f"aislop: verified {path.relative_to(root)}:{diagnostic['line']} import {module} in Python standard library.")
             continue
-        manifest = _dependency_manifest(path, root)
+        if path not in environments_by_path:
+            manifest = _custom_hook_manifest(path, root)
+            environments = _import_environments(path, manifest, root) if manifest is not None else (None,)
+            if environments == (None,):
+                manifest = _dependency_manifest(path, root)
+            environments_by_path[path] = (manifest, environments)
+        manifest, environments = environments_by_path[path]
         if manifest is None:
             remaining.append(diagnostic)
             continue
         owners_by_environment = []
-        if path not in environments_by_path:
-            environments_by_path[path] = _import_environments(path, manifest)
-        for build_requirements in environments_by_path[path]:
+        for build_requirements in environments:
             key = (manifest, build_requirements)
             if key not in ownership_by_manifest:
                 ownership_by_manifest[key] = _installed_direct_owners(manifest, build_requirements)
             owners_by_environment.append(set(ownership_by_manifest[key].get(module, [])))
-        owners = sorted(set.intersection(*owners_by_environment))
+        owners = sorted(set.union(*owners_by_environment)) if all(owners_by_environment) else []
         if owners:
             print(f"aislop: verified {path.relative_to(root)}:{diagnostic['line']} import {module} owned by directly declared distribution(s): {', '.join(owners)}.")
         else:
