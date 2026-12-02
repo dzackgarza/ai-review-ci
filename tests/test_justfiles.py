@@ -2677,7 +2677,7 @@ def test_aislop_distinguishes_hatch_build_hook_ownership(tmp_path: pathlib.Path,
 
 
 
-@pytest.mark.parametrize("case", ["constraint", "discovery-writes", "disabled-unavailable", "nested-requirements", "different-target-owners"])
+@pytest.mark.parametrize("case", ["constraint", "discovery-writes", "disabled-unavailable", "nested-requirements", "different-target-owners", "disabled-hook-unavailable", "symlink-hook", "host-filesystem", "host-environment"])
 def test_aislop_hatch_native_boundary(tmp_path: pathlib.Path, case: str) -> None:
     project = tmp_path / "consumer"
     project.mkdir()
@@ -2701,26 +2701,43 @@ def test_aislop_hatch_native_boundary(tmp_path: pathlib.Path, case: str) -> None
             wheel = _aislop_fixture_wheel(tmp_path, f"qc-{target}-owner", "qc_target_import")
             target_config += f'[tool.hatch.build.targets.{target}]\ndependencies = ["qc-{target}-owner @ {wheel.as_uri()}"]\n'
         hook_dependency = "        from qc_target_import import VALUE\n"
-    elif case == "disabled-unavailable":
+    elif case in {"disabled-unavailable", "disabled-hook-unavailable"}:
         wheel = _aislop_fixture_wheel(tmp_path, "qc-disabled-dependency", "qc_disabled_import")
         requirements.append(f"qc-disabled-dependency @ {wheel.as_uri()}")
-        build_env["HATCH_BUILD_NO_HOOKS"] = "true"
+        if case == "disabled-unavailable":
+            build_env["HATCH_BUILD_NO_HOOKS"] = "true"
     manifest.write_text(
         f'[build-system]\nrequires = {json.dumps(requirements)}\nbuild-backend = "hatchling.build"\n'
         '[project]\nname = "consumer"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n'
         '[tool.hatch.build.hooks.custom]\n'
         f'path = "{hook_path}"\n'
+        + ("enable-by-default = false\n" if case == "disabled-hook-unavailable" else "")
         + target_config
     )
     hook = project / hook_path
     hook.parent.mkdir(exist_ok=True)
     if case == "nested-requirements":
         (hook.parent / "requirements.txt").write_text("# Dependencies of other scripts\n")
+    outside_write = tmp_path / "outside-discovery.txt"
     side_effect = (
         "from pathlib import Path\n"
         'Path(__file__).with_name("generated-at-import.txt").write_text("discovered")\n'
         if case == "discovery-writes" else ""
     )
+    if case == "host-filesystem":
+        side_effect = (
+            "from pathlib import Path\n"
+            f"try:\n    Path({str(outside_write)!r}).write_text('outside')\nexcept OSError as exc:\n    OUTSIDE_ACCESS = type(exc).__name__\n"
+        )
+    if case == "host-environment":
+        side_effect = (
+            "import os\n"
+            "if os.environ.get('AISLOP_TEST_DUMMY_CREDENTIAL') == 'fixture-secret':\n"
+            "    raise RuntimeError('dummy credential was visible during discovery')\n"
+        )
+    if case == "symlink-hook":
+        hook.symlink_to("actual_hook.py")
+        hook = project / "actual_hook.py"
     hook.write_text(
         "from hatchling.builders.hooks.plugin.interface import BuildHookInterface\n"
         + side_effect
@@ -2737,18 +2754,23 @@ def test_aislop_hatch_native_boundary(tmp_path: pathlib.Path, case: str) -> None
         expected_marker = "hook-marker-7.toml" if hook_dependency else "hook-marker.toml"
         if target == "wheel":
             with zipfile.ZipFile(next(dist.glob("*.whl"))) as archive:
-                assert (expected_marker in archive.namelist()) == (case != "disabled-unavailable")
+                assert (expected_marker in archive.namelist()) == (case not in {"disabled-unavailable", "disabled-hook-unavailable"})
         else:
             import tarfile
             with tarfile.open(next(dist.glob("*.tar.gz"))) as archive:
                 assert any(name.endswith("/" + expected_marker) for name in archive.getnames())
     if case == "discovery-writes":
         (project / "generated-at-import.txt").unlink()
-    if case == "disabled-unavailable":
+    if case == "host-filesystem":
+        assert outside_write.read_text() == "outside"
+        outside_write.unlink()
+    if case == "host-environment":
+        build_env["AISLOP_TEST_DUMMY_CREDENTIAL"] = "fixture-secret"
+    if case in {"disabled-unavailable", "disabled-hook-unavailable"}:
         wheel.unlink()
     result = run_just(ROOT / "justfiles" / "shared.just", project, "_aislop", env=build_env | {"QC_TIER": "ambient", "DIFF_COVER_BASE": ""})
     output = result.stdout + result.stderr
-    if case == "disabled-unavailable":
+    if case in {"disabled-unavailable", "disabled-hook-unavailable"}:
         assert result.returncode != 0, output
         assert 'Imports "hatchling"' in output
         assert "could not establish Hatch build requirements" not in output
@@ -2756,6 +2778,40 @@ def test_aislop_hatch_native_boundary(tmp_path: pathlib.Path, case: str) -> None
         assert result.returncode == 0, output
         assert "import hatchling owned by directly declared distribution(s): hatchling" in output
     assert not (project / "generated-at-import.txt").exists()
+    assert not outside_write.exists()
+
+def test_aislop_hatch_shared_hook_requires_each_manifest(tmp_path: pathlib.Path) -> None:
+    project = tmp_path / "consumer"
+    nested = project / "nested"
+    nested.mkdir(parents=True)
+    wheel = _aislop_fixture_wheel(tmp_path, "qc-shared-owner", "qc_shared_import")
+    for directory, name, script, requirements in (
+        (project, "consumer", "nested/hatch_build.py", ["hatchling>=1.27,<2"]),
+        (nested, "nested", "hatch_build.py", ["hatchling>=1.27,<2", f"qc-shared-owner @ {wheel.as_uri()}"]),
+    ):
+        (directory / f"{name}.py").write_text("VALUE = 7\n")
+        (directory / "pyproject.toml").write_text(
+            f'[build-system]\nrequires = {json.dumps(requirements)}\nbuild-backend = "hatchling.build"\n'
+            f'[project]\nname = "{name}"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n'
+            f'[tool.hatch.build.hooks.custom]\npath = "{script}"\n'
+        )
+    (nested / "hatch_build.py").write_text(
+        "from hatchling.builders.hooks.plugin.interface import BuildHookInterface\n"
+        "class CustomBuildHook(BuildHookInterface):\n"
+        "    def initialize(self, version, build_data):\n"
+        "        from qc_shared_import import VALUE\n"
+        '        build_data["force_include"][self.root + "/pyproject.toml"] = f"hook-marker-{VALUE}.toml"\n'
+    )
+    for directory in (project, nested):
+        result = subprocess.run(["uv", "build", "--wheel", "--out-dir", str(tmp_path / directory.name)], cwd=directory, capture_output=True, text=True, check=False)
+        if directory == nested:
+            assert result.returncode == 0, result.stdout + result.stderr
+        else:
+            assert result.returncode != 0
+            assert "No module named 'qc_shared_import'" in result.stdout + result.stderr
+    result = run_just(ROOT / "justfiles" / "shared.just", project, "_aislop", env=os.environ | {"QC_TIER": "ambient", "DIFF_COVER_BASE": ""})
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert 'Imports "qc_shared_import"' in result.stdout + result.stderr
 
 def test_aislop_surfaces_warnings_without_blocking(tmp_path: pathlib.Path) -> None:
     project = tmp_path / "aislop-project"
