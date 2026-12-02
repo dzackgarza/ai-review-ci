@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { MAX_RETRIES, MAX_SALVAGES, buildObjective, handOff, parseNext, redact, retryAction, selectModel, superviseGoal } from "./itree-worker"
+import { buildObjective, handOff, parseNext, redact, retryAction, selectModel, superviseGoal } from "./itree-worker"
 
 const issue = { repo: "dzackgarza/example", number: 42, title: "Fix parser", url: "https://github.com/dzackgarza/example/issues/42" }
 
@@ -66,7 +66,7 @@ describe("retryAction", () => {
   })
 
   test("a stop after the last retry wedges the goal", () => {
-    expect(retryAction(MAX_RETRIES, 60)).toEqual({ kind: "wedged" })
+    expect(retryAction(4, 60)).toEqual({ kind: "wedged" })
   })
 })
 
@@ -124,8 +124,8 @@ describe("stop policy against a real OpenCode service whose provider returns 402
 
     expect(outcome.kind).toBe("handoff")
     const paused = readFileSync(join(artifacts, "events.ndjson"), "utf8").split("\n").filter((line) => line.includes('"status":"paused"')).map((line) => JSON.parse(line).data.sessionID)
-    expect(paused.length).toBe((MAX_SALVAGES + 1) * (MAX_RETRIES + 1))
-    expect(new Set(paused).size).toBe(MAX_SALVAGES + 1)
+    expect(paused.length).toBe(20)
+    expect(new Set(paused).size).toBe(4)
     writeFileSync(join(work, "draft.txt"), "unfinished\n")
     const outputs = join(root, "github-output")
     writeFileSync(outputs, "")

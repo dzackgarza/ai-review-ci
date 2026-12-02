@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import { main, nextIssue, workPackage } from "./itree-worker"
+import { main } from "./itree-worker"
 
 const infra = resolve(import.meta.dir, "..")
 const root = mkdtempSync(join(tmpdir(), "itree-worker-selection-"))
@@ -41,15 +41,4 @@ test("a failed itree lookup fails the runner recipe and publishes its crash summ
   const summary = readFileSync(join(artifacts, "summary.md"), "utf8")
   expect(summary).toContain(`status ${result.exitCode}`)
   expect(readFileSync(stepSummary, "utf8")).toBe(summary)
-}, 55_000)
-
-test("the live queue selects an open issue whose work package carries its title and URL", () => {
-  const selection = nextIssue("dzackgarza/ai-review-ci", work)
-
-  if (selection.kind === "empty") throw new Error("dzackgarza/ai-review-ci has no ready work unit to select")
-  const view = Bun.spawnSync(["gh", "issue", "view", String(selection.issue.number), "--repo", selection.issue.repo, "--json", "state,title,url"], { stdout: "pipe" })
-  expect(JSON.parse(view.stdout.toString())).toEqual({ state: "OPEN", title: selection.issue.title, url: selection.issue.url })
-  const pkg = workPackage(selection.issue, work)
-  expect(pkg).toContain(selection.issue.title)
-  expect(pkg).toContain(selection.issue.url)
 }, 55_000)

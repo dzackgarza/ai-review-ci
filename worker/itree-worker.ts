@@ -216,14 +216,6 @@ function classify(goal: Goal, issue: Issue, branch: string, cwd: string): Stop |
   return { kind: "complete-without-pr", reason: "the goal was judged complete without an open pull request" }
 }
 
-export function nextIssue(repo: string, cwd: string): QueueSelection {
-  return parseNext(repo, run(["itree", "next", "--json", repo], cwd))
-}
-
-export function workPackage(issue: Issue, cwd: string): string {
-  return run(["itree", "work", `${issue.repo}#${issue.number}`], cwd)
-}
-
 export async function main(argv: ReadonlyArray<string>): Promise<number> {
   const { values } = parseArgs({
     args: [...argv],
@@ -248,7 +240,7 @@ export async function main(argv: ReadonlyArray<string>): Promise<number> {
   if (config.artifactDir.startsWith(config.target)) throw new Error(`--artifact-dir must be outside ${config.target}`)
   mkdirSync(config.artifactDir, { recursive: true })
   const secrets = SECRET_ENV_NAMES.map((name) => process.env[name] ?? "")
-  const selection = nextIssue(config.repo, config.target)
+  const selection = parseNext(config.repo, run(["itree", "next", "--json", config.repo], config.target))
   writeFileSync(join(config.artifactDir, "selected-issue.json"), JSON.stringify(selection, null, 2))
   if (selection.kind === "empty") {
     writeSummary(config, `## itree worker\n\nNo ready work unit in ${config.repo}.\n`)
@@ -263,7 +255,7 @@ export async function main(argv: ReadonlyArray<string>): Promise<number> {
     return 0
   }
   const packagePath = join(config.artifactDir, "work-package.md")
-  writeFileSync(packagePath, workPackage(issue, config.target))
+  writeFileSync(packagePath, run(["itree", "work", `${issue.repo}#${issue.number}`], config.target))
   const objective = buildObjective(issue, packagePath, branch, state)
   writeFileSync(join(config.artifactDir, "objective.md"), objective)
   const outcome = await superviseGoal(config, issue, branch, objective, secrets)
