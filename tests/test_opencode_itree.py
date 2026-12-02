@@ -309,7 +309,9 @@ def test_real_gh_issue_adapters_stage_a_summary_when_github_rejects_them(tmp_pat
                 backend.close_issue(issue, export)
 
     assert failure.value.code == 1
-    assert f"gh issue {operation} failed" in (artifacts / "summary.md").read_text(encoding="utf-8")
+    summary = (artifacts / "summary.md").read_text(encoding="utf-8")
+    assert f"gh issue {operation} failed" in summary
+    assert "Could not resolve to a Repository" in summary
 
 
 def _live_export(tmp_path: Path) -> ArtifactExportContext:
