@@ -32,9 +32,9 @@ check: _normalize
 check-skill-links:
     uv run tool-artifacts/scripts/check_skill_links.py
 
-[doc("Run one literal pytest file or exact node with prepared tools and a 60-second default budget.")]
+[doc("Run one literal test file or exact case (pytest for .py, bun test for .ts) with a 60-second default budget.")]
 test-file file test_case="":
-    @python3 "{{repo}}/scripts/test-focus.py" --runner pytest --file {{quote(file)}} {{if test_case == "" { "" } else { "--case " + quote(test_case) }}}
+    @python3 "{{repo}}/scripts/test-focus.py" --runner {{if file =~ '\.ts$' { "bun" } else { "pytest" } }} --file {{quote(file)}} {{if test_case == "" { "" } else { "--case " + quote(test_case) }}}
 
 [doc("Commit gate: supported staged-source syntax; no behavioral tests.")]
 test-commit:
