@@ -147,7 +147,8 @@ same path, found by running the gate and reading its output, is `#409`.
   complete suite, mypy, clippy, formatting, complexity, performance, slop, or
   PR policy checks.
 - The pre-commit hook first requires an open Spec Kit workflow run in the working tree, in every
-  repository. `scripts/check_open_run.py` owns the check and
+  repository. A commit with `SPECKIT_TRIVIAL=1` in its environment declares a trivial task and
+  passes with no run. `scripts/check_open_run.py` owns the check and
   `specs/001-commit-run-gate/spec.md` gives its requirements.
 - A successful hook run also prints the hook's agent directive: pre-commit prints
   `hooks/pre-commit.md` and pre-push prints `hooks/pre-push.md` from the ai vault

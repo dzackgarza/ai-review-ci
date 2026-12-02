@@ -38,14 +38,30 @@ The global instructions say that an edit of the shared workflow definitions or t
 1. **Given** the repository at `$HOME/ai` with no run and one staged file under `spec-kit/workflows/`, **When** the commit hook runs, **Then** it succeeds.
 2. **Given** the same repository with a second staged file outside `spec-kit/workflows/`, **When** the commit hook runs, **Then** it fails.
 
+---
+
+### User Story 3 - A trivial task needs no run (Priority: P2)
+
+The global instructions say that a trivial task takes no run and no reviewer, and they define "trivial". Only the agent can judge that, so the agent declares it: a commit with `SPECKIT_TRIVIAL=1` in its environment passes with no run. The refusal names this declaration.
+
+**Why this priority**: Without it the gate forces a workflow on a one-line edit.
+
+**Independent Test**: Run the commit hook in a repository that has no run. It fails and prints the declaration. Run it again with `SPECKIT_TRIVIAL=1`. It succeeds.
+
+**Acceptance Scenarios**:
+
+1. **Given** a repository with no workflow run, **When** the commit hook runs with `SPECKIT_TRIVIAL=1`, **Then** it succeeds.
+2. **Given** the same repository, **When** the commit hook runs with no declaration, **Then** it fails, and its output gives the declaration.
+
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
 - **FR-001**: The shared commit hook MUST fail when the repository's working tree holds no workflow run with a status other than `completed` or `aborted`.
-- **FR-002**: On that failure the hook MUST print the reason, the command that starts or recovers a run, and the path of the workflow runbook.
+- **FR-002**: On that failure the hook MUST print the reason, the command that starts or recovers a run, the declaration of FR-006, and the path of the workflow runbook.
 - **FR-003**: The hook MUST apply FR-001 in every repository where it runs, before the test that decides whether the syntax checks apply.
 - **FR-004**: The hook MUST pass FR-001 for a commit in the repository at `$HOME/ai` when every staged path is under `spec-kit/workflows/`.
+- **FR-006**: The hook MUST pass FR-001 when the environment of the commit holds `SPECKIT_TRIVIAL=1`.
 - **FR-005**: The check MUST read the run state from the files of the working tree. It MUST NOT start the Spec Kit command-line program.
 
 ## Assumptions

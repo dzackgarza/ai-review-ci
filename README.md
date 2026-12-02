@@ -84,7 +84,7 @@ This prepares the central scanner environment; commit and push execution then us
 just install-global-hooks
 ```
 
-The pre-commit hook first requires an open Spec Kit workflow run in the working tree: a run in `.specify/workflows/runs/` whose status is not `completed` or `aborted`. With no open run it refuses the commit and prints the `speckit-flow start` command. `scripts/check_open_run.py` owns this check. For QC the pre-commit hook then runs exactly the repository's `just test-commit`, and the pre-push hook runs exactly its `just test-push`. The installed `ai-review-ci local-check --scope staged|push` command parses the candidate Git index at commit and outgoing refs at push.
+The pre-commit hook first requires an open Spec Kit workflow run in the working tree: a run in `.specify/workflows/runs/` whose status is not `completed` or `aborted`. With no open run it refuses the commit and prints the `speckit-flow start` command. A commit with `SPECKIT_TRIVIAL=1` in its environment declares a trivial task and passes with no run. `scripts/check_open_run.py` owns this check. For QC the pre-commit hook then runs exactly the repository's `just test-commit`, and the pre-push hook runs exactly its `just test-push`. The installed `ai-review-ci local-check --scope staged|push` command parses the candidate Git index at commit and outgoing refs at push.
 Install it once with `uv tool install --editable /path/to/ai-review-ci`. Existing central profiles delegate through `scripts/local-check.py` to the same package implementation.
 Both interfaces retain Git's temporary index and pre-push ref input.
 CI still delegates to the complete declared profile.
