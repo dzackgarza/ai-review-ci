@@ -369,7 +369,7 @@ def test_execute_worker_embeds_work_package_commits_and_pushes_to_origin(
         (cwd / "delivered.txt").write_text(f"{marker}\n", encoding="utf-8")
         _git(cwd, "add", "delivered.txt")
         _git(cwd, "commit", "-qm", f"feat: deliver {marker}")
-        _write_report(prompt, "complete", f"Delivered {marker}.")
+        _write_report(prompt, "complete", f"Delivered {marker}.\nKey: {env['OPENCODE_API_KEY']}")
         return AgentTurnResult(exit_code=0, stdout=f"used {env['OPENCODE_API_KEY']}", stderr="")
 
     def list_models(_cwd: Path, export: ArtifactExportContext) -> str:
@@ -422,8 +422,9 @@ def test_execute_worker_embeds_work_package_commits_and_pushes_to_origin(
     assert "dzackgarza/example#245" in summary_file.read_text(encoding="utf-8")
     head = _git(work, "rev-parse", "HEAD").stdout.strip()
     (number, report, comment, token_seen), = recorded
-    assert (number, report, token_seen) == (245, ReportComplete(f"Delivered {token}."), gh_token)
+    assert (number, report, token_seen) == (245, ReportComplete(f"Delivered {token}.\nKey: ***"), gh_token)
     assert f"Delivered {token}." in comment and head[:7] in comment
+    assert api_key not in comment
     retained = "".join(path.read_text(encoding="utf-8") for path in artifacts.iterdir())
     assert api_key not in retained
     assert gh_token not in retained
