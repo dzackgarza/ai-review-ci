@@ -313,7 +313,7 @@ ai-review-ci check-tripwire-index
 
 ## Shared OpenCode `itree` worker workflow
 
-Governed repositories can call `.github/workflows/_opencode.yml` on a schedule or `workflow_dispatch` to run OpenCode on the next ready `itree` work-unit issue in preorder:
+Governed repositories can call `.github/workflows/_opencode.yml` on a schedule or through `workflow_dispatch`. Each run gives the next ready `itree` work-unit issue to OpenCode's built-in goal mode:
 
 ```yaml
 name: Issue worker
@@ -326,13 +326,37 @@ jobs:
     uses: dzackgarza/ai-review-ci/.github/workflows/_opencode.yml@main
     permissions:
       contents: write
+      pull-requests: write
       issues: write
+      actions: write
     with:
       profile: python
 ```
 
-The reusable workflow inherits caller permissions (`contents: write` and `issues: write` for `publish_mode: push`, or `contents: read` and `issues: read` for `publish_mode: local`; add `pull-requests: write` only when caller workflows require pull-request mutations). It queries `itree next --json <owner/repo>` (exiting `0` without starting an agent session when no ready open work unit exists), fetches the complete issue contract and comments via `itree work <owner/repo>#<number>`, selects the first `opencode/*` model from the credential-free catalog of `opencode models --standalone` when `model` is `auto` (or validates an explicit `model` input, with optional `opencode_api_key` secret), and runs `opencode run --standalone --auto`. After each turn it verifies exit code `0`, fast-forward ancestry from the starting `HEAD`, at least one new commit, an empty `git status --porcelain --untracked-files=all`, and an issue report that the agent writes outside the checkout (first line `complete` or `in-progress`, then a Markdown progress comment); premature or failed turns trigger `--continue` up to `max_attempts` (`1..10`, default `3`) and fail nonzero if unresolved. `turn_timeout_seconds` is `60..5400`, and `max_attempts × turn_timeout_seconds` must not exceed 5400 s of the 120-minute job. The checkout keeps no credentials and the agent turn's environment holds no `GH_TOKEN` or `GITHUB_TOKEN`; the worker's own `itree` calls, its final `git push`, and its `gh issue comment` and `gh issue close` calls use the token. The agent runs as the same user as the worker, so this does not stop an agent that reads the worker process's environment. The worker writes its prompts, redacted attempt logs, `attempts.jsonl`, `changes.patch`, `worktree.diff` and `summary.md` straight into the uploaded artifact directory, on success and on failure. CI installs the pinned OpenCode 2 release through `just -f ci/runner.just setup-opencode`.
-Under `publish_mode: push` (default), verified commits are pushed to the target branch, the worker posts the report as an issue comment (`issues: write`), and it closes the issue when the report says `complete`, so the next run selects the next work unit; `publish_mode: local` retains commits and uploaded artifacts without pushing.
+The reusable workflow inherits these caller permissions:
+
+| Permission | Use |
+| --- | --- |
+| `contents: write` | the agent and the handoff push the issue branch |
+| `pull-requests: write` | the agent opens the pull request |
+| `issues: write` | the handoff comments on the issue |
+| `actions: write` | the handoff dispatches the next run, so the caller needs `workflow_dispatch` |
+
+The worker, `worker/itree-worker.ts`, does these steps:
+
+1. It runs `itree next --json <owner/repo>`. If no work unit is ready, it exits `0`.
+2. It writes the `itree work` package (issue body, comments and ancestor context) to the artifact directory.
+3. It checks out the branch `itree/<number>`. If that branch is on origin, the agent continues from the earlier work. If the branch already has an open pull request, the worker exits `0`.
+4. It starts a private `opencode serve` and sets a `/goal`. The goal is met when the work is pushed to `itree/<number>` and an open pull request has `Closes #<number>`.
+5. It follows the goal state through the OpenCode API (`rpc.opencode.goal.changed`). The run succeeds when the goal is `complete` and the pull request is open.
+
+A stop is a paused goal (for example, a provider failure or three stalled rounds), or a complete goal without an open pull request. The worker resumes the goal after each stop, with a delay of 60 s, 120 s, then 240 s. After the fourth stop, or after 330 minutes, the worker hands off:
+
+- it commits all changes as a WIP commit and pushes `itree/<number>`;
+- it comments on the issue with the branch name and the stop reason;
+- it starts a new run of the caller workflow, which continues from the branch.
+
+`model: auto` takes the first enabled, non-deprecated free `opencode` model from the server's model catalog. An explicit `provider/model` must be in that catalog. The optional secret `opencode_api_key` becomes `OPENCODE_API_KEY`. The uploaded artifact holds `selected-issue.json`, `work-package.md`, `objective.md`, the redacted `events.ndjson` and `summary.md`. CI installs the pinned OpenCode 2 release through `just -f ci/runner.just setup-opencode`.
 
 ## Repository layout
 
@@ -346,6 +370,7 @@ scaffolds/                      root justfiles installed into consumers
 src/ai_review_ci/               installer, doctor, gates, labels, and tripwires
 tool-configs/                   central deterministic tool configuration
 tool-artifacts/                 scripts and rules used by QC recipes
+worker/                         OpenCode goal-mode itree worker (Bun)
 ```
 
 The policy index lives in [`automated-reviews`](https://github.com/dzackgarza/automated-reviews).

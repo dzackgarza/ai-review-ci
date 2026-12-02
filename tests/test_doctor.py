@@ -385,7 +385,7 @@ def test_doctor_checks_every_reusable_workflow_job(tmp_path: pathlib.Path) -> No
         "    with: {model: auto, bogus: 1}\n"
         "  opencode-valid:\n"
         "    uses: dzackgarza/ai-review-ci/.github/workflows/_opencode.yml@main\n"
-        "    with: {profile: python, publish_mode: push, max_attempts: 3}\n"
+        "    with: {profile: python, model: auto}\n"
         "  valid-optional:\n"
         "    uses: dzackgarza/ai-review-ci/.github/workflows/_qc.yml@main\n"
         "    with: {tier: ambient, profile: python, run_gh_boundary: false}\n"

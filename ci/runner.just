@@ -108,21 +108,18 @@ check-app-boot profile:
       --target "{{control_repo}}" \
       --profile "{{profile}}"
 
-[doc("Select the next ready itree issue and run OpenCode until clean committed work lands.")]
+[doc("Select the next ready itree issue and drive an OpenCode goal until a pull request closes it or the work is handed off.")]
 run-itree-worker:
     #!/usr/bin/env bash
     set -uo pipefail
     mkdir -p "${WORKER_ARTIFACT_DIR}"
     stderr_log="${WORKER_ARTIFACT_DIR}/worker-stderr.log"
-    uv run --project {{infra}} ai-review-ci run-itree-worker \
+    bun run "{{infra}}/worker/itree-worker.ts" \
       --repo "${GITHUB_REPOSITORY}" \
       --target "{{control_repo}}" \
       --artifact-dir "${WORKER_ARTIFACT_DIR}" \
       --model "${WORKER_MODEL}" \
-      --max-attempts "${WORKER_MAX_ATTEMPTS}" \
-      --turn-timeout-seconds "${WORKER_TURN_TIMEOUT_SECONDS}" \
-      --publish-mode "${WORKER_PUBLISH_MODE}" \
-      --branch "${GITHUB_REF_NAME}" 2> "$stderr_log"
+      --caller-workflow-ref "${WORKER_CALLER_WORKFLOW_REF}" 2> "$stderr_log"
     status=$?
     cat "$stderr_log" >&2
     if (( status != 0 )) && [ ! -s "${WORKER_ARTIFACT_DIR}/summary.md" ]; then
