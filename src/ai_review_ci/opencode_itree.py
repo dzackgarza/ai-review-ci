@@ -17,7 +17,8 @@ from pydantic import BaseModel, ConfigDict, Field
 PublishMode = Literal["push", "local"]
 SessionStepMode = Literal["initial", "continue"]
 AncestryState = Literal["ancestor", "diverged"]
-AttemptOutcome = Literal["committed", "agent_failed", "non_fast_forward", "dirty_tree", "no_commit"]
+AttemptOutcome = Literal["committed", "agent_failed", "non_fast_forward", "dirty_tree", "no_commit", "missing_report"]
+ISSUE_REPORT_NAME = "issue-report.md"
 
 SECRET_ENV_NAMES = ("GH_TOKEN", "GITHUB_TOKEN", "OPENCODE_API_KEY")
 AGENT_EXCLUDED_ENV_NAMES = ("GH_TOKEN", "GITHUB_TOKEN", "VIRTUAL_ENV")
@@ -40,6 +41,7 @@ class ContinuationPromptSection(BaseModel):
     reason_non_fast_forward: str = Field(min_length=1)
     reason_no_commit: str = Field(min_length=1)
     reason_dirty_tree: str = Field(min_length=1)
+    reason_missing_report: str = Field(min_length=1)
 
 
 class SummaryPromptSection(BaseModel):
@@ -48,6 +50,7 @@ class SummaryPromptSection(BaseModel):
     committed: str = Field(min_length=1)
     exhausted: str = Field(min_length=1)
     empty_queue: str = Field(min_length=1)
+    issue_comment: str = Field(min_length=1)
 
 
 class PromptTemplates(BaseModel):
@@ -112,8 +115,40 @@ class TurnNoCommit:
     head: str
 
 
-IncompleteTurn = TurnAgentFailed | TurnNonFastForward | TurnDirtyTree | TurnNoCommit
-TurnVerification = TurnCommitted | IncompleteTurn
+@dataclass(frozen=True)
+class TurnMissingReport:
+    head: str
+    reason: str
+
+
+@dataclass(frozen=True)
+class ReportComplete:
+    comment: str
+
+
+@dataclass(frozen=True)
+class ReportInProgress:
+    comment: str
+
+
+@dataclass(frozen=True)
+class ReportMissing:
+    reason: str
+
+
+IssueReport = ReportComplete | ReportInProgress
+ReportReading = IssueReport | ReportMissing
+
+
+@dataclass(frozen=True)
+class TurnReported:
+    head: str
+    commit_count: int
+    report: IssueReport
+
+
+IncompleteTurn = TurnAgentFailed | TurnNonFastForward | TurnDirtyTree | TurnNoCommit | TurnMissingReport
+TurnVerification = TurnCommitted | TurnAgentFailed | TurnNonFastForward | TurnDirtyTree | TurnNoCommit
 
 
 @dataclass(frozen=True)
@@ -157,6 +192,7 @@ class WorkerBackend:
     fetch_work_package: Callable[[str, Path, ArtifactExportContext], str]
     list_models: Callable[[Path, ArtifactExportContext], str]
     run_turn: Callable[[Path, Mapping[str, str], str, SessionStepMode, str, int], AgentTurnResult]
+    record_issue_report: Callable[[SelectedIssue, IssueReport, str, ArtifactExportContext], None]
 
 
 def load_prompt_templates() -> PromptTemplates:
@@ -329,15 +365,36 @@ def opencode_run_command(model: str, mode: SessionStepMode, turn_timeout_seconds
             assert_never(unreachable)
 
 
-def build_initial_prompt(issue: SelectedIssue, work_package: str, templates: PromptTemplates) -> str:
+def build_initial_prompt(issue: SelectedIssue, work_package: str, templates: PromptTemplates, report_path: Path) -> str:
     issue_ref = f"{issue.repo}#{issue.number}"
     return templates.initial.template.format(
         issue_ref=issue_ref,
         repo=issue.repo,
         title=issue.title,
         html_url=issue.html_url,
+        report_path=report_path,
         work_package=work_package.rstrip(),
     )
+
+
+def parse_issue_report(text: str) -> ReportReading:
+    status, _, comment = text.partition("\n")
+    body = comment.strip()
+    if not body:
+        return ReportMissing("the report has no progress comment after its status line")
+    match status.strip():
+        case "complete":
+            return ReportComplete(body)
+        case "in-progress":
+            return ReportInProgress(body)
+        case other:
+            return ReportMissing(f"the first line must be `complete` or `in-progress` (got {other!r})")
+
+
+def read_issue_report(report_path: Path) -> ReportReading:
+    if not report_path.is_file():
+        return ReportMissing("no report file was written")
+    return parse_issue_report(report_path.read_text(encoding="utf-8", errors="replace"))
 
 
 def _dirty_suffix(status_lines: tuple[str, ...]) -> str:
@@ -383,6 +440,12 @@ def _continuation_reason(
                 max_attempts=max_attempts,
                 entries=entries,
             )
+        case TurnMissingReport(reason=reason):
+            return section.reason_missing_report.format(
+                previous_attempt=previous_attempt,
+                max_attempts=max_attempts,
+                reason=reason,
+            )
         case _ as unreachable:
             assert_never(unreachable)
 
@@ -395,6 +458,7 @@ def build_continuation_prompt(
     start_head: str,
     attempt: int,
     max_attempts: int,
+    report_path: Path,
 ) -> str:
     issue_ref = f"{issue.repo}#{issue.number}"
     reason = _continuation_reason(incomplete, templates, attempt - 1, max_attempts)
@@ -405,6 +469,7 @@ def build_continuation_prompt(
         reason=reason,
         title=issue.title,
         start_head=start_head,
+        report_path=report_path,
     )
 
 
@@ -418,6 +483,8 @@ def _attempt_outcome(incomplete: IncompleteTurn) -> AttemptOutcome:
             return "dirty_tree"
         case TurnNoCommit():
             return "no_commit"
+        case TurnMissingReport():
+            return "missing_report"
         case _ as unreachable:
             assert_never(unreachable)
 
@@ -497,6 +564,35 @@ def _cli_run_turn(
     return AgentTurnResult(exit_code=proc.returncode, stdout=proc.stdout, stderr=proc.stderr)
 
 
+def _cli_record_issue_report(
+    issue: SelectedIssue,
+    report: IssueReport,
+    comment: str,
+    export: ArtifactExportContext,
+) -> None:
+    body_path = export.artifact_dir / "issue-comment.md"
+    body_path.write_text(comment, encoding="utf-8")
+    number = str(issue.number)
+    _run_staged_checked(
+        ["gh", "issue", "comment", number, "--repo", issue.repo, "--body-file", str(body_path)],
+        export.artifact_dir,
+        export,
+        "gh issue comment",
+    )
+    match report:
+        case ReportComplete():
+            _run_staged_checked(
+                ["gh", "issue", "close", number, "--repo", issue.repo, "--reason", "completed"],
+                export.artifact_dir,
+                export,
+                "gh issue close",
+            )
+        case ReportInProgress():
+            return
+        case _ as unreachable:
+            assert_never(unreachable)
+
+
 def cli_worker_backend() -> WorkerBackend:
     return WorkerBackend(
         fetch_next_json=lambda repo, cwd, export: _run_staged_checked(
@@ -512,6 +608,7 @@ def cli_worker_backend() -> WorkerBackend:
             ["opencode", "models", "--standalone"], cwd, export, "opencode models"
         ),
         run_turn=_cli_run_turn,
+        record_issue_report=_cli_record_issue_report,
     )
 
 
@@ -528,6 +625,7 @@ def _run_attempt(
     prompt: str,
     turn_timeout_seconds: int,
 ) -> int:
+    (artifact_dir / ISSUE_REPORT_NAME).unlink(missing_ok=True)
     (artifact_dir / f"prompt-attempt-{attempt}.md").write_text(prompt, encoding="utf-8")
     turn = backend.run_turn(target, env, model, mode, prompt, turn_timeout_seconds)
     log_text = (
@@ -619,11 +717,25 @@ def _finish_committed_turn(
     chosen_model: str,
     start_head: str,
     attempt: int,
-    verification: TurnCommitted,
+    verification: TurnReported,
+    backend: WorkerBackend,
 ) -> None:
     issue_ref = f"{selection.repo}#{selection.number}"
     _write_change_evidence(repo_root, export, start_head)
     _publish_commits(config.publish_mode, config.branch, repo_root, export)
+    comment = templates.summaries.issue_comment.format(
+        comment=verification.report.comment,
+        start_short=start_head[:7],
+        head_short=verification.head[:7],
+        branch=config.branch,
+    )
+    match config.publish_mode:
+        case "push":
+            backend.record_issue_report(selection, verification.report, comment, export)
+        case "local":
+            (export.artifact_dir / "issue-comment.md").write_text(comment, encoding="utf-8")
+        case _ as unreachable:
+            assert_never(unreachable)
     summary = templates.summaries.committed.format(
         issue_ref=issue_ref,
         title=selection.title,
@@ -636,9 +748,43 @@ def _finish_committed_turn(
         head_short=verification.head[:7],
         publish_mode=config.publish_mode,
         branch=config.branch,
+        report_status=_report_status(verification.report),
     )
     _write_summary(export, summary)
     print(f"Completed {issue_ref} in {attempt} attempt(s) at {verification.head}.")
+
+
+def _report_status(report: IssueReport) -> str:
+    match report:
+        case ReportComplete():
+            return "complete"
+        case ReportInProgress():
+            return "in-progress"
+        case _ as unreachable:
+            assert_never(unreachable)
+
+
+def _verify_turn(
+    repo_root: Path,
+    start_head: str,
+    exit_code: int,
+    export: ArtifactExportContext,
+) -> TurnReported | IncompleteTurn:
+    verification = _inspect_worktree(repo_root, start_head, exit_code, export)
+    match verification:
+        case TurnCommitted(head=head, commit_count=count):
+            reading = read_issue_report(export.artifact_dir / ISSUE_REPORT_NAME)
+            match reading:
+                case ReportComplete() | ReportInProgress():
+                    return TurnReported(head=head, commit_count=count, report=reading)
+                case ReportMissing(reason=reason):
+                    return TurnMissingReport(head=head, reason=reason)
+                case _ as unreachable_reading:
+                    assert_never(unreachable_reading)
+        case TurnAgentFailed() | TurnNonFastForward() | TurnDirtyTree() | TurnNoCommit():
+            return verification
+        case _ as unreachable:
+            assert_never(unreachable)
 
 
 def _execute_issue_attempts(
@@ -677,7 +823,8 @@ def _execute_issue_attempts(
 
     records: list[AttemptRecord] = []
     turn_env = agent_env(base_env)
-    prompt = build_initial_prompt(selection, work_package, templates)
+    report_path = config.artifact_dir / ISSUE_REPORT_NAME
+    prompt = build_initial_prompt(selection, work_package, templates, report_path)
     for attempt in range(1, config.max_attempts + 1):
         step_mode: SessionStepMode = "initial" if attempt == 1 else "continue"
         exit_code = _run_attempt(
@@ -692,9 +839,9 @@ def _execute_issue_attempts(
             prompt=prompt,
             turn_timeout_seconds=config.turn_timeout_seconds,
         )
-        verification = _inspect_worktree(repo_root, start_head, exit_code, export)
+        verification = _verify_turn(repo_root, start_head, exit_code, export)
         match verification:
-            case TurnCommitted():
+            case TurnReported():
                 records.append(AttemptRecord(attempt, step_mode, exit_code, verification.head, "committed"))
                 _write_attempts_jsonl(config.artifact_dir, records)
                 _finish_committed_turn(
@@ -707,9 +854,12 @@ def _execute_issue_attempts(
                     start_head=start_head,
                     attempt=attempt,
                     verification=verification,
+                    backend=backend,
                 )
                 return
-            case (TurnAgentFailed() | TurnNonFastForward() | TurnDirtyTree() | TurnNoCommit()) as incomplete:
+            case (
+                TurnAgentFailed() | TurnNonFastForward() | TurnDirtyTree() | TurnNoCommit() | TurnMissingReport()
+            ) as incomplete:
                 outcome = _attempt_outcome(incomplete)
                 records.append(AttemptRecord(attempt, step_mode, exit_code, incomplete.head, outcome))
                 _write_attempts_jsonl(config.artifact_dir, records)
@@ -721,6 +871,7 @@ def _execute_issue_attempts(
                         start_head=start_head,
                         attempt=attempt + 1,
                         max_attempts=config.max_attempts,
+                        report_path=report_path,
                     )
             case _ as unreachable:
                 assert_never(unreachable)
