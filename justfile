@@ -56,6 +56,11 @@ ambient:
 test-gh-boundary:
     just -f {{repo}}/justfiles/python.just -d . test-gh-boundary
 
+[doc("Provision OpenCode CLI on CI runners for real-boundary worker tests.")]
+setup-ci:
+    curl -fsSL https://opencode.ai/install | bash
+    printf '%s\n' "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+
 [doc("Install the complete QC enforcement surface into a target repo.")]
 install repo branch profile target=".":
     uv run ai-review-ci install --target {{target}} --repo {{repo}} --branch {{branch}} --profile {{profile}}

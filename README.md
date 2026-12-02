@@ -327,12 +327,11 @@ jobs:
     permissions:
       contents: write
       issues: write
-      pull-requests: write
     with:
       profile: python
 ```
 
-The reusable workflow queries `itree next --json <owner/repo>` (exiting `0` without starting an agent session when no ready open work unit exists), fetches the complete issue contract and comments via `itree work <owner/repo>#<number>`, selects an active free `opencode/*` model from `opencode models --standalone` when `model` is `auto` (or validates an explicit `model` input, with optional `opencode_api_key` secret), and runs `opencode run --standalone --auto`. After each turn it verifies that `HEAD` advanced and `git status --porcelain --untracked-files=all` is empty; premature exits with zero commits or dirty files trigger `--continue` up to `max_attempts` (`1..10`, default `3`) and fail nonzero if unresolved.
+The reusable workflow inherits caller permissions (`contents: write` and `issues: write` for `publish_mode: push`, or `contents: read` and `issues: read` for `publish_mode: local`; add `pull-requests: write` only when caller workflows require pull-request mutations). It queries `itree next --json <owner/repo>` (exiting `0` without starting an agent session when no ready open work unit exists), fetches the complete issue contract and comments via `itree work <owner/repo>#<number>`, selects an active free `opencode/*` model from `opencode models --standalone` when `model` is `auto` (or validates an explicit `model` input, with optional `opencode_api_key` secret), and runs `opencode run --standalone --auto`. After each turn it verifies exit code `0`, fast-forward ancestry from the starting `HEAD`, at least one new commit, and an empty `git status --porcelain --untracked-files=all`; premature or failed turns trigger `--continue` up to `max_attempts` (`1..10`, default `3`) and fail nonzero if unresolved.
 Under `publish_mode: push` (default), verified commits are pushed to the target branch; `publish_mode: local` retains commits and uploaded artifacts without pushing.
 
 ## Repository layout

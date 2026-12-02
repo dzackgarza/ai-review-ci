@@ -1,20 +1,23 @@
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from importlib.resources import files
 import json
 import os
+from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
-from collections.abc import Mapping
-from dataclasses import dataclass
-from pathlib import Path
 from tempfile import mkdtemp
-from typing import Literal, NoReturn
+import tomllib
+from typing import Literal, NoReturn, assert_never
 
 from pydantic import BaseModel, ConfigDict, Field
 
 PublishMode = Literal["push", "local"]
 SessionStepMode = Literal["initial", "continue"]
-AttemptOutcome = Literal["committed", "no_commit", "dirty_tree"]
+AncestryState = Literal["ancestor", "diverged"]
+AttemptOutcome = Literal["committed", "agent_failed", "non_fast_forward", "dirty_tree", "no_commit"]
 
 PREFERRED_FREE_MODELS = (
     "opencode/big-pickle",
@@ -23,6 +26,38 @@ PREFERRED_FREE_MODELS = (
 )
 REPO_SLUG_PATTERN = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 BRANCH_NAME_PATTERN = re.compile(r"^[A-Za-z0-9._/-]+$")
+
+
+class InitialPromptSection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    template: str = Field(min_length=1)
+
+
+class ContinuationPromptSection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    template: str = Field(min_length=1)
+    reason_agent_failed: str = Field(min_length=1)
+    reason_non_fast_forward: str = Field(min_length=1)
+    reason_no_commit: str = Field(min_length=1)
+    reason_dirty_tree: str = Field(min_length=1)
+
+
+class SummaryPromptSection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    committed: str = Field(min_length=1)
+    exhausted: str = Field(min_length=1)
+    empty_queue: str = Field(min_length=1)
+
+
+class PromptTemplates(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    initial: InitialPromptSection
+    continuation: ContinuationPromptSection
+    summaries: SummaryPromptSection
 
 
 class NextIssuePayload(BaseModel):
@@ -56,8 +91,16 @@ class TurnCommitted:
 
 
 @dataclass(frozen=True)
-class TurnNoCommit:
+class TurnAgentFailed:
     head: str
+    exit_code: int
+    status_lines: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class TurnNonFastForward:
+    head: str
+    start_head: str
 
 
 @dataclass(frozen=True)
@@ -66,7 +109,13 @@ class TurnDirtyTree:
     status_lines: tuple[str, ...]
 
 
-TurnVerification = TurnCommitted | TurnNoCommit | TurnDirtyTree
+@dataclass(frozen=True)
+class TurnNoCommit:
+    head: str
+
+
+IncompleteTurn = TurnAgentFailed | TurnNonFastForward | TurnDirtyTree | TurnNoCommit
+TurnVerification = TurnCommitted | IncompleteTurn
 
 
 @dataclass(frozen=True)
@@ -97,6 +146,27 @@ class ArtifactExportContext:
     heading: str
 
 
+@dataclass(frozen=True)
+class AgentTurnResult:
+    exit_code: int
+    stdout: str
+    stderr: str
+
+
+@dataclass(frozen=True)
+class WorkerBackend:
+    fetch_next_json: Callable[[str, Path, ArtifactExportContext], str]
+    fetch_empty_status: Callable[[str, Path, ArtifactExportContext], str]
+    fetch_work_package: Callable[[str, Path, ArtifactExportContext], str]
+    list_models: Callable[[Path, ArtifactExportContext], str]
+    run_turn: Callable[[Path, Mapping[str, str], str, SessionStepMode, str, int], AgentTurnResult]
+
+
+def load_prompt_templates() -> PromptTemplates:
+    raw_toml = (files("ai_review_ci") / "templates" / "opencode_itree_prompts.toml").read_text(encoding="utf-8")
+    return PromptTemplates.model_validate(tomllib.loads(raw_toml))
+
+
 def _fail(message: str) -> NoReturn:
     print(f"FATAL: {message}", file=sys.stderr)
     sys.exit(1)
@@ -111,6 +181,9 @@ def _fail_staged(message: str, export: ArtifactExportContext) -> NoReturn:
 
 def _sanitized_env(base_env: Mapping[str, str]) -> dict[str, str]:
     cleaned = dict(base_env)
+    venv_bin = str(Path(sys.prefix) / "bin")
+    existing_path = cleaned["PATH"] if "PATH" in cleaned else ""
+    cleaned["PATH"] = f"{venv_bin}:{existing_path}" if existing_path else venv_bin
     if "OPENCODE_API_KEY" in cleaned and cleaned["OPENCODE_API_KEY"].strip() == "":
         del cleaned["OPENCODE_API_KEY"]
     return cleaned
@@ -126,6 +199,9 @@ def _run_checked(args: list[str], cwd: Path, env: Mapping[str, str], label: str)
 
 
 def _run_staged_checked(args: list[str], cwd: Path, export: ArtifactExportContext, label: str) -> str:
+    search_path = export.env["PATH"] if "PATH" in export.env else ""
+    if shutil.which(args[0], path=search_path) is None:
+        _fail_staged(f"{label} failed: executable {args[0]!r} not found on PATH", export)
     result = subprocess.run(args, cwd=cwd, env=export.env, text=True, capture_output=True, check=False)
     if result.returncode != 0:
         detail = (result.stderr.strip() or result.stdout.strip()).splitlines()
@@ -158,7 +234,7 @@ def _auto_free_candidates(available: list[str]) -> list[str]:
     return ranked if ranked else all_free
 
 
-def _select_staged_model(requested_model: str, catalog_stdout: str, export: ArtifactExportContext) -> str:
+def select_staged_model(requested_model: str, catalog_stdout: str, export: ArtifactExportContext) -> str:
     available = _nonempty_lines(catalog_stdout)
     if requested_model != "auto":
         if requested_model not in available:
@@ -170,13 +246,12 @@ def _select_staged_model(requested_model: str, catalog_stdout: str, export: Arti
     return candidates[0]
 
 
-def classify_worktree(
+def _classify_ancestor_worktree(
     start_head: str,
     current_head: str,
     commit_count: int,
-    porcelain_stdout: str,
+    dirty: tuple[str, ...],
 ) -> TurnVerification:
-    dirty = tuple(line for line in porcelain_stdout.splitlines() if line.strip())
     if dirty:
         return TurnDirtyTree(head=current_head, status_lines=dirty)
     if current_head == start_head or commit_count < 1:
@@ -184,72 +259,185 @@ def classify_worktree(
     return TurnCommitted(head=current_head, commit_count=commit_count)
 
 
-def build_initial_prompt(issue: SelectedIssue, work_package: str) -> str:
-    issue_ref = f"{issue.repo}#{issue.number}"
-    return (
-        f"# Autonomous Issue Assignment: {issue_ref}\n\n"
-        f"- Repository: `{issue.repo}`\n"
-        f"- Issue: `{issue_ref}` — {issue.title}\n"
-        f"- URL: {issue.html_url}\n\n"
-        "You are running inside an automated CI worker checked out at the repository root.\n"
-        f"You MUST work on `{issue_ref}` now and deliver verified, committed repository changes before exiting.\n\n"
-        "Mandatory execution rules:\n"
-        "1. Read `AGENTS.md`, `README.md`, `CONTRIBUTING.md`, and `justfile` before editing.\n"
-        "2. Do not ask the user questions, do not stop after analysis or planning prose, and do not list 'next steps' instead of executing them.\n"
-        "3. Implement the required changes for this issue, run focused verification "
-        "(`just test-file ...` or the repository's focused check), and stage and commit "
-        "all intended work with `git commit`.\n"
-        "4. Before exiting, ensure `HEAD` has advanced with at least one commit and `git status --porcelain --untracked-files=all` is completely empty.\n\n"
-        "## Verbatim `itree work` Package\n\n"
-        f"{work_package.rstrip()}\n"
+def classify_worktree(
+    start_head: str,
+    current_head: str,
+    commit_count: int,
+    porcelain_stdout: str,
+    *,
+    exit_code: int,
+    ancestry: AncestryState,
+) -> TurnVerification:
+    dirty = tuple(filter(bool, porcelain_stdout.splitlines()))
+    if exit_code != 0:
+        return TurnAgentFailed(head=current_head, exit_code=exit_code, status_lines=dirty)
+    match ancestry:
+        case "diverged":
+            return TurnNonFastForward(head=current_head, start_head=start_head)
+        case "ancestor":
+            return _classify_ancestor_worktree(start_head, current_head, commit_count, dirty)
+        case _ as unreachable:
+            assert_never(unreachable)
+
+
+def opencode_run_command(model: str, mode: SessionStepMode, turn_timeout_seconds: int) -> tuple[str, ...]:
+    base = (
+        "timeout",
+        "--kill-after=10",
+        str(turn_timeout_seconds),
+        "opencode",
+        "run",
+        "--standalone",
+        "--auto",
+        "--model",
+        model,
     )
+    match mode:
+        case "initial":
+            return base
+        case "continue":
+            return (*base, "--continue")
+        case _ as unreachable:
+            assert_never(unreachable)
+
+
+def build_initial_prompt(issue: SelectedIssue, work_package: str, templates: PromptTemplates) -> str:
+    issue_ref = f"{issue.repo}#{issue.number}"
+    return templates.initial.template.format(
+        issue_ref=issue_ref,
+        repo=issue.repo,
+        title=issue.title,
+        html_url=issue.html_url,
+        work_package=work_package.rstrip(),
+    )
+
+
+def _dirty_suffix(status_lines: tuple[str, ...]) -> str:
+    if not status_lines:
+        return ""
+    joined = "\n".join(f"  {line}" for line in status_lines)
+    return f"\nRemaining working-tree entries:\n{joined}"
+
+
+def _continuation_reason(
+    incomplete: IncompleteTurn,
+    templates: PromptTemplates,
+    previous_attempt: int,
+    max_attempts: int,
+) -> str:
+    section = templates.continuation
+    match incomplete:
+        case TurnAgentFailed(head=head, exit_code=code, status_lines=lines):
+            return section.reason_agent_failed.format(
+                previous_attempt=previous_attempt,
+                max_attempts=max_attempts,
+                exit_code=code,
+                head=head,
+                dirty_suffix=_dirty_suffix(lines),
+            )
+        case TurnNonFastForward(head=head, start_head=start_head):
+            return section.reason_non_fast_forward.format(
+                previous_attempt=previous_attempt,
+                max_attempts=max_attempts,
+                start_head=start_head,
+                head=head,
+            )
+        case TurnNoCommit(head=head):
+            return section.reason_no_commit.format(
+                previous_attempt=previous_attempt,
+                max_attempts=max_attempts,
+                head=head,
+            )
+        case TurnDirtyTree(status_lines=lines):
+            entries = "\n".join(f"  {line}" for line in lines)
+            return section.reason_dirty_tree.format(
+                previous_attempt=previous_attempt,
+                max_attempts=max_attempts,
+                entries=entries,
+            )
+        case _ as unreachable:
+            assert_never(unreachable)
 
 
 def build_continuation_prompt(
     issue: SelectedIssue,
-    verification: TurnNoCommit | TurnDirtyTree,
+    incomplete: IncompleteTurn,
+    templates: PromptTemplates,
+    *,
+    start_head: str,
     attempt: int,
     max_attempts: int,
-    agent_exit_code: int,
 ) -> str:
     issue_ref = f"{issue.repo}#{issue.number}"
-    if isinstance(verification, TurnNoCommit):
-        reason = (
-            f"Attempt {attempt - 1}/{max_attempts} exited (status {agent_exit_code}) with `HEAD` unchanged at `{verification.head}` and zero commits created.\n"
-            "Stopping at investigation, planning, or summary output is rejected."
-        )
-    else:
-        entries = "\n".join(f"  {line}" for line in verification.status_lines)
-        reason = (
-            f"Attempt {attempt - 1}/{max_attempts} exited (status {agent_exit_code}) leaving uncommitted or untracked working-tree entries:\n"
-            f"{entries}\n"
-            "Leaving a dirty working tree is rejected."
-        )
-    return (
-        f"# Continuation Required for {issue_ref} (Attempt {attempt}/{max_attempts})\n\n"
-        f"{reason}\n\n"
-        f"Continue working on `{issue_ref}` ({issue.title}) right now:\n"
-        "- Complete any unfinished implementation and focused verification.\n"
-        "- Stage and commit intended repository changes with `git commit`, and remove any temporary scratch files.\n"
-        "- Verify `git log` shows your new commit(s) and `git status --porcelain --untracked-files=all` is empty before finishing.\n"
+    reason = _continuation_reason(incomplete, templates, attempt - 1, max_attempts)
+    return templates.continuation.template.format(
+        issue_ref=issue_ref,
+        attempt=attempt,
+        max_attempts=max_attempts,
+        reason=reason,
+        title=issue.title,
+        start_head=start_head,
     )
 
 
-def _inspect_worktree(target: Path, start_head: str, env: Mapping[str, str]) -> TurnVerification:
-    current_head = _run_checked(["git", "rev-parse", "HEAD"], target, env, "git rev-parse HEAD").strip()
-    count_raw = _run_checked(
+def _attempt_outcome(incomplete: IncompleteTurn) -> AttemptOutcome:
+    match incomplete:
+        case TurnAgentFailed():
+            return "agent_failed"
+        case TurnNonFastForward():
+            return "non_fast_forward"
+        case TurnDirtyTree():
+            return "dirty_tree"
+        case TurnNoCommit():
+            return "no_commit"
+        case _ as unreachable:
+            assert_never(unreachable)
+
+
+def _check_ancestry(target: Path, start_head: str, current_head: str, export: ArtifactExportContext) -> AncestryState:
+    proc = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", start_head, current_head],
+        cwd=target,
+        env=export.env,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    if proc.returncode == 0:
+        return "ancestor"
+    if proc.returncode == 1:
+        return "diverged"
+    _fail_staged(f"git merge-base failed (exit {proc.returncode}): {proc.stderr.strip()}", export)
+
+
+def _inspect_worktree(
+    target: Path,
+    start_head: str,
+    exit_code: int,
+    export: ArtifactExportContext,
+) -> TurnVerification:
+    current_head = _run_staged_checked(["git", "rev-parse", "HEAD"], target, export, "git rev-parse HEAD").strip()
+    ancestry = _check_ancestry(target, start_head, current_head, export)
+    count_raw = _run_staged_checked(
         ["git", "rev-list", "--count", f"{start_head}..HEAD"],
         target,
-        env,
+        export,
         "git rev-list",
     ).strip()
-    porcelain = _run_checked(
+    porcelain = _run_staged_checked(
         ["git", "status", "--porcelain", "--untracked-files=all"],
         target,
-        env,
+        export,
         "git status",
     )
-    return classify_worktree(start_head, current_head, int(count_raw), porcelain)
+    return classify_worktree(
+        start_head,
+        current_head,
+        int(count_raw),
+        porcelain,
+        exit_code=exit_code,
+        ancestry=ancestry,
+    )
 
 
 def _export_artifacts(staging: Path, artifact_dir: Path, env: Mapping[str, str]) -> None:
@@ -265,8 +453,40 @@ def _export_artifacts(staging: Path, artifact_dir: Path, env: Mapping[str, str])
             handle.write(summary_path.read_text(encoding="utf-8"))
 
 
+def _cli_run_turn(
+    target: Path,
+    env: Mapping[str, str],
+    model: str,
+    mode: SessionStepMode,
+    prompt: str,
+    turn_timeout_seconds: int,
+) -> AgentTurnResult:
+    cmd = list(opencode_run_command(model, mode, turn_timeout_seconds))
+    proc = subprocess.run(cmd, cwd=target, env=env, input=prompt, text=True, capture_output=True, check=False)
+    return AgentTurnResult(exit_code=proc.returncode, stdout=proc.stdout, stderr=proc.stderr)
+
+
+def cli_worker_backend() -> WorkerBackend:
+    return WorkerBackend(
+        fetch_next_json=lambda repo, cwd, export: _run_staged_checked(
+            ["itree", "next", "--json", repo], cwd, export, "itree next --json"
+        ),
+        fetch_empty_status=lambda repo, cwd, export: _run_staged_checked(
+            ["itree", "next", repo], cwd, export, "itree next"
+        ),
+        fetch_work_package=lambda issue_ref, cwd, export: _run_staged_checked(
+            ["itree", "work", issue_ref], cwd, export, "itree work"
+        ),
+        list_models=lambda cwd, export: _run_staged_checked(
+            ["opencode", "models", "--standalone"], cwd, export, "opencode models"
+        ),
+        run_turn=_cli_run_turn,
+    )
+
+
 def _run_attempt(
     *,
+    backend: WorkerBackend,
     target: Path,
     staging: Path,
     env: Mapping[str, str],
@@ -277,23 +497,13 @@ def _run_attempt(
     turn_timeout_seconds: int,
 ) -> int:
     (staging / f"prompt-attempt-{attempt}.md").write_text(prompt, encoding="utf-8")
-    cmd = [
-        "timeout",
-        "--kill-after=10",
-        str(turn_timeout_seconds),
-        "opencode",
-        "run",
-        "--standalone",
-        "--auto",
-        "--model",
-        model,
-    ]
-    if mode == "continue":
-        cmd.append("--continue")
-    proc = subprocess.run(cmd, cwd=target, env=env, input=prompt, text=True, capture_output=True, check=False)
-    log_text = f"attempt={attempt} mode={mode} model={model} exit_code={proc.returncode}\n--- stdout ---\n{proc.stdout}\n--- stderr ---\n{proc.stderr}\n"
+    turn = backend.run_turn(target, env, model, mode, prompt, turn_timeout_seconds)
+    log_text = (
+        f"attempt={attempt} mode={mode} model={model} exit_code={turn.exit_code}\n"
+        f"--- stdout ---\n{turn.stdout}\n--- stderr ---\n{turn.stderr}\n"
+    )
     (staging / f"attempt-{attempt}.log").write_text(log_text, encoding="utf-8")
-    return proc.returncode
+    return turn.exit_code
 
 
 def _write_attempts_jsonl(staging: Path, records: list[AttemptRecord]) -> None:
@@ -339,11 +549,27 @@ def _prepare_staging(target: Path, env: Mapping[str, str]) -> tuple[Path, Path]:
     return repo_root, Path(mkdtemp(prefix="run-", dir=scratch_parent))
 
 
+def _publish_commits(publish_mode: PublishMode, branch: str, repo_root: Path, export: ArtifactExportContext) -> None:
+    match publish_mode:
+        case "push":
+            _run_staged_checked(
+                ["git", "push", "origin", f"HEAD:refs/heads/{branch}"],
+                repo_root,
+                export,
+                "git push",
+            )
+        case "local":
+            return
+        case _ as unreachable:
+            assert_never(unreachable)
+
+
 def _finish_committed_turn(
     *,
     repo_root: Path,
     export: ArtifactExportContext,
     config: WorkerConfig,
+    templates: PromptTemplates,
     selection: SelectedIssue,
     chosen_model: str,
     start_head: str,
@@ -360,20 +586,19 @@ def _finish_committed_turn(
         "git format-patch",
     )
     (export.staging / "changes.patch").write_text(patch, encoding="utf-8")
-    if config.publish_mode == "push":
-        _run_staged_checked(
-            ["git", "push", "origin", f"HEAD:refs/heads/{config.branch}"],
-            repo_root,
-            export,
-            "git push",
-        )
-    summary = (
-        f"## OpenCode itree worker (`{issue_ref}`)\n\n"
-        f"- Issue: [{issue_ref} — {selection.title}]({selection.html_url})\n"
-        f"- Model: `{chosen_model}`\n"
-        f"- Attempts used: {attempt}/{config.max_attempts}\n"
-        f"- Commits produced: {verification.commit_count} (`{start_head[:7]}..{verification.head[:7]}`)\n"
-        f"- Publish mode: `{config.publish_mode}` (`{config.branch}`)\n"
+    _publish_commits(config.publish_mode, config.branch, repo_root, export)
+    summary = templates.summaries.committed.format(
+        issue_ref=issue_ref,
+        title=selection.title,
+        html_url=selection.html_url,
+        model=chosen_model,
+        attempt=attempt,
+        max_attempts=config.max_attempts,
+        commit_count=verification.commit_count,
+        start_short=start_head[:7],
+        head_short=verification.head[:7],
+        publish_mode=config.publish_mode,
+        branch=config.branch,
     )
     (export.staging / "summary.md").write_text(summary, encoding="utf-8")
     _export_artifacts(export.staging, config.artifact_dir, export.env)
@@ -385,6 +610,8 @@ def _execute_issue_attempts(
     staging: Path,
     env: Mapping[str, str],
     config: WorkerConfig,
+    backend: WorkerBackend,
+    templates: PromptTemplates,
     selection: SelectedIssue,
 ) -> None:
     issue_ref = f"{selection.repo}#{selection.number}"
@@ -408,16 +635,17 @@ def _execute_issue_attempts(
         + "\n",
         encoding="utf-8",
     )
-    work_package = _run_staged_checked(["itree", "work", issue_ref], repo_root, export, "itree work")
-    catalog = _run_staged_checked(["opencode", "models", "--standalone"], repo_root, export, "opencode models")
-    chosen_model = _select_staged_model(config.model, catalog, export)
+    work_package = backend.fetch_work_package(issue_ref, repo_root, export)
+    catalog = backend.list_models(repo_root, export)
+    chosen_model = select_staged_model(config.model, catalog, export)
     start_head = _run_staged_checked(["git", "rev-parse", "HEAD"], repo_root, export, "git rev-parse HEAD").strip()
 
     records: list[AttemptRecord] = []
-    prompt = build_initial_prompt(selection, work_package)
+    prompt = build_initial_prompt(selection, work_package, templates)
     for attempt in range(1, config.max_attempts + 1):
         step_mode: SessionStepMode = "initial" if attempt == 1 else "continue"
         exit_code = _run_attempt(
+            backend=backend,
             target=repo_root,
             staging=staging,
             env=env,
@@ -427,37 +655,84 @@ def _execute_issue_attempts(
             prompt=prompt,
             turn_timeout_seconds=config.turn_timeout_seconds,
         )
-        verification = _inspect_worktree(repo_root, start_head, env)
-        if isinstance(verification, TurnCommitted):
-            records.append(AttemptRecord(attempt, step_mode, exit_code, verification.head, "committed"))
-            _finish_committed_turn(
-                repo_root=repo_root,
-                export=export,
-                config=config,
-                selection=selection,
-                chosen_model=chosen_model,
-                start_head=start_head,
-                attempt=attempt,
-                verification=verification,
-                records=records,
-            )
-            return
-        outcome: AttemptOutcome = "no_commit" if isinstance(verification, TurnNoCommit) else "dirty_tree"
-        records.append(AttemptRecord(attempt, step_mode, exit_code, verification.head, outcome))
-        if attempt < config.max_attempts:
-            prompt = build_continuation_prompt(selection, verification, attempt + 1, config.max_attempts, exit_code)
+        verification = _inspect_worktree(repo_root, start_head, exit_code, export)
+        match verification:
+            case TurnCommitted():
+                records.append(AttemptRecord(attempt, step_mode, exit_code, verification.head, "committed"))
+                _finish_committed_turn(
+                    repo_root=repo_root,
+                    export=export,
+                    config=config,
+                    templates=templates,
+                    selection=selection,
+                    chosen_model=chosen_model,
+                    start_head=start_head,
+                    attempt=attempt,
+                    verification=verification,
+                    records=records,
+                )
+                return
+            case (TurnAgentFailed() | TurnNonFastForward() | TurnDirtyTree() | TurnNoCommit()) as incomplete:
+                outcome = _attempt_outcome(incomplete)
+                records.append(AttemptRecord(attempt, step_mode, exit_code, incomplete.head, outcome))
+                if attempt < config.max_attempts:
+                    prompt = build_continuation_prompt(
+                        selection,
+                        incomplete,
+                        templates,
+                        start_head=start_head,
+                        attempt=attempt + 1,
+                        max_attempts=config.max_attempts,
+                    )
+            case _ as unreachable:
+                assert_never(unreachable)
 
     _write_attempts_jsonl(staging, records)
     final_outcome = records[-1].outcome
-    failure_summary = (
-        f"## OpenCode itree worker failed (`{issue_ref}`)\n\n"
-        f"- Issue: [{issue_ref} — {selection.title}]({selection.html_url})\n"
-        f"- Model: `{chosen_model}`\n"
-        f"- Attempts exhausted: {config.max_attempts}/{config.max_attempts} (last outcome: `{final_outcome}`)\n"
+    failure_summary = templates.summaries.exhausted.format(
+        issue_ref=issue_ref,
+        title=selection.title,
+        html_url=selection.html_url,
+        model=chosen_model,
+        max_attempts=config.max_attempts,
+        final_outcome=final_outcome,
     )
     (staging / "summary.md").write_text(failure_summary, encoding="utf-8")
     _export_artifacts(staging, config.artifact_dir, env)
     _fail(f"OpenCode exhausted {config.max_attempts} attempt(s) on {issue_ref} without clean committed work ({final_outcome})")
+
+
+def execute_worker(
+    config: WorkerConfig,
+    backend: WorkerBackend,
+    base_env: Mapping[str, str],
+    *,
+    target: Path,
+) -> None:
+    _validate_inputs(config)
+    templates = load_prompt_templates()
+    env = _sanitized_env(base_env)
+    repo_root, staging = _prepare_staging(target, env)
+    queue_export = ArtifactExportContext(
+        staging=staging,
+        artifact_dir=config.artifact_dir,
+        env=env,
+        heading=f"OpenCode itree worker failed (`{config.repo}`)",
+    )
+    raw_next = backend.fetch_next_json(config.repo, repo_root, queue_export)
+    selection = parse_next_issue(config.repo, raw_next)
+    match selection:
+        case EmptyQueue():
+            human_status = backend.fetch_empty_status(config.repo, repo_root, queue_export).strip()
+            (staging / "selected-issue.json").write_text(json.dumps({"status": "empty"}, indent=2) + "\n", encoding="utf-8")
+            summary = templates.summaries.empty_queue.format(repo=config.repo, human_status=human_status)
+            (staging / "summary.md").write_text(summary, encoding="utf-8")
+            _export_artifacts(staging, config.artifact_dir, env)
+            print(human_status)
+        case SelectedIssue():
+            _execute_issue_attempts(repo_root, staging, env, config, backend, templates, selection)
+        case _ as unreachable:
+            assert_never(unreachable)
 
 
 def run_itree_worker(
@@ -481,23 +756,4 @@ def run_itree_worker(
         publish_mode=publish_mode,
         artifact_dir=artifact_dir.resolve(),
     )
-    _validate_inputs(config)
-    env = _sanitized_env(os.environ)
-    repo_root, staging = _prepare_staging(target, env)
-    queue_export = ArtifactExportContext(
-        staging=staging,
-        artifact_dir=config.artifact_dir,
-        env=env,
-        heading=f"OpenCode itree worker failed (`{repo}`)",
-    )
-    raw_next = _run_staged_checked(["itree", "next", "--json", repo], repo_root, queue_export, "itree next --json")
-    selection = parse_next_issue(repo, raw_next)
-    if isinstance(selection, EmptyQueue):
-        human_status = _run_staged_checked(["itree", "next", repo], repo_root, queue_export, "itree next").strip()
-        (staging / "selected-issue.json").write_text(json.dumps({"status": "empty"}, indent=2) + "\n", encoding="utf-8")
-        summary = f"## OpenCode itree worker (`{repo}`)\n\nNo ready work unit selected.\n\n```text\n{human_status}\n```\n"
-        (staging / "summary.md").write_text(summary, encoding="utf-8")
-        _export_artifacts(staging, config.artifact_dir, env)
-        print(human_status)
-        return
-    _execute_issue_attempts(repo_root, staging, env, config, selection)
+    execute_worker(config, cli_worker_backend(), os.environ, target=target)

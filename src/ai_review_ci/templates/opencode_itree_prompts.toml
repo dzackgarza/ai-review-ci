@@ -1,0 +1,65 @@
+[initial]
+template = """# Autonomous Issue Assignment: {issue_ref}
+
+- Repository: `{repo}`
+- Issue: `{issue_ref}` — {title}
+- URL: {html_url}
+
+You are running inside an automated CI worker checked out at the repository root.
+You MUST work on `{issue_ref}` now and deliver verified, committed repository changes before exiting.
+
+Mandatory execution rules:
+1. Read `AGENTS.md`, `README.md`, `CONTRIBUTING.md`, `justfile`, and `.specify/memory/constitution.md` (when present) before editing.
+2. Follow the repository's mandatory Spec Kit workflow (`speckit-flow`) and contribution rules where governed.
+3. Do not ask the user questions, do not stop after analysis or planning prose, and do not list next steps instead of executing them.
+4. Implement the required changes for this issue, run focused verification (`just test-file ...` or the repository's focused check), and create forward commits with `git commit` without amending or rewriting starting history.
+5. Before exiting, ensure `HEAD` is a fast-forward descendant of the starting revision with at least one new commit and `git status --porcelain --untracked-files=all` is completely empty.
+
+## Verbatim `itree work` Package
+
+{work_package}
+"""
+
+[continuation]
+template = """# Continuation Required for {issue_ref} (Attempt {attempt}/{max_attempts})
+
+{reason}
+
+Continue working on `{issue_ref}` ({title}) right now:
+- Follow `AGENTS.md` and `speckit-flow` to complete unfinished implementation and focused verification.
+- Commit intended repository changes forward on top of `{start_head}` with `git commit` (never rewrite starting history), and remove temporary scratch files.
+- Verify `git merge-base --is-ancestor {start_head} HEAD`, `git log {start_head}..HEAD` shows your commit(s), and `git status --porcelain --untracked-files=all` is empty before exiting with status 0.
+"""
+reason_agent_failed = """Attempt {previous_attempt}/{max_attempts} exited nonzero (status {exit_code}) at `{head}`.{dirty_suffix}
+Nonzero agent termination is rejected even if intermediate commits exist."""
+reason_non_fast_forward = """Attempt {previous_attempt}/{max_attempts} rewrote history so starting commit `{start_head}` is no longer an ancestor of `HEAD` (`{head}`).
+History must remain append-only forward commits on top of `{start_head}`."""
+reason_no_commit = """Attempt {previous_attempt}/{max_attempts} exited (status 0) with `HEAD` unchanged at `{head}` and zero commits created.
+Stopping at investigation, planning, or summary output is rejected."""
+reason_dirty_tree = """Attempt {previous_attempt}/{max_attempts} exited (status 0) leaving uncommitted or untracked working-tree entries:
+{entries}
+Leaving a dirty working tree is rejected."""
+
+[summaries]
+committed = """## OpenCode itree worker (`{issue_ref}`)
+
+- Issue: [{issue_ref} — {title}]({html_url})
+- Model: `{model}`
+- Attempts used: {attempt}/{max_attempts}
+- Commits produced: {commit_count} (`{start_short}..{head_short}`)
+- Publish mode: `{publish_mode}` (`{branch}`)
+"""
+exhausted = """## OpenCode itree worker failed (`{issue_ref}`)
+
+- Issue: [{issue_ref} — {title}]({html_url})
+- Model: `{model}`
+- Attempts exhausted: {max_attempts}/{max_attempts} (last outcome: `{final_outcome}`)
+"""
+empty_queue = """## OpenCode itree worker (`{repo}`)
+
+No ready work unit selected.
+
+```text
+{human_status}
+```
+"""

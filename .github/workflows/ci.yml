@@ -17,6 +17,7 @@ jobs:
     with:
       tier: test-ci
       profile: python
+      setup_recipe: setup-ci
   sage-syntax-boundary:
     runs-on: ubuntu-latest
     container: ghcr.io/dzackgarza/sage:develop
