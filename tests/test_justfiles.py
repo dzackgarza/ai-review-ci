@@ -2545,7 +2545,7 @@ def test_aislop_resolves_python_import_ownership(tmp_path: pathlib.Path, mode: s
         assert (project / "uv.lock").read_bytes() == lock_before
 
 
-@pytest.mark.parametrize("location", ["configured-hook", "runtime", "unconfigured-hook", "transitive-build", "inactive-build", "explicit-hook", "hatch-file", "hatch-override", "requested-runtime", "hook-dependency", "requested-feature", "inherited-feature", "uv-source", "uv-workspace", "uv-workspace-inherited-path", "hook-enabled", "hooks-enabled", "hooks-disabled", "hooks-disabled-precedence"])
+@pytest.mark.parametrize("location", ["configured-hook", "runtime", "unconfigured-hook", "transitive-build", "inactive-build", "explicit-hook", "hatch-file", "hatch-override", "requested-runtime", "hook-dependency", "requested-feature", "inherited-feature", "uv-source", "uv-workspace", "uv-workspace-inherited-path", "dynamic-hook", "uv-index", "hook-enabled", "hooks-enabled", "hooks-disabled", "hooks-disabled-precedence"])
 def test_aislop_distinguishes_hatch_build_hook_ownership(tmp_path: pathlib.Path, location: str) -> None:
     caller = tmp_path / "consumer"
     project = caller / "mcp-server"
@@ -2555,9 +2555,10 @@ def test_aislop_distinguishes_hatch_build_hook_ownership(tmp_path: pathlib.Path,
     requirements = ["hatchling>=1.27,<2"]
     if location == "inactive-build":
         requirements.append("packaging; python_version < '3.0'")
-    if location in {"uv-source", "uv-workspace-inherited-path"}:
+    if location in {"uv-source", "uv-workspace-inherited-path", "uv-index", "dynamic-hook"}:
         wheel = _aislop_fixture_wheel(tmp_path, "qc-fixture-distribution", "qc_fixture_import")
-        requirements.append("qc-fixture-distribution")
+        if location != "dynamic-hook":
+            requirements.append("qc-fixture-distribution")
     if location == "uv-workspace":
         requirements.append("qc-fixture-distribution")
     config = (
@@ -2609,6 +2610,12 @@ def test_aislop_distinguishes_hatch_build_hook_ownership(tmp_path: pathlib.Path,
         else:
             workspace += f"""members = ["consumer/mcp-server"]\n[tool.uv.sources]\nqc-fixture-distribution = [{{ path = "{wheel.name}", marker = "python_version >= '3.14'" }}]\n"""
         (tmp_path / "pyproject.toml").write_text(workspace)
+    if location == "uv-index":
+        index = tmp_path / "simple" / "qc-fixture-distribution"
+        index.mkdir(parents=True)
+        (index / wheel.name).write_bytes(wheel.read_bytes())
+        (index / "index.html").write_text(f'<a href="{wheel.name}">{wheel.name}</a>')
+        config += f'[[tool.uv.index]]\nname = "public"\nurl = "https://pypi.org/simple"\n[[tool.uv.index]]\nname = "fixture"\nurl = "{index.parent.as_uri()}"\ndefault = true\n'
     if location in {"hook-enabled", "hooks-enabled"}:
         config += 'enable-by-default = false\n'
     activation = {
@@ -2626,28 +2633,35 @@ def test_aislop_distinguishes_hatch_build_hook_ownership(tmp_path: pathlib.Path,
     if location in {"transitive-build", "inactive-build"}:
         dependency_import = "from packaging.version import Version\n"
         marker_name = 'f"hook-marker-{Version(\'1\')}.toml"'
-    elif location in {"requested-runtime", "hook-dependency", "requested-feature", "inherited-feature", "uv-source", "uv-workspace", "uv-workspace-inherited-path"}:
+    elif location in {"requested-runtime", "hook-dependency", "requested-feature", "inherited-feature", "uv-source", "uv-workspace", "uv-workspace-inherited-path", "dynamic-hook", "uv-index"}:
         dependency_import = "from qc_fixture_import import VALUE\n"
         marker_name = 'f"hook-marker-{VALUE}.toml"'
     else:
         marker_name = repr(marker_name)
+    declaration = ""
+    initialize_import = ""
+    if location == "dynamic-hook":
+        declaration = f'    def dependencies(self):\n        return ["qc-fixture-distribution @ {wheel.as_uri()}"]\n'
+        initialize_import = "        " + dependency_import
     (project / hook_path).parent.mkdir(exist_ok=True)
     (project / hook_path).write_text(
         hook_import
-        + dependency_import
+        + ("" if initialize_import else dependency_import)
         + '\nclass CustomBuildHook(BuildHookInterface):\n'
+        + declaration
         + '    def initialize(self, version, build_data):\n'
+        + initialize_import
         + f'        build_data["force_include"][self.root + "/pyproject.toml"] = {marker_name}\n'
     )
     build = subprocess.run(["uv", "build", "--wheel", "--out-dir", str(tmp_path / "dist")], cwd=project, env=build_env, capture_output=True, text=True, check=False)
     assert build.returncode == 0, build.stdout + build.stderr
     wheel = next((tmp_path / "dist").glob("*.whl"))
     with zipfile.ZipFile(wheel) as archive:
-        expected_marker = ("hook-marker-7.toml" if location in {"requested-runtime", "hook-dependency", "requested-feature", "inherited-feature", "uv-source", "uv-workspace", "uv-workspace-inherited-path"} else "hook-marker-1.toml") if dependency_import else "hook-marker.toml"
+        expected_marker = ("hook-marker-7.toml" if location in {"requested-runtime", "hook-dependency", "requested-feature", "inherited-feature", "uv-source", "uv-workspace", "uv-workspace-inherited-path", "dynamic-hook", "uv-index"} else "hook-marker-1.toml") if dependency_import else "hook-marker.toml"
         assert (expected_marker in archive.namelist()) == (location not in {"unconfigured-hook", "hatch-override", "hooks-disabled", "hooks-disabled-precedence"})
     result = run_just(ROOT / "justfiles" / "shared.just", caller, "_aislop", env=build_env | {"QC_TIER": "ambient", "DIFF_COVER_BASE": ""})
     output = result.stdout + result.stderr
-    if location in {"configured-hook", "explicit-hook", "hatch-file", "requested-runtime", "hook-dependency", "requested-feature", "inherited-feature", "uv-source", "uv-workspace", "uv-workspace-inherited-path", "hook-enabled", "hooks-enabled"}:
+    if location in {"configured-hook", "explicit-hook", "hatch-file", "requested-runtime", "hook-dependency", "requested-feature", "inherited-feature", "uv-source", "uv-workspace", "uv-workspace-inherited-path", "dynamic-hook", "uv-index", "hook-enabled", "hooks-enabled"}:
         assert result.returncode == 0, output
         assert "import hatchling owned by directly declared distribution(s): hatchling" in output
         if dependency_import:
