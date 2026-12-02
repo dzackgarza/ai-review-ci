@@ -620,7 +620,6 @@ def _finish_committed_turn(
     start_head: str,
     attempt: int,
     verification: TurnCommitted,
-    records: list[AttemptRecord],
 ) -> None:
     issue_ref = f"{selection.repo}#{selection.number}"
     _write_change_evidence(repo_root, export, start_head)
@@ -708,7 +707,6 @@ def _execute_issue_attempts(
                     start_head=start_head,
                     attempt=attempt,
                     verification=verification,
-                    records=records,
                 )
                 return
             case (TurnAgentFailed() | TurnNonFastForward() | TurnDirtyTree() | TurnNoCommit()) as incomplete:
