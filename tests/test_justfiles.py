@@ -2494,14 +2494,14 @@ def _aislop_fixture_wheel(directory: pathlib.Path, name: str, module: str, depen
     return wheel
 
 
-@pytest.mark.parametrize("mode", ["declared", "locked", "undeclared", "transitive", "inactive-marker", "removed-from-head"])
+@pytest.mark.parametrize("mode", ["declared", "locked", "unrelated-invalid-manifest", "undeclared", "transitive", "inactive-marker", "removed-from-head"])
 def test_aislop_resolves_python_import_ownership(tmp_path: pathlib.Path, mode: str) -> None:
     project = tmp_path / "consumer"
     project.mkdir()
     wheel = _aislop_fixture_wheel(tmp_path, "qc-fixture-distribution", "qc_fixture_import")
     requirement = f"qc-fixture-distribution @ {wheel.as_uri()}"
     wrapper = _aislop_fixture_wheel(tmp_path, "qc-fixture-wrapper", "qc_wrapper", requirement)
-    declared = [requirement] if mode in {"declared", "locked", "removed-from-head"} else []
+    declared = [requirement] if mode in {"declared", "locked", "unrelated-invalid-manifest", "removed-from-head"} else []
     if mode == "transitive":
         declared = [f"qc-fixture-wrapper @ {wrapper.as_uri()}"]
     if mode == "inactive-marker":
@@ -2520,6 +2520,10 @@ def test_aislop_resolves_python_import_ownership(tmp_path: pathlib.Path, mode: s
         "def result() -> tuple[Values, int]:\n    return Values(), VALUE\n"
     )
     env = os.environ | {"QC_TIER": "ambient", "DIFF_COVER_BASE": ""}
+    if mode == "unrelated-invalid-manifest":
+        fixture = project / "unrelated_fixture"
+        fixture.mkdir()
+        (fixture / "pyproject.toml").write_text("[deliberately broken fixture\n")
     if mode == "locked":
         lock = subprocess.run(["uv", "lock"], cwd=project, capture_output=True, text=True, check=False)
         assert lock.returncode == 0, lock.stdout + lock.stderr
@@ -2535,7 +2539,7 @@ def test_aislop_resolves_python_import_ownership(tmp_path: pathlib.Path, mode: s
         env.update(QC_TIER="test-ci", DIFF_COVER_BASE=base_ref)
     result = run_just(ROOT / "justfiles" / "shared.just", project, "_aislop", env=env)
     output = result.stdout + result.stderr
-    if mode in {"declared", "locked"}:
+    if mode in {"declared", "locked", "unrelated-invalid-manifest"}:
         assert result.returncode == 0, output
     else:
         assert result.returncode != 0, output
