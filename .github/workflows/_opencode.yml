@@ -56,7 +56,6 @@ jobs:
       WORKER_MAX_ATTEMPTS: ${{ inputs.max_attempts }}
       WORKER_TURN_TIMEOUT_SECONDS: ${{ inputs.turn_timeout_seconds }}
       WORKER_PUBLISH_MODE: ${{ inputs.publish_mode }}
-      WORKER_ARTIFACT_DIR: ${{ runner.temp }}/itree-worker-artifacts
     steps:
       - uses: actions/checkout@v4
         with:
@@ -169,6 +168,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           OPENCODE_API_KEY: ${{ secrets.opencode_api_key }}
+          WORKER_ARTIFACT_DIR: ${{ runner.temp }}/itree-worker-artifacts
         run: |
           printf 'export DIRENV_CONFIGURED_CORRECTLY=1\n' > "$HOME/.envrc"
           source_up() { . "$HOME/.envrc"; }
