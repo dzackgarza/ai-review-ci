@@ -7,13 +7,16 @@ import argparse
 import ast
 import collections
 import json
+import os
 import re
 import subprocess
 import sys
+import tempfile
 import tomllib
 from pathlib import Path
 from typing import Any
 
+import tomli_w
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
@@ -89,6 +92,29 @@ def _dependency_manifest(path: Path, root: Path) -> Path | None:
     return None
 
 
+def _hatch_feature_requirements(
+    project_name: str, features: dict[str, list[str]], feature: str, ancestors: frozenset[str] = frozenset()
+) -> list[str]:
+    feature = canonicalize_name(feature)
+    if feature in ancestors:
+        raise ValueError(f"Circular Hatch feature inheritance: {feature}")
+    if feature not in features:
+        raise ValueError(f"Unknown Hatch feature: {feature}")
+    requirements = []
+    for value in features[feature]:
+        requirement = Requirement(value)
+        if canonicalize_name(requirement.name) == project_name:
+            for inherited in sorted(requirement.extras):
+                requirements.extend(_hatch_feature_requirements(project_name, features, inherited, ancestors | {feature}))
+        else:
+            requirements.append(value)
+    return requirements
+
+
+def _hatch_env_enabled(name: str) -> bool:
+    return os.environ.get(name) in {"1", "true"}
+
+
 def _import_environments(path: Path, manifest: Path) -> tuple[tuple[str, ...] | None, ...]:
     metadata = tomllib.loads(manifest.read_text(encoding="utf-8"))
     build_system = metadata.get("build-system", {})
@@ -102,12 +128,17 @@ def _import_environments(path: Path, manifest: Path) -> tuple[tuple[str, ...] | 
     project = metadata.get("project", {})
     features = {canonicalize_name(name): requirements for name, requirements in project.get("optional-dependencies", {}).items()}
     environments = []
+    if _hatch_env_enabled("HATCH_BUILD_NO_HOOKS"):
+        return (None,)
     for target_name in ("wheel", "sdist"):
         target = build.get("targets", {}).get(target_name, {})
         hooks = {
             name: config
             for name, config in (build.get("hooks", {}) | target.get("hooks", {})).items()
-            if config.get("enable-by-default", True)
+            if (_hatch_env_enabled("HATCH_BUILD_HOOKS_ENABLE")
+                or config.get("enable-by-default", True)
+                or _hatch_env_enabled(f"HATCH_BUILD_HOOK_ENABLE_{name.upper()}")
+            )
         }
         custom = hooks.get("custom")
         if custom is None:
@@ -131,9 +162,55 @@ def _import_environments(path: Path, manifest: Path) -> tuple[tuple[str, ...] | 
             requirements.extend(config.get("dependencies", []))
             requested_features.extend(config.get("require-runtime-features", []))
         for feature in requested_features:
-            requirements.extend(features[canonicalize_name(feature)])
+            requirements.extend(_hatch_feature_requirements(canonicalize_name(project["name"]), features, feature))
         environments.append(tuple(sorted(set(requirements))))
     return tuple(dict.fromkeys(environments)) or (None,)
+
+
+def _uv_output(command: list[str], directory: Path) -> str:
+    execution = subprocess.run(command, cwd=directory, capture_output=True, text=True, check=False, timeout=180)
+    if execution.returncode != 0:
+        raise ValueError(execution.stderr)
+    return execution.stdout
+
+
+def _uv_build_sources(manifest: Path, uv_config: dict[str, Any]) -> dict[str, Any]:
+    root = Path(_uv_output(["uv", "workspace", "dir"], manifest.parent).strip())
+    root_config = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8")).get("tool", {}).get("uv", {})
+    sources = {
+        canonicalize_name(name): (root, value)
+        for name, value in root_config.get("sources", {}).items()
+    } | {
+        canonicalize_name(name): (manifest.parent, value)
+        for name, value in uv_config.get("sources", {}).items()
+    }
+    rebased = {}
+    for name, (directory, value) in sources.items():
+        entries = value if isinstance(value, list) else [value]
+        for entry in entries:
+            if "path" in entry:
+                entry["path"] = str((directory / entry["path"]).resolve())
+            elif entry.get("workspace") is True:
+                member = _uv_output(["uv", "workspace", "dir", "--package", name], manifest.parent).strip()
+                del entry["workspace"]
+                entry["path"] = member
+        rebased[name] = entries if isinstance(value, list) else entries[0]
+    return rebased
+
+
+def _mapped_build_ownership(manifest: Path, active: list[Requirement], sources: dict[str, Any], probe: str) -> str:
+    with tempfile.TemporaryDirectory(prefix="aislop-build-") as directory:
+        scratch = Path(directory)
+        config = scratch / "pyproject.toml"
+        config.write_bytes(tomli_w.dumps({
+            "project": {"name": "aislop-build-ownership-probe", "version": "0.0.0", "dependencies": [str(requirement) for requirement in active]},
+            "tool": {"uv": {"sources": sources}},
+        }).encode("utf-8"))
+        environment = scratch / "env"
+        _uv_output(["uv", "venv", "--python", "3.14", str(environment)], manifest.parent)
+        python = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        _uv_output(["uv", "pip", "install", "--python", str(python), "--no-editable", "--project", str(manifest.parent), "-r", str(config)], manifest.parent)
+        return _uv_output([str(python), "-I", "-c", probe], manifest.parent)
 
 
 def _installed_direct_owners(manifest: Path, build_requirements: tuple[str, ...] | None) -> dict[str, list[str]]:
@@ -147,26 +224,28 @@ def _installed_direct_owners(manifest: Path, build_requirements: tuple[str, ...]
         if not active:
             return {}
         direct = {canonicalize_name(requirement.name) for requirement in active}
-        command = ["uv", "run", "--isolated", "--python", "3.14"]
-        if build_requirements is None and (manifest.parent / "uv.lock").is_file():
-            command.extend(["--project", str(manifest.parent), "--locked", "--no-dev", "--no-editable"])
-        else:
-            if build_requirements is None and (uv_config.get("sources") or uv_config.get("workspace")):
-                return {}
-            command.append("--no-project")
-            for requirement in active:
-                command.append(f"--with={requirement}")
-        command.extend([
-            "python", "-I", "-c",
+        probe = (
             "import json; from importlib.metadata import packages_distributions; "
             "from importlib.util import find_spec; "
             "print(json.dumps({name: owners for name, owners in packages_distributions().items() "
-            "if name.isidentifier() and find_spec(name) is not None}))",
-        ])
-        execution = subprocess.run(command, cwd=manifest.parent, capture_output=True, text=True, check=False, timeout=180)
-        if execution.returncode != 0:
-            raise SystemExit(f"ERROR: could not establish installed import ownership in {manifest}: {execution.stderr}")
-        ownership = json.loads(execution.stdout)
+            "if name.isidentifier() and find_spec(name) is not None}))"
+        )
+        sources = _uv_build_sources(manifest, uv_config) if build_requirements is not None else {}
+        if sources:
+            output = _mapped_build_ownership(manifest, active, sources, probe)
+        else:
+            command = ["uv", "run", "--isolated", "--python", "3.14"]
+            if build_requirements is None and (manifest.parent / "uv.lock").is_file():
+                command.extend(["--project", str(manifest.parent), "--locked", "--no-dev", "--no-editable"])
+            else:
+                if build_requirements is None and (uv_config.get("sources") or uv_config.get("workspace")):
+                    return {}
+                command.append("--no-project")
+                for requirement in active:
+                    command.append(f"--with={requirement}")
+            command.extend(["python", "-I", "-c", probe])
+            output = _uv_output(command, manifest.parent)
+        ownership = json.loads(output)
     except (OSError, ValueError, TypeError, AttributeError, subprocess.TimeoutExpired) as exc:
         raise SystemExit(f"ERROR: could not establish installed import ownership in {manifest}: {exc}") from exc
     return {
