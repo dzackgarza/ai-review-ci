@@ -594,23 +594,19 @@ def _publish_commits(publish_mode: PublishMode, branch: str, repo_root: Path, ex
             assert_never(unreachable)
 
 
+def _write_git_output(args: list[str], repo_root: Path, export: ArtifactExportContext, name: str) -> None:
+    with (export.artifact_dir / name).open("wb") as handle:
+        result = subprocess.run(args, cwd=repo_root, env=export.env, stdout=handle, stderr=subprocess.PIPE, check=False)
+    if result.returncode != 0:
+        detail = result.stderr.decode(errors="replace").strip().splitlines()
+        summary = detail[0] if detail else f"exit {result.returncode}"
+        _fail_staged(f"{' '.join(args[:2])} failed (exit {result.returncode}): {summary}", export)
+
+
 def _write_change_evidence(repo_root: Path, export: ArtifactExportContext, start_head: str) -> None:
-    patch = _run_staged_checked(
-        ["git", "format-patch", "--stdout", f"{start_head}..HEAD"],
-        repo_root,
-        export,
-        "git format-patch",
-    )
-    (export.artifact_dir / "changes.patch").write_text(patch, encoding="utf-8")
-    worktree_diff = _run_staged_checked(["git", "diff", "--binary", "HEAD"], repo_root, export, "git diff")
-    (export.artifact_dir / "worktree.diff").write_text(worktree_diff, encoding="utf-8")
-    status = _run_staged_checked(
-        ["git", "status", "--porcelain", "--untracked-files=all"],
-        repo_root,
-        export,
-        "git status",
-    )
-    (export.artifact_dir / "worktree-status.txt").write_text(status, encoding="utf-8")
+    _write_git_output(["git", "format-patch", "--stdout", f"{start_head}..HEAD"], repo_root, export, "changes.patch")
+    _write_git_output(["git", "diff", "--binary", "HEAD"], repo_root, export, "worktree.diff")
+    _write_git_output(["git", "status", "--porcelain", "--untracked-files=all"], repo_root, export, "worktree-status.txt")
 
 
 def _finish_committed_turn(
