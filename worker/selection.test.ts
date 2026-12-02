@@ -20,7 +20,7 @@ afterAll(() => {
 test("an empty itree queue exits 0 and records the empty selection", async () => {
   const artifacts = join(root, "empty-artifacts")
 
-  const status = await main(["--repo", "dzackgarza/itree-e2e-scratch-foreign", "--target", work, "--artifact-dir", artifacts])
+  const status = await main(["--repo", "dzackgarza/pandoc-config", "--target", work, "--artifact-dir", artifacts])
 
   expect(status).toBe(0)
   expect(JSON.parse(readFileSync(join(artifacts, "selected-issue.json"), "utf8"))).toEqual({ kind: "empty" })

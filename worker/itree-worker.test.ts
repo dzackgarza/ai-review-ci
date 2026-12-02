@@ -84,7 +84,6 @@ function git(args: ReadonlyArray<string>, cwd: string): string {
 
 describe("stop policy against a real OpenCode service whose provider returns 402", () => {
   const root = mkdtempSync(join(tmpdir(), "itree-worker-"))
-  const home = join(root, "home")
   const origin = join(root, "origin.git")
   const work = join(root, "work")
   const artifacts = join(root, "artifacts")
@@ -92,20 +91,17 @@ describe("stop policy against a real OpenCode service whose provider returns 402
   const provider = Bun.serve({ port: 0, fetch: () => Response.json({ error: { message: "Insufficient credits", code: 402 } }, { status: 402 }) })
 
   beforeAll(() => {
-    mkdirSync(join(home, ".config", "opencode"), { recursive: true })
     mkdirSync(artifacts)
-    writeFileSync(join(home, ".config", "opencode", "opencode.json"), JSON.stringify({
-      providers: { failprov: { name: "Fail", env: ["FAILPROV_API_KEY"], package: "@opencode/ai/providers/openai-compatible", settings: { baseURL: `http://127.0.0.1:${provider.port}/v1` }, models: { m: { name: "M" } } } },
-    }))
-    process.env.HOME = home
-    process.env.FAILPROV_API_KEY = "unused"
     git(["init", "--bare", "-q", origin], root)
     git(["init", "-q", "-b", "main", work], root)
+    writeFileSync(join(work, "opencode.json"), JSON.stringify({
+      providers: { failprov: { name: "Fail", env: [], package: "@opencode/ai/providers/openai-compatible", settings: { baseURL: `http://127.0.0.1:${provider.port}/v1`, apiKey: "unused" }, models: { m: { name: "M" } } } },
+    }))
     git(["config", "user.name", "probe"], work)
     git(["config", "user.email", "probe@example.invalid"], work)
     git(["config", "core.hooksPath", "/dev/null"], work)
     writeFileSync(join(work, "README.md"), "probe\n")
-    git(["add", "README.md"], work)
+    git(["add", "README.md", "opencode.json"], work)
     git(["commit", "-q", "-m", "init"], work)
     git(["remote", "add", "origin", origin], work)
     git(["push", "-q", "origin", "main"], work)

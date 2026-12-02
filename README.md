@@ -343,6 +343,8 @@ The caller grants these permissions. The `work` job, which runs the agent, keeps
 | `issues: write` | the handoff comments on the issue |
 | `actions: write` | the handoff dispatches the next run, so the caller needs `workflow_dispatch` |
 
+The caller repository must also allow GitHub Actions to create pull requests (Settings → Actions → General, or `gh api -X PUT repos/OWNER/REPO/actions/permissions/workflow -F can_approve_pull_request_reviews=true`). Without it, the agent cannot open the pull request.
+
 The worker, `worker/itree-worker.ts`, does these steps:
 
 1. It runs `itree next --json <owner/repo>`. If no work unit is ready, it exits `0`.
