@@ -2797,6 +2797,67 @@ def test_aislop_hatch_native_boundary(tmp_path: pathlib.Path, case: str) -> None
     assert not (project / "generated-at-import.txt").exists()
     assert not outside_write.exists()
 
+def test_aislop_hatch_source_build_isolation(tmp_path: pathlib.Path) -> None:
+    project = tmp_path / "consumer"
+    helper = project / "helper"
+    helper.mkdir(parents=True)
+    private = tmp_path / "synthetic-private.txt"
+    outside = tmp_path / "source-build-side-effect.txt"
+    (helper / "qc_fixture_import.py").write_text("VALUE = 7\n")
+    (helper / "pyproject.toml").write_text(
+        '[project]\nname = "qc-fixture-distribution"\nversion = "1.0"\n'
+        '[build-system]\nrequires = ["hatchling>=1.27,<2"]\nbuild-backend = "hatchling.build"\n'
+        '[tool.hatch.build.targets.wheel]\nonly-include = ["qc_fixture_import.py"]\n'
+        '[tool.hatch.build.hooks.custom]\n'
+    )
+    (helper / "hatch_build.py").write_text(
+        'import os\nfrom pathlib import Path\n'
+        'from hatchling.builders.hooks.plugin.interface import BuildHookInterface\n'
+        'class CustomBuildHook(BuildHookInterface):\n'
+        '    def initialize(self, version, build_data):\n'
+        f'        if Path({str(private)!r}).exists() or os.environ.get("AISLOP_TEST_DUMMY_CREDENTIAL"):\n'
+        '            raise RuntimeError("synthetic host credential visible to source backend")\n'
+        f'        try:\n            Path({str(outside)!r}).write_text("source backend executed")\n'
+        '        except OSError:\n            pass\n'
+    )
+    (project / "consumer.py").write_text("VALUE = 7\n")
+    (project / "pyproject.toml").write_text(
+        '[build-system]\nrequires = ["hatchling>=1.27,<2", "qc-fixture-distribution"]\nbuild-backend = "hatchling.build"\n'
+        '[project]\nname = "consumer"\nversion = "0.1.0"\n'
+        '[tool.hatch.build.targets.wheel]\nonly-include = ["consumer.py"]\n'
+        '[tool.hatch.build.hooks.custom]\n'
+        '[tool.uv.sources]\nqc-fixture-distribution = { path = "helper" }\n'
+    )
+    (project / "hatch_build.py").write_text(
+        'from hatchling.builders.hooks.plugin.interface import BuildHookInterface\n'
+        'from qc_fixture_import import VALUE\n'
+        'class CustomBuildHook(BuildHookInterface):\n'
+        '    def initialize(self, version, build_data):\n'
+        '        build_data["force_include"][self.root + "/pyproject.toml"] = f"hook-marker-{VALUE}.toml"\n'
+    )
+    baseline = subprocess.run(
+        ["uv", "build", "--no-cache", "--wheel", "--out-dir", str(tmp_path / "dist")],
+        cwd=project, capture_output=True, text=True, check=False,
+    )
+    assert baseline.returncode == 0, baseline.stdout + baseline.stderr
+    assert outside.read_text() == "source backend executed"
+    with zipfile.ZipFile(next((tmp_path / "dist").glob("*.whl"))) as archive:
+        assert "hook-marker-7.toml" in archive.namelist()
+    outside.unlink()
+    private.write_text("synthetic-fixture-secret")
+    env = os.environ | {
+        "AISLOP_TEST_DUMMY_CREDENTIAL": "synthetic-fixture-secret",
+        "UV_CACHE_DIR": str(tmp_path / "fresh-cache"),
+        "QC_TIER": "ambient", "DIFF_COVER_BASE": "",
+    }
+    result = run_just(ROOT / "justfiles" / "shared.just", project, "_aislop", env=env)
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
+    assert "import qc_fixture_import owned by directly declared distribution(s): qc-fixture-distribution" in output
+    assert private.read_text() == "synthetic-fixture-secret"
+    assert not outside.exists()
+
+
 def test_aislop_hatch_shared_hook_requires_each_manifest(tmp_path: pathlib.Path) -> None:
     project = tmp_path / "consumer"
     nested = project / "nested"
