@@ -294,7 +294,9 @@ def test_execute_worker_embeds_work_package_commits_and_pushes_to_origin(
         assert env["OPENCODE_API_KEY"] == api_key
         assert "GH_TOKEN" not in env
         assert "VIRTUAL_ENV" not in env
-        assert not env["PATH"].startswith(str(Path(sys.prefix) / "bin"))
+        worker_bin = (Path(sys.prefix) / "bin").resolve()
+        assert [entry for entry in env["PATH"].split(":") if Path(entry).resolve() == worker_bin] == []
+        assert env["PATH"].split(":")[0] == str(tmp_path / "opencode-bin")
         assert model == "opencode/big-pickle"
         assert mode == "initial"
         marker = [line.split("=", 1)[1] for line in prompt.splitlines() if line.startswith("REQUIRED_TOKEN=")][0]
@@ -325,7 +327,14 @@ def test_execute_worker_embeds_work_package_commits_and_pushes_to_origin(
             "OPENCODE_API_KEY": api_key,
             "GH_TOKEN": gh_token,
             "VIRTUAL_ENV": str(Path(sys.prefix)),
-            "PATH": f"{Path(sys.prefix) / 'bin'}:{os.environ['PATH']}",
+            "PATH": ":".join(
+                [
+                    str(Path(sys.prefix) / "bin"),
+                    str(tmp_path / "opencode-bin"),
+                    str(Path(sys.prefix) / "bin" / ".." / "bin"),
+                    os.environ["PATH"],
+                ]
+            ),
             "GITHUB_STEP_SUMMARY": str(summary_file),
         },
         target=work,
