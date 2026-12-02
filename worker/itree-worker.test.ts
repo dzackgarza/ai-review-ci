@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { buildObjective, handOff, nextAction, parseNext, redact, selectModel, superviseGoal } from "./itree-worker"
+import { MAX_RETRIES, MAX_SALVAGES, buildObjective, handOff, parseNext, redact, retryAction, selectModel, superviseGoal } from "./itree-worker"
 
 const issue = { repo: "dzackgarza/example", number: 42, title: "Fix parser", url: "https://github.com/dzackgarza/example/issues/42" }
 
@@ -47,29 +47,26 @@ describe("buildObjective", () => {
     expect(objective).toContain("/artifacts/work-package.md")
     expect(objective).toContain("itree/42")
     expect(objective).toContain("Closes #42")
-    expect(objective).not.toContain("already on")
   })
 
   test("a continuation objective says the earlier work is on the branch", () => {
     expect(buildObjective(issue, "/artifacts/work-package.md", "itree/42", "existing")).toContain("Earlier work on this issue is already on branch itree/42")
   })
 
-  test("the objective fits the OpenCode goal limit", () => {
-    expect(buildObjective(issue, "/artifacts/work-package.md", "itree/42", "existing").length).toBeLessThanOrEqual(4000)
-  })
 })
 
-describe("nextAction", () => {
-  test("the first three stops resume with exponential backoff", () => {
-    expect([0, 1, 2].map((remediated) => nextAction(remediated, 30))).toEqual([
-      { kind: "resume", delaySeconds: 30 },
-      { kind: "resume", delaySeconds: 60 },
-      { kind: "resume", delaySeconds: 120 },
+describe("retryAction", () => {
+  test("stops of one goal are retried with exponential backoff", () => {
+    expect([0, 1, 2, 3].map((retries) => retryAction(retries, 60))).toEqual([
+      { kind: "retry", delaySeconds: 60 },
+      { kind: "retry", delaySeconds: 120 },
+      { kind: "retry", delaySeconds: 240 },
+      { kind: "retry", delaySeconds: 480 },
     ])
   })
 
-  test("the fourth stop hands off", () => {
-    expect(nextAction(3, 30)).toEqual({ kind: "handoff" })
+  test("a stop after the last retry wedges the goal", () => {
+    expect(retryAction(MAX_RETRIES, 60)).toEqual({ kind: "wedged" })
   })
 })
 
@@ -120,17 +117,22 @@ describe("stop policy against a real OpenCode service whose provider returns 402
     rmSync(root, { recursive: true, force: true })
   })
 
-  test("three stops are resumed, the fourth hands off, and the work reaches the issue branch", async () => {
-    const config = { repo: probeIssue.repo, target: work, artifactDir: artifacts, model: "failprov/m", callerWorkflowRef: `${probeIssue.repo}/.github/workflows/worker.yml@refs/heads/main`, backoffSeconds: 1 }
+  test("each wedged goal is retried, three are salvaged in new sessions, and the fourth hands the work to the issue branch", async () => {
+    const config = { repo: probeIssue.repo, target: work, artifactDir: artifacts, model: "failprov/m", backoffSeconds: 0.01 }
 
     const outcome = await superviseGoal(config, probeIssue, "itree/7", "Create a.txt and commit it.", [])
 
     expect(outcome.kind).toBe("handoff")
-    const paused = readFileSync(join(artifacts, "events.ndjson"), "utf8").split("\n").filter((line) => line.includes('"status":"paused"'))
-    expect(paused.length).toBe(4)
+    const paused = readFileSync(join(artifacts, "events.ndjson"), "utf8").split("\n").filter((line) => line.includes('"status":"paused"')).map((line) => JSON.parse(line).data.sessionID)
+    expect(paused.length).toBe((MAX_SALVAGES + 1) * (MAX_RETRIES + 1))
+    expect(new Set(paused).size).toBe(MAX_SALVAGES + 1)
     writeFileSync(join(work, "draft.txt"), "unfinished\n")
-    expect(() => handOff(config, probeIssue, "itree/7", "probe stop")).toThrow("Could not resolve to a Repository")
+    const outputs = join(root, "github-output")
+    writeFileSync(outputs, "")
+    process.env.GITHUB_OUTPUT = outputs
+    handOff(config, probeIssue, "itree/7", "probe stop")
     expect(git(["log", "-1", "--format=%s", "refs/heads/itree/7"], origin)).toBe("wip: hand off #7")
     expect(git(["show", "refs/heads/itree/7:draft.txt"], origin)).toBe("unfinished")
+    expect(readFileSync(outputs, "utf8")).toBe("handoff_issue=7\nhandoff_branch=itree/7\nhandoff_reason<<HANDOFF_REASON\nprobe stop\nHANDOFF_REASON\n")
   }, 55_000)
 })

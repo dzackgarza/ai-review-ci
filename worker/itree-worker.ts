@@ -4,7 +4,8 @@ import { parseArgs } from "node:util"
 import { randomBytes } from "node:crypto"
 import { OpenCode, type ModelInfo } from "@opencode/client"
 
-export const MAX_REMEDIATIONS = 3
+export const MAX_SALVAGES = 3
+export const MAX_RETRIES = 4
 export const TIME_BUDGET_MINUTES = 330
 const SECRET_ENV_NAMES = ["GH_TOKEN", "GITHUB_TOKEN", "OPENCODE_API_KEY"] as const
 
@@ -12,11 +13,12 @@ export type Issue = { repo: string; number: number; title: string; url: string }
 export type QueueSelection = { kind: "empty" } | { kind: "issue"; issue: Issue }
 export type ModelRef = { providerID: string; id: string }
 export type BranchState = "new" | "existing"
-export type Action = { kind: "resume"; delaySeconds: number } | { kind: "handoff" }
+export type RetryAction = { kind: "retry"; delaySeconds: number } | { kind: "wedged" }
 type GoalStatus = "active" | "paused" | "complete"
 type Goal = { status: GoalStatus; reason?: string }
 type Stop = { kind: "paused"; reason: string } | { kind: "complete-without-pr"; reason: string }
 type Outcome = { kind: "complete"; pr: string } | { kind: "handoff"; reason: string }
+type GoalResult = Outcome | { kind: "wedged"; reason: string }
 
 export function parseNext(repo: string, raw: string): QueueSelection {
   const payload = JSON.parse(raw) as { number?: number; title?: string; html_url?: string }
@@ -47,9 +49,9 @@ export function buildObjective(issue: Issue, packagePath: string, branch: string
   return lines.join("\n")
 }
 
-export function nextAction(remediated: number, backoffSeconds: number): Action {
-  if (remediated >= MAX_REMEDIATIONS) return { kind: "handoff" }
-  return { kind: "resume", delaySeconds: backoffSeconds * 2 ** remediated }
+export function retryAction(retries: number, backoffSeconds: number): RetryAction {
+  if (retries >= MAX_RETRIES) return { kind: "wedged" }
+  return { kind: "retry", delaySeconds: backoffSeconds * 2 ** retries }
 }
 
 export function redact(text: string, secrets: ReadonlyArray<string>): string {
@@ -75,7 +77,6 @@ export type Config = {
   target: string
   artifactDir: string
   model: string
-  callerWorkflowRef: string
   backoffSeconds: number
 }
 
@@ -103,10 +104,9 @@ export function handOff(config: Config, issue: Issue, branch: string, reason: st
   run(["git", "add", "-A"], config.target)
   if (run(["git", "status", "--porcelain"], config.target).trim() !== "") run(["git", "commit", "-m", `wip: hand off #${issue.number}`], config.target)
   run(["git", "push", "origin", `HEAD:refs/heads/${branch}`], config.target)
-  const body = `OpenCode stopped before finishing this issue. The work so far is on branch \`${branch}\`, and a new run continues from it.\n\nStop reason: ${reason}`
-  run(["gh", "issue", "comment", String(issue.number), "--repo", issue.repo, "--body", body], config.target)
-  const [workflowPath, ref] = config.callerWorkflowRef.replace(`${issue.repo}/`, "").split("@")
-  run(["gh", "workflow", "run", workflowPath.replace(".github/workflows/", ""), "--repo", issue.repo, "--ref", ref], config.target)
+  const outputs = process.env.GITHUB_OUTPUT
+  if (outputs === undefined) throw new Error("GITHUB_OUTPUT is not set, so the handoff job cannot receive the handoff")
+  appendFileSync(outputs, `handoff_issue=${issue.number}\nhandoff_branch=${branch}\nhandoff_reason<<HANDOFF_REASON\n${reason}\nHANDOFF_REASON\n`)
 }
 
 function freePort(): number {
@@ -144,13 +144,9 @@ function isGoalChange(data: object): data is GoalChange {
   return "sessionID" in data && typeof data.sessionID === "string" && "goal" in data
 }
 
-function hasSession(data: object, sessionID: string): boolean {
-  return "sessionID" in data && data.sessionID === sessionID
-}
-
-async function logSessionEvents(client: Client, sessionID: string, path: string, secrets: ReadonlyArray<string>, signal: AbortSignal): Promise<void> {
+async function logSessionEvents(client: Client, path: string, secrets: ReadonlyArray<string>, signal: AbortSignal): Promise<void> {
   for await (const event of client.event.subscribe({ signal })) {
-    if ("data" in event && typeof event.data === "object" && event.data !== null && hasSession(event.data, sessionID)) appendFileSync(path, `${redact(JSON.stringify(event), secrets)}\n`)
+    if ("data" in event && typeof event.data === "object" && event.data !== null && "sessionID" in event.data) appendFileSync(path, `${redact(JSON.stringify(event), secrets)}\n`)
   }
 }
 
@@ -175,19 +171,27 @@ export async function superviseGoal(config: Config, issue: Issue, branch: string
 
 async function runSession(client: Client, config: Config, issue: Issue, branch: string, objective: string, secrets: ReadonlyArray<string>, subscriptions: AbortController): Promise<Outcome> {
   const model = await chooseModel(client, config.model)
-  const session = await client.session.create({ location: { directory: config.target }, model })
-  const logging = logSessionEvents(client, session.id, join(config.artifactDir, "events.ndjson"), secrets, subscriptions.signal)
-  const outcome = await followGoal(client, session.id, config, issue, branch, objective, subscriptions.signal)
+  const logging = logSessionEvents(client, join(config.artifactDir, "events.ndjson"), secrets, subscriptions.signal)
+  const goals = client.event.subscribe({ types: ["rpc.opencode.goal.changed"], signal: subscriptions.signal })[Symbol.asyncIterator]()
+  const deadline = sleep(TIME_BUDGET_MINUTES * 60)
+  const salvageObjective = `${objective}\nAn earlier goal session for this issue stopped. Continue from the working tree and the commits on ${branch}.`
+  let outcome: Outcome | undefined
+  for (let salvages = 0; outcome === undefined; salvages += 1) {
+    const session = await client.session.create({ location: { directory: config.target }, model })
+    const result = await followGoal(client, goals, deadline, session.id, config, issue, branch, salvages === 0 ? objective : salvageObjective)
+    if (result.kind !== "wedged") outcome = result
+    else if (salvages === MAX_SALVAGES) outcome = { kind: "handoff", reason: result.reason }
+  }
   subscriptions.abort()
   await logging
   return outcome
 }
 
-async function followGoal(client: Client, sessionID: string, config: Config, issue: Issue, branch: string, objective: string, signal: AbortSignal): Promise<Outcome> {
-  const goals = client.event.subscribe({ types: ["rpc.opencode.goal.changed"], signal })[Symbol.asyncIterator]()
-  const deadline = sleep(TIME_BUDGET_MINUTES * 60)
+type GoalEvents = ReturnType<ReturnType<Client["event"]["subscribe"]>[typeof Symbol.asyncIterator]>
+
+async function followGoal(client: Client, goals: GoalEvents, deadline: Promise<"timer">, sessionID: string, config: Config, issue: Issue, branch: string, objective: string): Promise<GoalResult> {
   await client.session.command({ sessionID, name: "goal", text: objective })
-  let remediated = 0
+  let retries = 0
   while (true) {
     const next = await Promise.race([goals.next(), deadline])
     if (next === "timer") return { kind: "handoff", reason: `the run reached its ${TIME_BUDGET_MINUTES}-minute budget` }
@@ -197,9 +201,9 @@ async function followGoal(client: Client, sessionID: string, config: Config, iss
     if (data.sessionID !== sessionID || data.goal === null || data.goal.status === "active") continue
     const stop = classify(data.goal, issue, branch, config.target)
     if (stop === "met") return { kind: "complete", pr: openPullRequest(issue, branch, config.target) }
-    const action = nextAction(remediated, config.backoffSeconds)
-    if (action.kind === "handoff") return { kind: "handoff", reason: stop.reason }
-    remediated += 1
+    const action = retryAction(retries, config.backoffSeconds)
+    if (action.kind === "wedged") return { kind: "wedged", reason: stop.reason }
+    retries += 1
     await sleep(action.delaySeconds)
     const text = stop.kind === "paused" ? "resume" : `${objective}\nThe previous goal was judged complete, but no open pull request from ${branch} exists. Open it.`
     await client.session.command({ sessionID, name: "goal", text })
@@ -212,6 +216,14 @@ function classify(goal: Goal, issue: Issue, branch: string, cwd: string): Stop |
   return { kind: "complete-without-pr", reason: "the goal was judged complete without an open pull request" }
 }
 
+export function nextIssue(repo: string, cwd: string): QueueSelection {
+  return parseNext(repo, run(["itree", "next", "--json", repo], cwd))
+}
+
+export function workPackage(issue: Issue, cwd: string): string {
+  return run(["itree", "work", `${issue.repo}#${issue.number}`], cwd)
+}
+
 export async function main(argv: ReadonlyArray<string>): Promise<number> {
   const { values } = parseArgs({
     args: [...argv],
@@ -220,26 +232,23 @@ export async function main(argv: ReadonlyArray<string>): Promise<number> {
       target: { type: "string" },
       "artifact-dir": { type: "string" },
       model: { type: "string", default: "auto" },
-      "caller-workflow-ref": { type: "string" },
-      "backoff-seconds": { type: "string", default: "60" },
     },
     strict: true,
   })
-  if (values.repo === undefined || values.target === undefined || values["artifact-dir"] === undefined || values["caller-workflow-ref"] === undefined) {
-    throw new Error("--repo, --target, --artifact-dir and --caller-workflow-ref are required")
+  if (values.repo === undefined || values.target === undefined || values["artifact-dir"] === undefined) {
+    throw new Error("--repo, --target and --artifact-dir are required")
   }
   const config: Config = {
     repo: values.repo,
     target: values.target,
     artifactDir: values["artifact-dir"],
     model: values.model,
-    callerWorkflowRef: values["caller-workflow-ref"],
-    backoffSeconds: Number(values["backoff-seconds"]),
+    backoffSeconds: 60,
   }
   if (config.artifactDir.startsWith(config.target)) throw new Error(`--artifact-dir must be outside ${config.target}`)
   mkdirSync(config.artifactDir, { recursive: true })
   const secrets = SECRET_ENV_NAMES.map((name) => process.env[name] ?? "")
-  const selection = parseNext(config.repo, run(["itree", "next", "--json", config.repo], config.target))
+  const selection = nextIssue(config.repo, config.target)
   writeFileSync(join(config.artifactDir, "selected-issue.json"), JSON.stringify(selection, null, 2))
   if (selection.kind === "empty") {
     writeSummary(config, `## itree worker\n\nNo ready work unit in ${config.repo}.\n`)
@@ -254,7 +263,7 @@ export async function main(argv: ReadonlyArray<string>): Promise<number> {
     return 0
   }
   const packagePath = join(config.artifactDir, "work-package.md")
-  writeFileSync(packagePath, run(["itree", "work", `${issue.repo}#${issue.number}`], config.target))
+  writeFileSync(packagePath, workPackage(issue, config.target))
   const objective = buildObjective(issue, packagePath, branch, state)
   writeFileSync(join(config.artifactDir, "objective.md"), objective)
   const outcome = await superviseGoal(config, issue, branch, objective, secrets)
@@ -269,7 +278,7 @@ function finish(config: Config, issue: Issue, branch: string, outcome: Outcome):
     case "handoff":
       handOff(config, issue, branch, outcome.reason)
       writeSummary(config, `## itree worker\n\n#${issue.number} handed off on \`${branch}\`: ${outcome.reason}\n`)
-      return 1
+      return 0
   }
 }
 

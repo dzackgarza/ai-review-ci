@@ -17,12 +17,19 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      issues: read
     steps:
       - uses: actions/checkout@v4
       - uses: extractions/setup-just@v4
         with:
           github-token: ${{ github.token }}
           just-version: '1.59.0'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: false
+      - name: Install QC commands and itree
+        timeout-minutes: 5
+        run: just -f ci/runner.just setup-infra
       - name: Install OpenCode
         timeout-minutes: 5
         run: just -f ci/runner.just setup-opencode
@@ -41,7 +48,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          bun test --timeout 240000
+          bun test
   sage-syntax-boundary:
     runs-on: ubuntu-latest
     container: ghcr.io/dzackgarza/sage:develop

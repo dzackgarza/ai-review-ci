@@ -133,11 +133,11 @@ jobs:
         run: |
           just -f "$HOME/ai-review-ci/ci/runner.just" setup-profile "$WORKER_PROFILE"
       - name: Run the OpenCode goal on the next itree issue
+        id: worker
         env:
           GH_TOKEN: ${{ github.token }}
           OPENCODE_API_KEY: ${{ secrets.opencode_api_key }}
           WORKER_ARTIFACT_DIR: ${{ runner.temp }}/itree-worker-artifacts
-          WORKER_CALLER_WORKFLOW_REF: ${{ github.workflow_ref }}
         run: |
           printf 'export DIRENV_CONFIGURED_CORRECTLY=1\n' > "$HOME/.envrc"
           source_up() { . "$HOME/.envrc"; }
@@ -156,3 +156,32 @@ jobs:
           path: ${{ runner.temp }}/itree-worker-artifacts/
           include-hidden-files: true
           if-no-files-found: warn
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: read
+    outputs:
+      handoff_issue: ${{ steps.worker.outputs.handoff_issue }}
+      handoff_branch: ${{ steps.worker.outputs.handoff_branch }}
+      handoff_reason: ${{ steps.worker.outputs.handoff_reason }}
+  handoff:
+    needs: work
+    if: needs.work.outputs.handoff_issue != ''
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      actions: write
+    steps:
+      - name: Comment on the issue and start the next run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HANDOFF_ISSUE: ${{ needs.work.outputs.handoff_issue }}
+          HANDOFF_BRANCH: ${{ needs.work.outputs.handoff_branch }}
+          HANDOFF_REASON: ${{ needs.work.outputs.handoff_reason }}
+          CALLER_WORKFLOW_REF: ${{ github.workflow_ref }}
+        run: |-
+          gh issue comment "$HANDOFF_ISSUE" --repo "$GITHUB_REPOSITORY" --body "OpenCode stopped before it finished this issue. The work so far is on branch \`$HANDOFF_BRANCH\`, and a new run continues from it.
+
+          Stop reason: $HANDOFF_REASON"
+          workflow="${CALLER_WORKFLOW_REF%%@*}"
+          gh workflow run "${workflow##*/}" --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"

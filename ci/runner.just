@@ -128,8 +128,7 @@ run-itree-worker:
       --repo "${GITHUB_REPOSITORY}" \
       --target "{{control_repo}}" \
       --artifact-dir "${WORKER_ARTIFACT_DIR}" \
-      --model "${WORKER_MODEL}" \
-      --caller-workflow-ref "${WORKER_CALLER_WORKFLOW_REF}" 2> "$stderr_log"
+      --model "${WORKER_MODEL}" 2> "$stderr_log"
     status=$?
     cat "$stderr_log" >&2
     if (( status != 0 )) && [ ! -s "${WORKER_ARTIFACT_DIR}/summary.md" ]; then

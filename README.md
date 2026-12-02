@@ -334,11 +334,11 @@ jobs:
       profile: python
 ```
 
-The reusable workflow inherits these caller permissions:
+The caller grants these permissions. The `work` job, which runs the agent, keeps only `contents: write`, `pull-requests: write` and `issues: read`, so the agent cannot write issues. The `handoff` job keeps only `issues: write` and `actions: write`.
 
 | Permission | Use |
 | --- | --- |
-| `contents: write` | the agent and the handoff push the issue branch |
+| `contents: write` | the agent and the worker push the issue branch |
 | `pull-requests: write` | the agent opens the pull request |
 | `issues: write` | the handoff comments on the issue |
 | `actions: write` | the handoff dispatches the next run, so the caller needs `workflow_dispatch` |
@@ -351,11 +351,11 @@ The worker, `worker/itree-worker.ts`, does these steps:
 4. It starts a private `opencode serve` and sets a `/goal`. The goal is met when the work is pushed to `itree/<number>` and an open pull request has `Closes #<number>`.
 5. It follows the goal state through the OpenCode API (`rpc.opencode.goal.changed`). The run succeeds when the goal is `complete` and the pull request is open.
 
-A stop is a paused goal (for example, a provider failure or three stalled rounds), or a complete goal without an open pull request. The worker resumes the goal after each stop, with a delay of 60 s, 120 s, then 240 s. After the fourth stop, or after 330 minutes, the worker hands off:
+A stop is a paused goal (for example, a provider failure or three stalled rounds), or a complete goal without an open pull request. The worker retries a stopped goal in the same session up to 4 times, with a delay of 60 s, 120 s, 240 s, then 480 s. A stop after the last retry wedges the goal. The worker salvages a wedged goal with a new session and a new goal, which continues from the working tree, up to 3 times in one run. After the fourth wedged goal, or after 330 minutes, the run hands off:
 
-- it commits all changes as a WIP commit and pushes `itree/<number>`;
-- it comments on the issue with the branch name and the stop reason;
-- it starts a new run of the caller workflow, which continues from the branch.
+1. The worker commits all changes as a WIP commit, pushes `itree/<number>`, and exits `0` with the issue, branch and reason as job outputs.
+2. The `handoff` job comments on the issue with the branch name and the stop reason.
+3. The `handoff` job starts a new run of the caller workflow, which continues from the branch with fresh bounds.
 
 `model: auto` takes the first enabled, non-deprecated free `opencode` model from the server's model catalog. An explicit `provider/model` must be in that catalog. The optional secret `opencode_api_key` becomes `OPENCODE_API_KEY`. The uploaded artifact holds `selected-issue.json`, `work-package.md`, `objective.md`, the redacted `events.ndjson` and `summary.md`. CI installs the pinned OpenCode 2 release through `just -f ci/runner.just setup-opencode`.
 

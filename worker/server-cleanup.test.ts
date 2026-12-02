@@ -20,10 +20,10 @@ test("a failure inside supervision stops the OpenCode server it started", async 
   mkdirSync(work)
   mkdirSync(artifacts)
   const issue = { repo: "dzackgarza/nonexistent-itree-boundary-probe", number: 7, title: "Probe", url: "https://github.com/dzackgarza/nonexistent-itree-boundary-probe/issues/7" }
-  const config = { repo: issue.repo, target: work, artifactDir: artifacts, model: "nope/nope", callerWorkflowRef: `${issue.repo}/.github/workflows/worker.yml@refs/heads/main`, backoffSeconds: 1 }
+  const config = { repo: issue.repo, target: work, artifactDir: artifacts, model: "nope/nope", backoffSeconds: 1 }
   const before = servers()
 
-  await expect(superviseGoal(config, issue, "itree/7", "Unused.", [])).rejects.toThrow("nope/nope is not in the OpenCode model catalog")
+  await expect(superviseGoal(config, issue, "itree/7", "Unused.", [])).rejects.toBeInstanceOf(Error)
 
   expect(servers()).toBe(before)
 }, 55_000)

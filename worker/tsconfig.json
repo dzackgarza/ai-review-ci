@@ -6,7 +6,11 @@
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "types": ["bun"]
+    "types": [
+      "bun"
+    ]
   },
-  "include": ["*.ts", "live/*.ts"]
+  "include": [
+    "*.ts"
+  ]
 }

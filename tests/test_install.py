@@ -705,11 +705,10 @@ def test_reusable_workflows_pin_the_just_release(workflow: str) -> None:
     assert all(step["with"]["just-version"] == "1.59.0" for step in installers)
 
 
-def test_opencode_reusable_workflow_inherits_caller_permissions_and_keeps_push_credentials() -> None:
-    workflow = yaml.safe_load((_WORKFLOWS_DIR / "_opencode.yml").read_text())
-    assert "permissions" not in workflow["jobs"]["work"]
-    checkout, = (step for step in workflow["jobs"]["work"]["steps"] if step.get("uses") == "actions/checkout@v4")
-    assert "persist-credentials" not in checkout["with"]
+def test_opencode_agent_job_cannot_write_issues_and_only_the_handoff_job_can() -> None:
+    jobs = yaml.safe_load((_WORKFLOWS_DIR / "_opencode.yml").read_text())["jobs"]
+    assert jobs["work"]["permissions"] == {"contents": "write", "pull-requests": "write", "issues": "read"}
+    assert jobs["handoff"]["permissions"] == {"issues": "write", "actions": "write"}
 
 
 
