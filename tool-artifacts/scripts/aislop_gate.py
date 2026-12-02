@@ -17,6 +17,7 @@ import tempfile
 import tomllib
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote, urlparse
 
 import tomli_w
 from packaging.requirements import Requirement
@@ -231,7 +232,7 @@ def _uv_build_sources(manifest: Path, uv_config: dict[str, Any]) -> dict[str, An
     return rebased
 
 
-def _isolated_build_python(python: Path, probe: str, arguments: list[str], source: tuple[Path, Path] | None) -> list[str]:
+def _build_sandbox(python: Path) -> list[str]:
     sandbox = shutil.which("bwrap")
     if sandbox is None:
         raise ValueError("Native Hatch dependency discovery requires bubblewrap (bwrap)")
@@ -244,6 +245,11 @@ def _isolated_build_python(python: Path, probe: str, arguments: list[str], sourc
             mounts.append(directory)
     for path in mounts:
         command.extend(["--ro-bind", str(path), str(path)])
+    return command
+
+
+def _isolated_build_python(python: Path, probe: str, arguments: list[str], source: tuple[Path, Path] | None) -> list[str]:
+    command = _build_sandbox(python)
     for name, value in os.environ.items():
         if (name in {"HATCH_BUILD_NO_HOOKS", "HATCH_BUILD_HOOKS_ENABLE"} or name.startswith("HATCH_BUILD_HOOK_ENABLE_")) and value in {"1", "true"}:
             command.extend(["--setenv", name, value])
@@ -254,6 +260,125 @@ def _isolated_build_python(python: Path, probe: str, arguments: list[str], sourc
     else:
         command.extend(["--chdir", "/tmp"])
     return [*command, str(python), "-I", "-c", probe, *arguments]
+
+
+def _local_build_path(value: str, directory: Path) -> Path | None:
+    parsed = urlparse(value)
+    if parsed.scheme == "file" and not parsed.netloc:
+        return Path(unquote(parsed.path)).resolve()
+    if not parsed.scheme:
+        return (directory / value).resolve()
+    return None
+
+
+def _build_install_inputs(
+    manifest: Path, workspace: Path, active: list[Requirement], sources: dict[str, Any]
+) -> dict[Path, str]:
+    paths = {}
+    for requirement in active:
+        if requirement.url is not None:
+            path = _local_build_path(requirement.url, manifest.parent)
+            if path is not None:
+                paths[path] = "package"
+    for value in sources.values():
+        for entry in value if isinstance(value, list) else [value]:
+            if "path" in entry:
+                paths[Path(entry["path"])] = "package"
+    for directory in {workspace, manifest.parent}:
+        config = tomllib.loads((directory / "pyproject.toml").read_text(encoding="utf-8"))
+        uv_config = config.get("tool", {}).get("uv", {})
+        for index in uv_config.get("index", []):
+            path = _local_build_path(index["url"], directory)
+            if path is not None:
+                paths[path] = "index"
+        for value in uv_config.get("find-links", []):
+            path = _local_build_path(value, directory)
+            if path is not None:
+                paths[path] = "index"
+    for name in ("UV_FIND_LINKS", "UV_BUILD_CONSTRAINT"):
+        for value in shlex.split(os.environ.get(name, "")):
+            path = _local_build_path(value, manifest.parent)
+            if path is not None:
+                paths[path] = "constraint" if name == "UV_BUILD_CONSTRAINT" else "index"
+    return {path: kind for path, kind in paths.items() if not path.is_relative_to(workspace)}
+
+
+def _package_artifact(path: Path) -> bool:
+    return path.name.endswith((".whl", ".tar.gz", ".tar.bz2", ".tar.xz", ".tgz", ".zip"))
+
+
+def _copy_local_index(path: Path, destination: Path) -> None:
+    for directory, children, files in os.walk(path):
+        children[:] = sorted(name for name in children if not name.startswith(".") and name not in _PROBE_EXCLUDED_DIRECTORIES)
+        target = destination / Path(directory).relative_to(path)
+        target.mkdir(parents=True, exist_ok=True)
+        for name in files:
+            source = Path(directory) / name
+            if source.is_symlink() or not source.is_file():
+                continue
+            if _package_artifact(source) or name == "index.html" or name.endswith(".metadata"):
+                shutil.copy2(source, target / name)
+
+
+def _build_input_mount(path: Path, kind: str, scratch: Path, workspace: Path, offset: int) -> list[str]:
+    if path in {Path("/"), Path.home()} or scratch.is_relative_to(path):
+        raise ValueError(f"Build input would expose an ambient directory: {path}")
+    if path.is_file():
+        if kind == "constraint" or _package_artifact(path) or (kind == "index" and path.suffix == ".html"):
+            return ["--ro-bind", str(path), str(path)]
+        raise ValueError(f"Build input is not a package artifact: {path}")
+    if not path.is_dir() or kind == "constraint":
+        raise ValueError(f"Invalid local build input: {path}")
+    copy = scratch / f"input-{offset}"
+    if kind == "index":
+        _copy_local_index(path, copy)
+    elif (path / "pyproject.toml").is_file() and not workspace.is_relative_to(path):
+        shutil.copytree(path, copy, symlinks=True, ignore=shutil.ignore_patterns(*_PROBE_EXCLUDED_DIRECTORIES))
+        _snapshot_git_context(path, copy)
+    else:
+        raise ValueError(f"Local build source is not a separate package: {path}")
+    return ["--bind", str(copy), str(path)]
+
+
+def _isolated_build_install(
+    python: Path, scratch: Path, workspace: Path, manifest: Path,
+    active: list[Requirement], sources: dict[str, Any], install: list[str]
+) -> list[str]:
+    command = _build_sandbox(python)
+    uv = Path(shutil.which("uv") or "").resolve()
+    if not uv.is_file():
+        raise ValueError("Native Hatch dependency installation requires uv")
+    snapshot = scratch / "workspace"
+    shutil.copytree(workspace, snapshot, symlinks=True, ignore=shutil.ignore_patterns(*_PROBE_EXCLUDED_DIRECTORIES))
+    _snapshot_git_context(workspace, snapshot)
+    command.append("--share-net")
+    for path in (Path("/etc/resolv.conf"), Path("/etc/hosts"), Path("/etc/ssl/certs"), Path("/etc/pki"), uv):
+        if path.exists():
+            command.extend(["--ro-bind", str(path.resolve()), str(path)])
+    for path, kind in sorted(_build_install_inputs(manifest, workspace, active, sources).items()):
+        command.extend(_build_input_mount(path, kind, scratch, workspace, len(command)))
+    command.extend(["--bind", str(scratch), str(scratch), "--bind", str(snapshot), str(workspace)])
+    index_environment = {"UV_INDEX", "UV_DEFAULT_INDEX", "UV_INDEX_URL", "UV_EXTRA_INDEX_URL", "UV_FIND_LINKS"}
+    for name, value in os.environ.items():
+        if name in index_environment:
+            for entry in shlex.split(value):
+                url = urlparse(entry.split("=", 1)[-1] if "://" in entry and "=" in entry.split("://", 1)[0] else entry)
+                if url.username is not None or url.password is not None or url.query or url.fragment:
+                    raise ValueError(f"Credential-bearing or parameterized {name} cannot be exposed to build code")
+            command.extend(["--setenv", name, value])
+        elif name in {"UV_NO_INDEX", "UV_INDEX_STRATEGY", "UV_OFFLINE", "UV_NATIVE_TLS"}:
+            command.extend(["--setenv", name, value])
+        elif (name in {"HATCH_BUILD_NO_HOOKS", "HATCH_BUILD_HOOKS_ENABLE"} or name.startswith("HATCH_BUILD_HOOK_ENABLE_")) and value in {"1", "true"}:
+            command.extend(["--setenv", name, value])
+    command.extend([
+        "--setenv", "UV_CACHE_DIR", str(scratch / "cache"),
+        "--setenv", "UV_PYTHON_DOWNLOADS", "never",
+        "--setenv", "GIT_CONFIG_NOSYSTEM", "1",
+        "--setenv", "GIT_CONFIG_GLOBAL", "/dev/null",
+        "--setenv", "GIT_TERMINAL_PROMPT", "0",
+        "--chdir", str(manifest.parent),
+    ])
+    return [*command, str(uv), *install[1:]]
 
 
 def _build_probe(
@@ -280,7 +405,7 @@ def _build_probe(
             constraints_file = scratch / "build-constraints.txt"
             constraints_file.write_text("\n".join(configured_constraints) + "\n", encoding="utf-8")
             command.extend(["--constraints", str(constraints_file)])
-        _command_output(command, manifest.parent)
+        _command_output(_isolated_build_install(python, scratch, workspace, manifest, active, sources, command), manifest.parent)
         return _command_output(_isolated_build_python(python, probe, arguments, source), manifest.parent)
 
 

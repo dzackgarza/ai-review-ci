@@ -2818,7 +2818,7 @@ def test_aislop_hatch_source_build_isolation(tmp_path: pathlib.Path) -> None:
         f'        if Path({str(private)!r}).exists() or os.environ.get("AISLOP_TEST_DUMMY_CREDENTIAL"):\n'
         '            raise RuntimeError("synthetic host credential visible to source backend")\n'
         f'        try:\n            Path({str(outside)!r}).write_text("source backend executed")\n'
-        '        except OSError:\n            pass\n'
+        '        except OSError as exc:\n            assert exc.errno in {2, 13, 30}, exc\n'
     )
     (project / "consumer.py").write_text("VALUE = 7\n")
     (project / "pyproject.toml").write_text(
