@@ -377,6 +377,8 @@ def test_haskell_upstream_legal_header_and_ordinary_commit(
 @pytest.mark.parametrize(("filename", "source", "rejected_line"), [
     ("native.pyx", "# distutils: libraries = gmp NTL_LIBRARIES\n# distutils: extra_compile_args = NTL_CFLAGS\n# distutils: include_dirs = NTL_INCDIR\n# distutils: library_dirs = NTL_LIBDIR\n# distutils: extra_link_args = NTL_LIBEXTRA\n# distutils: language = c++\ncdef int x\n", 0),
     ("native.pxd", "\n# distutils: libraries = [gmp, ntl]\ncdef int x\n", 0),
+    ("native.pyx", "#!/usr/bin/env cython\n# distutils: libraries = gmp\ncdef int x\n", 0),
+    ("native.pxd", "# ordinary header\n# distutils: libraries = gmp\ncdef int x\n", 1),
     ("native.pyx", "# distutils: libraries = gmp\n# explanation\ncdef int x\n", 2),
     ("native.pyx", "# distutils: explanation = arbitrary prose\ncdef int x\n", 1),
     ("native.pyx", "# distutils: libraries\ncdef int x\n", 1),
