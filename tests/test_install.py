@@ -705,6 +705,27 @@ def test_reusable_workflows_pin_the_just_release(workflow: str) -> None:
     assert all(step["with"]["just-version"] == "1.59.0" for step in installers)
 
 
+def test_opencode_reusable_workflow_inherits_caller_permissions() -> None:
+    workflow = yaml.safe_load((_WORKFLOWS_DIR / "_opencode.yml").read_text())
+    assert set(workflow[True]["workflow_call"]["inputs"]) == {
+        "profile",
+        "infra_ref",
+        "setup_recipe",
+        "model",
+        "max_attempts",
+        "turn_timeout_seconds",
+        "publish_mode",
+    }
+    assert set(workflow["jobs"]["work"]) == {
+        "runs-on",
+        "timeout-minutes",
+        "container",
+        "defaults",
+        "env",
+        "steps",
+    }
+
+
 
 def test_qc_push_diff_uses_previous_commit_and_branch_scoped_debt(tmp_path: pathlib.Path) -> None:
     workflow = yaml.safe_load((_WORKFLOWS_DIR / "_qc.yml").read_text())

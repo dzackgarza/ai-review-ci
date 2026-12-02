@@ -354,3 +354,17 @@ def test_push_failure_exits_nonzero_and_retains_artifacts(
     assert (artifacts / "attempts.jsonl").is_file()
     assert "+ok = 1" in (artifacts / "changes.patch").read_text(encoding="utf-8")
     assert "git push failed" in (artifacts / "summary.md").read_text(encoding="utf-8")
+
+
+def test_inspect_worktree_rejects_non_fast_forward_history_rewrite(
+    target_checkout: tuple[Path, Path],
+) -> None:
+    from ai_review_ci.opencode_itree import _inspect_worktree
+
+    work, _ = target_checkout
+    start_head = _git(work, "rev-parse", "HEAD").stdout.strip()
+    (work / "README.md").write_text("# Rewritten\n", encoding="utf-8")
+    _git(work, "add", "README.md")
+    _git(work, "commit", "-q", "--amend", "-m", "amended initial")
+    verification = _inspect_worktree(work, start_head, os.environ)
+    assert type(verification).__name__ == "TurnNonFastForward"
