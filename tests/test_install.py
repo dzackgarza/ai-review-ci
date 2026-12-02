@@ -797,3 +797,10 @@ def test_acceptance_retains_each_shards_pytest_history_separately() -> None:
     }
     download = next(step for step in jobs["summary"]["steps"] if step.get("uses", "").startswith("actions/download-artifact@"))
     assert download["with"]["pattern"] == "acceptance-*"
+
+
+def test_every_workflow_passes_actionlint() -> None:
+    workflows = sorted(str(path) for path in _WORKFLOWS_DIR.glob("*.yml"))
+    actionlint = pathlib.Path(sys.executable).parent / "actionlint"
+    result = subprocess.run([str(actionlint), *workflows], text=True, capture_output=True, check=False)
+    assert result.returncode == 0, result.stdout

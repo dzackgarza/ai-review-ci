@@ -21,6 +21,7 @@ ai-test-focus = "ai_review_ci.focused_test:main"
 
 [dependency-groups]
 dev = [
+    "actionlint-py>=1.7.12.25",
     "PyYAML",
     "types-PyYAML",
     "types-unidiff>=0.7.0.20260518",
