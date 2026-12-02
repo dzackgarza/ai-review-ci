@@ -2545,6 +2545,45 @@ def test_aislop_resolves_python_import_ownership(tmp_path: pathlib.Path, mode: s
         assert (project / "uv.lock").read_bytes() == lock_before
 
 
+
+@pytest.mark.parametrize("location", ["configured-hook", "runtime", "unconfigured-hook"])
+def test_aislop_distinguishes_hatch_build_hook_ownership(tmp_path: pathlib.Path, location: str) -> None:
+    caller = tmp_path / "consumer"
+    project = caller / "mcp-server"
+    project.mkdir(parents=True)
+    (caller / "package.json").write_text('{"name":"consumer"}')
+    manifest = project / "pyproject.toml"
+    config = (
+        '[build-system]\nrequires = ["hatchling>=1.27,<2"]\nbuild-backend = "hatchling.build"\n'
+        '[project]\nname = "consumer"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n'
+        '[tool.hatch.build.targets.wheel]\nonly-include = ["consumer.py"]\n'
+    )
+    if location != "unconfigured-hook":
+        config += '[tool.hatch.build.hooks.custom]\n'
+    manifest.write_text(config)
+    hook_import = 'from hatchling.builders.hooks.plugin.interface import BuildHookInterface\n'
+    (project / "consumer.py").write_text(hook_import if location == "runtime" else 'VALUE = 7\n')
+    (project / "hatch_build.py").write_text(
+        hook_import
+        + '\nclass CustomBuildHook(BuildHookInterface):\n'
+        + '    def initialize(self, version, build_data):\n'
+        + '        build_data["force_include"][self.root + "/pyproject.toml"] = "hook-marker.toml"\n'
+    )
+    build = subprocess.run(["uv", "build", "--wheel", "--out-dir", str(tmp_path / "dist")], cwd=project, capture_output=True, text=True, check=False)
+    assert build.returncode == 0, build.stdout + build.stderr
+    wheel = next((tmp_path / "dist").glob("*.whl"))
+    with zipfile.ZipFile(wheel) as archive:
+        assert ("hook-marker.toml" in archive.namelist()) == (location != "unconfigured-hook")
+    result = run_just(ROOT / "justfiles" / "shared.just", caller, "_aislop", env=os.environ | {"QC_TIER": "ambient", "DIFF_COVER_BASE": ""})
+    output = result.stdout + result.stderr
+    if location == "configured-hook":
+        assert result.returncode == 0, output
+        assert "import hatchling owned by directly declared distribution(s): hatchling" in output
+    else:
+        assert result.returncode != 0, output
+        source = "consumer.py" if location == "runtime" else "hatch_build.py"
+        assert f"mcp-server/{source}:1 [ai-slop/hallucinated-import]" in output
+
 def test_aislop_surfaces_warnings_without_blocking(tmp_path: pathlib.Path) -> None:
     project = tmp_path / "aislop-project"
     project.mkdir()
