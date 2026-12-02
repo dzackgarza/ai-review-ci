@@ -6,6 +6,14 @@ infra := justfile_directory() / ".."
 install-gate-tools:
     curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
 
+opencode_version := "2.4.3"
+
+[doc("Install the pinned OpenCode 2 CLI and export it to subsequent CI steps.")]
+setup-opencode:
+    curl -fsSL https://opencode.ai/v2/install | bash -s -- --version {{opencode_version}}
+    printf '%s\n' "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+    test "$("$HOME/.opencode/bin/opencode" --version)" = "opencode v{{opencode_version}}"
+
 [doc("Prepare installed QC commands and export them to subsequent CI steps.")]
 setup-infra:
     uv sync --locked --project "{{infra}}"

@@ -54,6 +54,7 @@ exhausted = """## OpenCode itree worker failed (`{issue_ref}`)
 - Issue: [{issue_ref} — {title}]({html_url})
 - Model: `{model}`
 - Attempts exhausted: {max_attempts}/{max_attempts} (last outcome: `{final_outcome}`)
+- Commit range: `{start_short}..{head_short}` (see `changes.patch`, `worktree.diff`, `worktree-status.txt`)
 """
 empty_queue = """## OpenCode itree worker (`{repo}`)
 

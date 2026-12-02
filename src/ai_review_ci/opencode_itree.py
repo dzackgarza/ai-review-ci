@@ -1,5 +1,5 @@
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from importlib.resources import files
 import json
 import os
@@ -8,7 +8,6 @@ import re
 import shutil
 import subprocess
 import sys
-from tempfile import mkdtemp
 import tomllib
 from typing import Literal, NoReturn, assert_never
 
@@ -19,11 +18,8 @@ SessionStepMode = Literal["initial", "continue"]
 AncestryState = Literal["ancestor", "diverged"]
 AttemptOutcome = Literal["committed", "agent_failed", "non_fast_forward", "dirty_tree", "no_commit"]
 
-PREFERRED_FREE_MODELS = (
-    "opencode/big-pickle",
-    "opencode/deepseek-v4.1-flash-free",
-    "opencode/mimo-v2.6-flash-free",
-)
+SECRET_ENV_NAMES = ("GH_TOKEN", "GITHUB_TOKEN", "OPENCODE_API_KEY")
+TURN_BUDGET_SECONDS = 5400
 REPO_SLUG_PATTERN = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 BRANCH_NAME_PATTERN = re.compile(r"^[A-Za-z0-9._/-]+$")
 
@@ -140,7 +136,6 @@ class WorkerConfig:
 
 @dataclass(frozen=True)
 class ArtifactExportContext:
-    staging: Path
     artifact_dir: Path
     env: Mapping[str, str]
     heading: str
@@ -172,10 +167,17 @@ def _fail(message: str) -> NoReturn:
     sys.exit(1)
 
 
+def _write_summary(export: ArtifactExportContext, summary: str) -> None:
+    (export.artifact_dir / "summary.md").write_text(summary, encoding="utf-8")
+    if "GITHUB_STEP_SUMMARY" in export.env and export.env["GITHUB_STEP_SUMMARY"].strip():
+        step_summary = Path(export.env["GITHUB_STEP_SUMMARY"])
+        step_summary.parent.mkdir(parents=True, exist_ok=True)
+        with step_summary.open("a", encoding="utf-8") as handle:
+            handle.write(summary)
+
+
 def _fail_staged(message: str, export: ArtifactExportContext) -> NoReturn:
-    summary = f"## {export.heading}\n\nFATAL: {message}\n"
-    (export.staging / "summary.md").write_text(summary, encoding="utf-8")
-    _export_artifacts(export.staging, export.artifact_dir, export.env)
+    _write_summary(export, f"## {export.heading}\n\nFATAL: {message}\n")
     _fail(message)
 
 
@@ -227,11 +229,10 @@ def _nonempty_lines(text: str) -> list[str]:
     return list(filter(None, map(str.strip, text.splitlines())))
 
 
-def _auto_free_candidates(available: list[str]) -> list[str]:
-    available_set = set(available)
-    ranked = list(filter(available_set.__contains__, PREFERRED_FREE_MODELS))
-    all_free = [item for item in available if item.startswith("opencode/")]
-    return ranked if ranked else all_free
+def _catalog_env(requested_model: str, env: Mapping[str, str]) -> dict[str, str]:
+    if requested_model != "auto":
+        return dict(env)
+    return {key: value for key, value in env.items() if key != "OPENCODE_API_KEY"}
 
 
 def select_staged_model(requested_model: str, catalog_stdout: str, export: ArtifactExportContext) -> str:
@@ -240,7 +241,7 @@ def select_staged_model(requested_model: str, catalog_stdout: str, export: Artif
         if requested_model not in available:
             _fail_staged(f"requested OpenCode model {requested_model!r} is not in available models", export)
         return requested_model
-    candidates = _auto_free_candidates(available)
+    candidates = [item for item in available if item.startswith("opencode/")]
     if not candidates:
         _fail_staged("no free opencode/* model available in `opencode models --standalone`", export)
     return candidates[0]
@@ -440,17 +441,11 @@ def _inspect_worktree(
     )
 
 
-def _export_artifacts(staging: Path, artifact_dir: Path, env: Mapping[str, str]) -> None:
-    artifact_dir.mkdir(parents=True, exist_ok=True)
-    for item in staging.iterdir():
-        if item.is_file():
-            shutil.copy2(item, artifact_dir / item.name)
-    summary_path = staging / "summary.md"
-    if summary_path.is_file() and "GITHUB_STEP_SUMMARY" in env and env["GITHUB_STEP_SUMMARY"].strip():
-        step_summary = Path(env["GITHUB_STEP_SUMMARY"])
-        step_summary.parent.mkdir(parents=True, exist_ok=True)
-        with step_summary.open("a", encoding="utf-8") as handle:
-            handle.write(summary_path.read_text(encoding="utf-8"))
+def redact_secrets(text: str, env: Mapping[str, str]) -> str:
+    secret_values = [env[name] for name in SECRET_ENV_NAMES if name in env and env[name].strip()]
+    for value in secret_values:
+        text = text.replace(value, "***")
+    return text
 
 
 def _cli_run_turn(
@@ -488,7 +483,7 @@ def _run_attempt(
     *,
     backend: WorkerBackend,
     target: Path,
-    staging: Path,
+    artifact_dir: Path,
     env: Mapping[str, str],
     model: str,
     mode: SessionStepMode,
@@ -496,17 +491,17 @@ def _run_attempt(
     prompt: str,
     turn_timeout_seconds: int,
 ) -> int:
-    (staging / f"prompt-attempt-{attempt}.md").write_text(prompt, encoding="utf-8")
+    (artifact_dir / f"prompt-attempt-{attempt}.md").write_text(prompt, encoding="utf-8")
     turn = backend.run_turn(target, env, model, mode, prompt, turn_timeout_seconds)
     log_text = (
         f"attempt={attempt} mode={mode} model={model} exit_code={turn.exit_code}\n"
         f"--- stdout ---\n{turn.stdout}\n--- stderr ---\n{turn.stderr}\n"
     )
-    (staging / f"attempt-{attempt}.log").write_text(log_text, encoding="utf-8")
+    (artifact_dir / f"attempt-{attempt}.log").write_text(redact_secrets(log_text, env), encoding="utf-8")
     return turn.exit_code
 
 
-def _write_attempts_jsonl(staging: Path, records: list[AttemptRecord]) -> None:
+def _write_attempts_jsonl(artifact_dir: Path, records: list[AttemptRecord]) -> None:
     lines = [
         json.dumps(
             {
@@ -520,7 +515,7 @@ def _write_attempts_jsonl(staging: Path, records: list[AttemptRecord]) -> None:
         )
         for item in records
     ]
-    (staging / "attempts.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (artifact_dir / "attempts.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def _validate_inputs(config: WorkerConfig) -> None:
@@ -532,21 +527,19 @@ def _validate_inputs(config: WorkerConfig) -> None:
         _fail(f"--max-attempts must be between 1 and 10 (got {config.max_attempts})")
     if not (60 <= config.turn_timeout_seconds <= 7200):
         _fail(f"--turn-timeout-seconds must be between 60 and 7200 (got {config.turn_timeout_seconds})")
+    if config.max_attempts * config.turn_timeout_seconds > TURN_BUDGET_SECONDS:
+        _fail(
+            f"--max-attempts × --turn-timeout-seconds must not exceed {TURN_BUDGET_SECONDS} "
+            f"(got {config.max_attempts * config.turn_timeout_seconds})"
+        )
 
 
-def _prepare_staging(target: Path, env: Mapping[str, str]) -> tuple[Path, Path]:
+def _prepare_artifact_dir(target: Path, artifact_dir: Path, env: Mapping[str, str]) -> Path:
     repo_root = Path(_run_checked(["git", "rev-parse", "--show-toplevel"], target.resolve(), env, "git rev-parse").strip())
-    common_dir = Path(
-        _run_checked(
-            ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
-            repo_root,
-            env,
-            "git common-dir",
-        ).strip()
-    )
-    scratch_parent = common_dir / "ai-review-ci" / "itree-worker"
-    scratch_parent.mkdir(parents=True, exist_ok=True)
-    return repo_root, Path(mkdtemp(prefix="run-", dir=scratch_parent))
+    if artifact_dir.is_relative_to(repo_root):
+        _fail(f"--artifact-dir must be outside the target checkout {repo_root} (got {artifact_dir})")
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return repo_root
 
 
 def _publish_commits(publish_mode: PublishMode, branch: str, repo_root: Path, export: ArtifactExportContext) -> None:
@@ -564,6 +557,25 @@ def _publish_commits(publish_mode: PublishMode, branch: str, repo_root: Path, ex
             assert_never(unreachable)
 
 
+def _write_change_evidence(repo_root: Path, export: ArtifactExportContext, start_head: str) -> None:
+    patch = _run_staged_checked(
+        ["git", "format-patch", "--stdout", f"{start_head}..HEAD"],
+        repo_root,
+        export,
+        "git format-patch",
+    )
+    (export.artifact_dir / "changes.patch").write_text(patch, encoding="utf-8")
+    worktree_diff = _run_staged_checked(["git", "diff", "--binary", "HEAD"], repo_root, export, "git diff")
+    (export.artifact_dir / "worktree.diff").write_text(worktree_diff, encoding="utf-8")
+    status = _run_staged_checked(
+        ["git", "status", "--porcelain", "--untracked-files=all"],
+        repo_root,
+        export,
+        "git status",
+    )
+    (export.artifact_dir / "worktree-status.txt").write_text(status, encoding="utf-8")
+
+
 def _finish_committed_turn(
     *,
     repo_root: Path,
@@ -578,14 +590,8 @@ def _finish_committed_turn(
     records: list[AttemptRecord],
 ) -> None:
     issue_ref = f"{selection.repo}#{selection.number}"
-    _write_attempts_jsonl(export.staging, records)
-    patch = _run_staged_checked(
-        ["git", "format-patch", "--stdout", f"{start_head}..HEAD"],
-        repo_root,
-        export,
-        "git format-patch",
-    )
-    (export.staging / "changes.patch").write_text(patch, encoding="utf-8")
+    _write_attempts_jsonl(export.artifact_dir, records)
+    _write_change_evidence(repo_root, export, start_head)
     _publish_commits(config.publish_mode, config.branch, repo_root, export)
     summary = templates.summaries.committed.format(
         issue_ref=issue_ref,
@@ -600,14 +606,12 @@ def _finish_committed_turn(
         publish_mode=config.publish_mode,
         branch=config.branch,
     )
-    (export.staging / "summary.md").write_text(summary, encoding="utf-8")
-    _export_artifacts(export.staging, config.artifact_dir, export.env)
+    _write_summary(export, summary)
     print(f"Completed {issue_ref} in {attempt} attempt(s) at {verification.head}.")
 
 
 def _execute_issue_attempts(
     repo_root: Path,
-    staging: Path,
     env: Mapping[str, str],
     config: WorkerConfig,
     backend: WorkerBackend,
@@ -616,12 +620,11 @@ def _execute_issue_attempts(
 ) -> None:
     issue_ref = f"{selection.repo}#{selection.number}"
     export = ArtifactExportContext(
-        staging=staging,
         artifact_dir=config.artifact_dir,
         env=env,
         heading=f"OpenCode itree worker failed (`{issue_ref}`)",
     )
-    (staging / "selected-issue.json").write_text(
+    (config.artifact_dir / "selected-issue.json").write_text(
         json.dumps(
             {
                 "html_url": selection.html_url,
@@ -636,7 +639,7 @@ def _execute_issue_attempts(
         encoding="utf-8",
     )
     work_package = backend.fetch_work_package(issue_ref, repo_root, export)
-    catalog = backend.list_models(repo_root, export)
+    catalog = backend.list_models(repo_root, replace(export, env=_catalog_env(config.model, env)))
     chosen_model = select_staged_model(config.model, catalog, export)
     start_head = _run_staged_checked(["git", "rev-parse", "HEAD"], repo_root, export, "git rev-parse HEAD").strip()
 
@@ -647,7 +650,7 @@ def _execute_issue_attempts(
         exit_code = _run_attempt(
             backend=backend,
             target=repo_root,
-            staging=staging,
+            artifact_dir=config.artifact_dir,
             env=env,
             model=chosen_model,
             mode=step_mode,
@@ -687,7 +690,8 @@ def _execute_issue_attempts(
             case _ as unreachable:
                 assert_never(unreachable)
 
-    _write_attempts_jsonl(staging, records)
+    _write_attempts_jsonl(config.artifact_dir, records)
+    _write_change_evidence(repo_root, export, start_head)
     final_outcome = records[-1].outcome
     failure_summary = templates.summaries.exhausted.format(
         issue_ref=issue_ref,
@@ -696,9 +700,10 @@ def _execute_issue_attempts(
         model=chosen_model,
         max_attempts=config.max_attempts,
         final_outcome=final_outcome,
+        start_short=start_head[:7],
+        head_short=records[-1].head[:7],
     )
-    (staging / "summary.md").write_text(failure_summary, encoding="utf-8")
-    _export_artifacts(staging, config.artifact_dir, env)
+    _write_summary(export, failure_summary)
     _fail(f"OpenCode exhausted {config.max_attempts} attempt(s) on {issue_ref} without clean committed work ({final_outcome})")
 
 
@@ -712,25 +717,40 @@ def execute_worker(
     _validate_inputs(config)
     templates = load_prompt_templates()
     env = _sanitized_env(base_env)
-    repo_root, staging = _prepare_staging(target, env)
+    repo_root = _prepare_artifact_dir(target, config.artifact_dir, env)
     queue_export = ArtifactExportContext(
-        staging=staging,
         artifact_dir=config.artifact_dir,
         env=env,
         heading=f"OpenCode itree worker failed (`{config.repo}`)",
     )
+    try:
+        _select_and_execute(config, backend, templates, env, repo_root, queue_export)
+    except Exception as error:
+        _write_summary(queue_export, f"## {queue_export.heading}\n\nFATAL: {type(error).__name__}: {error}\n")
+        raise
+
+
+def _select_and_execute(
+    config: WorkerConfig,
+    backend: WorkerBackend,
+    templates: PromptTemplates,
+    env: Mapping[str, str],
+    repo_root: Path,
+    queue_export: ArtifactExportContext,
+) -> None:
     raw_next = backend.fetch_next_json(config.repo, repo_root, queue_export)
     selection = parse_next_issue(config.repo, raw_next)
     match selection:
         case EmptyQueue():
             human_status = backend.fetch_empty_status(config.repo, repo_root, queue_export).strip()
-            (staging / "selected-issue.json").write_text(json.dumps({"status": "empty"}, indent=2) + "\n", encoding="utf-8")
+            (config.artifact_dir / "selected-issue.json").write_text(
+                json.dumps({"status": "empty"}, indent=2) + "\n", encoding="utf-8"
+            )
             summary = templates.summaries.empty_queue.format(repo=config.repo, human_status=human_status)
-            (staging / "summary.md").write_text(summary, encoding="utf-8")
-            _export_artifacts(staging, config.artifact_dir, env)
+            _write_summary(queue_export, summary)
             print(human_status)
         case SelectedIssue():
-            _execute_issue_attempts(repo_root, staging, env, config, backend, templates, selection)
+            _execute_issue_attempts(repo_root, env, config, backend, templates, selection)
         case _ as unreachable:
             assert_never(unreachable)
 

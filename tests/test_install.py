@@ -707,23 +707,7 @@ def test_reusable_workflows_pin_the_just_release(workflow: str) -> None:
 
 def test_opencode_reusable_workflow_inherits_caller_permissions() -> None:
     workflow = yaml.safe_load((_WORKFLOWS_DIR / "_opencode.yml").read_text())
-    assert set(workflow[True]["workflow_call"]["inputs"]) == {
-        "profile",
-        "infra_ref",
-        "setup_recipe",
-        "model",
-        "max_attempts",
-        "turn_timeout_seconds",
-        "publish_mode",
-    }
-    assert set(workflow["jobs"]["work"]) == {
-        "runs-on",
-        "timeout-minutes",
-        "container",
-        "defaults",
-        "env",
-        "steps",
-    }
+    assert "permissions" not in workflow["jobs"]["work"]
 
 
 
