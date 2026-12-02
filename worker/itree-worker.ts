@@ -2,7 +2,7 @@ import { appendFileSync, mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { parseArgs } from "node:util"
 import { randomBytes } from "node:crypto"
-import { OpenCode } from "@opencode/client"
+import { OpenCode, type ModelInfo } from "@opencode/client"
 
 export const MAX_REMEDIATIONS = 3
 export const TIME_BUDGET_MINUTES = 330
@@ -25,12 +25,13 @@ export function parseNext(repo: string, raw: string): QueueSelection {
   return { kind: "issue", issue: { repo, number: payload.number, title: payload.title, url: payload.html_url } }
 }
 
-export function selectModel(requested: string, catalog: string): ModelRef {
-  const models = catalog.split("\n").map((line) => line.trim()).filter((line) => line.includes("/"))
-  const chosen = requested === "auto" ? models.find((model) => model.startsWith("opencode/")) : models.find((model) => model === requested)
-  if (chosen === undefined) throw new Error(requested === "auto" ? "the OpenCode model catalog has no opencode/* model" : `${requested} is not in the OpenCode model catalog`)
-  const slash = chosen.indexOf("/")
-  return { providerID: chosen.slice(0, slash), id: chosen.slice(slash + 1) }
+export type CatalogModel = Pick<ModelInfo, "providerID" | "modelID" | "status" | "enabled" | "cost">
+
+export function selectModel(requested: string, catalog: ReadonlyArray<CatalogModel>): ModelRef | undefined {
+  const usable = catalog.filter((model) => model.enabled && model.status !== "deprecated")
+  const free = (model: CatalogModel) => model.providerID === "opencode" && model.cost.every((cost) => cost.input === 0 && cost.output === 0)
+  const chosen = requested === "auto" ? usable.find(free) : usable.find((model) => `${model.providerID}/${model.modelID}` === requested)
+  return chosen === undefined ? undefined : { providerID: chosen.providerID, id: chosen.modelID }
 }
 
 export function buildObjective(issue: Issue, packagePath: string, branch: string, state: BranchState): string {
@@ -55,8 +56,8 @@ export function redact(text: string, secrets: ReadonlyArray<string>): string {
   return secrets.filter((secret) => secret.length > 0).reduce((current, secret) => current.split(secret).join("***"), text)
 }
 
-function run(command: ReadonlyArray<string>, cwd: string, env: Record<string, string | undefined> = process.env): string {
-  const result = Bun.spawnSync([...command], { cwd, env, stdout: "pipe", stderr: "pipe" })
+function run(command: ReadonlyArray<string>, cwd: string): string {
+  const result = Bun.spawnSync([...command], { cwd, stdout: "pipe", stderr: "pipe" })
   if (result.exitCode !== 0) throw new Error(`${command.slice(0, 3).join(" ")} failed (exit ${result.exitCode}): ${result.stderr.toString().trim()}`)
   return result.stdout.toString()
 }
@@ -153,16 +154,32 @@ async function logSessionEvents(client: Client, sessionID: string, path: string,
   }
 }
 
-export async function superviseGoal(config: Config, issue: Issue, branch: string, objective: string, model: ModelRef, secrets: ReadonlyArray<string>): Promise<Outcome> {
+async function chooseModel(client: Client, requested: string): Promise<ModelRef> {
+  for (let waited = 0; waited < 60; waited += 1) {
+    const chosen = selectModel(requested, (await client.model.list()).data)
+    if (chosen !== undefined) return chosen
+    await sleep(0.5)
+  }
+  throw new Error(requested === "auto" ? "the OpenCode model catalog has no active free opencode model" : `${requested} is not in the OpenCode model catalog`)
+}
+
+export async function superviseGoal(config: Config, issue: Issue, branch: string, objective: string, secrets: ReadonlyArray<string>): Promise<Outcome> {
   const { client, server } = await startServer(config.target)
-  const session = await client.session.create({ location: { directory: config.target }, model })
   const subscriptions = new AbortController()
+  return runSession(client, config, issue, branch, objective, secrets, subscriptions).finally(async () => {
+    subscriptions.abort()
+    server.kill()
+    await server.exited
+  })
+}
+
+async function runSession(client: Client, config: Config, issue: Issue, branch: string, objective: string, secrets: ReadonlyArray<string>, subscriptions: AbortController): Promise<Outcome> {
+  const model = await chooseModel(client, config.model)
+  const session = await client.session.create({ location: { directory: config.target }, model })
   const logging = logSessionEvents(client, session.id, join(config.artifactDir, "events.ndjson"), secrets, subscriptions.signal)
   const outcome = await followGoal(client, session.id, config, issue, branch, objective, subscriptions.signal)
   subscriptions.abort()
   await logging
-  server.kill()
-  await server.exited
   return outcome
 }
 
@@ -238,11 +255,9 @@ export async function main(argv: ReadonlyArray<string>): Promise<number> {
   }
   const packagePath = join(config.artifactDir, "work-package.md")
   writeFileSync(packagePath, run(["itree", "work", `${issue.repo}#${issue.number}`], config.target))
-  const catalogEnv = config.model === "auto" ? { ...process.env, OPENCODE_API_KEY: undefined } : process.env
-  const model = selectModel(config.model, run(["opencode", "models", "--standalone"], config.target, catalogEnv))
   const objective = buildObjective(issue, packagePath, branch, state)
   writeFileSync(join(config.artifactDir, "objective.md"), objective)
-  const outcome = await superviseGoal(config, issue, branch, objective, model, secrets)
+  const outcome = await superviseGoal(config, issue, branch, objective, secrets)
   return finish(config, issue, branch, outcome)
 }
 
