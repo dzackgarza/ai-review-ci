@@ -127,10 +127,14 @@ def _custom_hook_manifests(root: Path) -> dict[Path, list[Path]]:
         manifest = Path(directory) / "pyproject.toml"
         if not manifest.resolve().is_relative_to(root):
             continue
-        metadata = tomllib.loads(manifest.read_text(encoding="utf-8"))
-        if metadata.get("build-system", {}).get("build-backend") != "hatchling.build":
+        try:
+            metadata = tomllib.loads(manifest.read_text(encoding="utf-8"))
+            if metadata.get("build-system", {}).get("build-backend") != "hatchling.build":
+                continue
+            paths = _active_custom_hook_paths(manifest, metadata)
+        except (OSError, UnicodeError, tomllib.TOMLDecodeError):
             continue
-        for path in _active_custom_hook_paths(manifest, metadata):
+        for path in paths:
             if path.is_relative_to(root):
                 owners[path].append(manifest)
     return owners
