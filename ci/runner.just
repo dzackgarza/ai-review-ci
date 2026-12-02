@@ -3,28 +3,33 @@ set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
 control_repo := env_var("GITHUB_WORKSPACE")
 infra := justfile_directory() / ".."
 
+[private]
 install-gate-tools:
     curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh
 
 opencode_version := "2.4.3"
 
 [doc("Install the pinned OpenCode 2 CLI and export it to subsequent CI steps.")]
+[private]
 setup-opencode:
     curl -fsSL https://opencode.ai/v2/install | bash -s -- --version {{opencode_version}}
     printf '%s\n' "$HOME/.opencode/bin" >> "$GITHUB_PATH"
     test "$("$HOME/.opencode/bin/opencode" --version)" = "opencode v{{opencode_version}}"
 
 [doc("Prepare installed QC commands and export them to subsequent CI steps.")]
+[private]
 setup-infra:
     uv sync --locked --project "{{infra}}"
     printf '%s\n' "{{infra}}/.venv/bin" >> "$GITHUB_PATH"
 
+[private]
 check-semantic-diff base_ref:
     #!/usr/bin/env bash
     set -euo pipefail
     cd {{control_repo}}
     DIFF_COVER_BASE="origin/{{base_ref}}" just -f "{{infra}}/justfiles/shared.just" -d . _semgrep
 
+[private]
 setup-profile profile:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -74,11 +79,13 @@ setup-profile profile:
         ;;
     esac
 
+[private]
 check-delegation profile:
     uv run --project {{infra}} ai-review-ci check-delegation \
       --target "{{control_repo}}" \
       --profile "{{profile}}"
 
+[private]
 check-qc-doctor:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -97,18 +104,21 @@ check-qc-doctor:
     printf '\n```\n'
     exit "$doctor_status"
 
+[private]
 check-pr-description pr_number:
     uv run --project {{infra}} ai-review-ci check-pr-description \
       --repo "${GITHUB_REPOSITORY}" \
       --pr-number "{{pr_number}}" \
       --repo-root "{{control_repo}}"
 
+[private]
 check-app-boot profile:
     uv run --project {{infra}} ai-review-ci check-app-boot \
       --target "{{control_repo}}" \
       --profile "{{profile}}"
 
 [doc("Select the next ready itree issue and run OpenCode until clean committed work lands.")]
+[private]
 run-itree-worker:
     #!/usr/bin/env bash
     set -uo pipefail

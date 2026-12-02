@@ -17,13 +17,16 @@ _check-links:
     lychee --no-progress --include-fragments "${doc_files[@]}"
 
 [doc("Check supported staged syntax and report every unexamined file kind.")]
+[private]
 test-commit:
     @just -f {{infra}}/justfiles/shared.just -d . _local-check staged
 
 [doc("Check supported outgoing committed syntax and report every unexamined file kind.")]
+[private]
 test-push:
     @just -f {{infra}}/justfiles/shared.just -d . _local-check push
 
 [doc("Run the full profile correctness and quality checks in CI.")]
+[private]
 test-ci:
     @python3 "{{justfile_directory()}}/../scripts/ci-triage.py" docs-and-configs
