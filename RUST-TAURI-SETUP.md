@@ -9,7 +9,7 @@ Tauri crate in a repository on that profile.
 
 ## 1. Order of operations
 
-The installer, the hooks and branch protection each assume a state the previous step
+The installer and the hooks each assume a state the previous step
 creates. Out of order, each refuses with a message that names only its own precondition.
 
 1. Copy `scaffolds/bun-python/justfile` to the repository root **before** the first
@@ -19,20 +19,12 @@ creates. Out of order, each refuses with a message that names only its own preco
    later installer calls need `--skip-scaffold`.
 2. Lay the repository out as in section 2 and make `just test-commit` pass locally.
 3. Create the GitHub repository **public** (section 5 explains why) and push `main`.
-4. Run `ai-review-ci install --skip-scaffold --target . --repo <owner>/<name> --branch
-   main --profile bun-python`. It writes the PR workflow `review-pr.yml`,
-   `.aislop/config.yml` and the PR template. It also applies branch protection, which fails
-   with `Branch not found` if `main` is not on GitHub yet. Once the workflows exist the
-   installer refuses to run again (`already installed`), so any later protection or label
-   work goes through `ai-review-ci protect-branch` and `ai-review-ci install-labels`.
-5. Commit the installed files and push. From this point `main` accepts only pull requests
-   with the five required checks green; `enforce_admins` is on, so direct pushes are
-   refused for everyone. The PR template requires a linked issue, so file the issue first.
-   On a scaffold with no real code to review this is ceremony without a reviewer: remove
-   the protection (`gh api -X DELETE repos/<owner>/<name>/branches/main/protection`), land
-   commits on `main`, and re-apply it with `ai-review-ci protect-branch` when there is
-   code worth gating.
-   `gh pr checks` fails with the personal-token scope on these repos; read status with
+4. Run `ai-review-ci install --skip-scaffold --target . --branch main --profile
+   bun-python`. It writes the push workflow `development.yml`, the scheduled
+   `ambient.yml` and `.aislop/config.yml`. Once the workflows exist the installer
+   refuses to run again (`already installed`), so later label work goes through
+   `ai-review-ci install-labels`.
+5. Commit the installed files and push. Read CI status with
    `gh run list --branch <branch>` and `gh run view <id> --log-failed`.
 6. Before every push, run the CI-tier gate locally against the base branch. It is the
    same recipe CI runs and it takes minutes, not a CI round trip:
@@ -117,7 +109,7 @@ unused, and that blocks the CI tier.
   contract, keep the local commit and push gates syntax-only and run the full Rust
   checks in CI.
 
-  In `.github/workflows/review-pr.yml`, pass the provisioning recipe to the
+  In `.github/workflows/development.yml`, pass the provisioning recipe to the
   reusable QC workflow (retain the rest of the existing workflow):
 
   ```yaml
@@ -129,6 +121,7 @@ unused, and that blocks the CI tier.
         issues: read
       with:
         tier: test-ci
+        enforcement: correctness
         profile: bun-python
         infra_ref: main
         setup_recipe: ci-setup-desktop
@@ -152,7 +145,7 @@ unused, and that blocks the CI tier.
 
 ## 5. CI-tier gates that do not run at commit time
 
-These pass or are silent locally at commit and push tier, then fail the PR.
+These pass or are silent locally at commit and push tier, then fail CI.
 
 - **Semgrep is base-relative in CI.** The commit tier prints `Blocking` findings and
   still exits 0; the CI tier compares findings on the changed files against
@@ -170,8 +163,6 @@ These pass or are silent locally at commit and push tier, then fail the PR.
   eslint: set `imports: false` in `wxt.config.ts` and import
   `defineBackground` from `wxt/utils/define-background`.
 - **knip** blocks on unused devDependencies and unused exports.
-- **The scan-ai-slop bot** posts one "skipped, no paid plan" comment per PR. It is not a
-  required check; ignore it.
 
 ## 6. Generator debris that the gates flag
 

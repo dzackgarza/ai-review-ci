@@ -3,7 +3,6 @@
 `ai-review-ci` owns deterministic quality control for the repositories it governs.
 It supplies fast local syntax checks and separate CI diagnostics.
 Development CI blocks on correctness failures and retains quality-debt failures as nonblocking evidence.
-A stabilized release may additionally enforce all findings through PR review and branch protection.
 
 Development is the default phase; see [CONTRIBUTING.md](./CONTRIBUTING.md) for the later stabilization policy.
 
@@ -14,7 +13,6 @@ Run this command from the target repository:
 ```bash
 uvx --from git+https://github.com/dzackgarza/ai-review-ci \
   ai-review-ci install \
-  --repo owner/repo \
   --branch main \
   --profile python
 ```
@@ -28,11 +26,7 @@ Sage `ambient` runs whole-tree Semgrep on the Ubuntu runner and requires no Sage
 A Sage repository's `tests/acceptance/` suite runs in neither `test-push` nor `test-ci`. It runs on every push in the reusable `.github/workflows/_acceptance.yml`, each file sharded across hosted-runner jobs; its header shows the caller workflow.
 The doctor fails a repository that has `tests/acceptance/` and no `.github/workflows/acceptance.yml` calling it.
 
-The default installer writes a root justfile, a push-triggered development.yml workflow, an optional scheduled ambient.yml workflow, and the CI scanner configuration.
-The default does not install a pull-request review workflow, PR policy template or branch protection.
-
-Only an explicit --phase stabilized installs those release-era controls.
-The caller must decide to freeze a baseline and address existing quality debt before adopting that phase.
+The installer writes a root justfile, a push-triggered development.yml workflow, a scheduled ambient.yml workflow for every profile except `docs-and-configs`, and the CI scanner configuration.
 
 Existing repository-owned files are not overwritten.
 Use `--skip-scaffold` when a repository already has a root `justfile`.
@@ -69,11 +63,10 @@ ai-review-ci doctor --target .
 ai-review-ci doctor --target . --json
 ```
 
-The doctor checks the development workflow and delegation without requiring branch protection or label alignment.
+The doctor checks the development workflow and delegation without requiring label alignment.
 For every ai-review-ci reusable workflow job it checks the caller's `with:` keys against the callee's `workflow_call.inputs`, reporting missing required inputs and undeclared inputs.
 For `@main` it uses the canonical workflows from the installed tool version (the source checkout for an editable install); other refs are resolved through `gh api` at the specified ref.
 An unresolvable contract is an error, not a successful check.
-Stabilized installations retain the stricter release checks.
 
 ## Global Git hooks
 
@@ -299,12 +292,6 @@ Install or update the label taxonomy:
 ai-review-ci install-labels --repo owner/repo
 ```
 
-Only after an explicit stabilized-phase baseline, apply required branch protection:
-
-```bash
-ai-review-ci protect-branch --repo owner/repo --branch main --profile python
-```
-
 Inspect deterministic policy tripwires:
 
 ```bash
@@ -365,7 +352,6 @@ A stop is a paused goal (for example, a provider failure or three stalled rounds
 
 ```text
 .github/workflows/_qc.yml       reusable QC workflow
-.github/workflows/_gates.yml    reusable deterministic PR gates
 .github/workflows/_opencode.yml reusable OpenCode itree worker workflow
 ci/runner.just                  workflow-side deterministic commands
 justfiles/                      central profile recipes

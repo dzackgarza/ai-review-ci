@@ -94,8 +94,7 @@ hooks. A hook success does not require repeating its check or manually running
 the full suite.
 
 Development CI enforces correctness failures and retains quality-debt findings in
-separate complete diagnostics. An explicitly stabilized project may enforce all
-findings. Keep every required CI check and the selected enforcement intact.
+separate complete diagnostics. Keep every required CI check and the selected enforcement intact.
 Focused local feedback is not permission to suppress tests, weaken assertions,
 add skips, omit tools, hide failures or reduce final acceptance.
 

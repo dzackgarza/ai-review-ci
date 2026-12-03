@@ -1,15 +1,11 @@
 ---
 name: git-integration-workflow
-description: "Use when integrating code at the GitHub boundary \u2014 creating or\
-  \ updating a PR, updating work-unit issues, marking a PR ready, triggering automated\
-  \ review, dispositioning returned review/check feedback, merging, or filing and\
-  \ triaging issues. This is the enforced integration workflow, distinct from during-writing\
-  \ edit hygiene."
+description: "Use when integrating code at the GitHub boundary — creating or updating a PR, updating work-unit issues, marking a PR ready, dispositioning returned review/check feedback, merging, or filing and triaging issues. This is the enforced integration workflow, distinct from during-writing edit hygiene."
 ---
 
 # Git Integration Workflow
 
-This skill owns integration when the task requires a PR or an explicitly stabilized release.
+This skill owns integration when the task requires a PR.
 Development otherwise uses ordinary hook-active checkpoints and direct publication under the governing task; do not create a PR or repeat complete reviews after every routine push.
 During-writing checkpoint, staging, commit and deletion hygiene stays in the `git-guidelines` skill in `~/ai` and is not restated here.
 
@@ -21,7 +17,7 @@ For banned patterns, policy codes, and disposition doctrine, reference [[anti-sl
 When PR integration is required, work crosses the boundary in this order.
 Each arrow is a gate, not a suggestion.
 
-**work-unit issue → implement with TDD → PR review synthesis → trigger review → disposition feedback → merge**
+**work-unit issue → implement with TDD → PR review synthesis → disposition feedback → merge**
 
 1. **Work-unit issue.** Put the story, scope, acceptance criteria, proof obligations, implementation checklist, blocker state, and planning decisions on the GitHub issue itself, in the body or comments.
    The issue is the draft.
@@ -51,12 +47,10 @@ Each arrow is a gate, not a suggestion.
 
 4. **Mark ready.** Only after every in-scope issue and proof obligation is complete and evidenced: push the branch, ensure the issue body/comments are current, publish the PR body, then request review.
 
-5. **Trigger review.** Explicitly start the automated review loop: `gh pr comment <PR_NUMBER> --body '@codex review'` (or the repo's documented equivalent).
-
-6. **Disposition feedback.** Route every returned item through [[pr-feedback-triage/SKILL|pr-feedback-triage]]. That skill exclusively owns collection, policy/factual disposition, first-principles remediation, thread-local replies, resolution, and convergence.
+5. **Disposition feedback.** Route every returned item through [[pr-feedback-triage/SKILL|pr-feedback-triage]]. That skill exclusively owns collection, policy/factual disposition, first-principles remediation, thread-local replies, resolution, and convergence.
    This lifecycle owns only the PR and issue-state handoff: if triage reopens required work, update the work-unit issue first and mark the PR not ready if it had already been submitted for review.
 
-7. **Merge.** Merge (typically `gh pr merge --squash --delete-branch`) only when checks are green and every review surface has been substantively dispositioned.
+6. **Merge.** Merge (typically `gh pr merge --squash --delete-branch`) only when checks are green and every review surface has been substantively dispositioned.
 
 ## Traversal and issue tree management (itree)
 
@@ -114,7 +108,7 @@ See [[git-integration-workflow/references/issue-workflow|issue workflow]] for th
 
 ## Hard gates
 
-- **Completion includes PR state when a PR exists.** A PR-scoped task is not complete while reviewer-facing PR checklist items are open, or before the automated review loop has been explicitly triggered and returned feedback dispositioned.
+- **Completion includes PR state when a PR exists.** A PR-scoped task is not complete while reviewer-facing PR checklist items are open or returned feedback is undispositioned.
   Report any undone step as incomplete required work; do not write a completion report over it.
 
 - **No planning in draft PRs.** Use the work-unit issue as the draft planning surface.

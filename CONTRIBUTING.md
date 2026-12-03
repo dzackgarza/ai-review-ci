@@ -18,9 +18,8 @@ An agent must not convert these observations into a reason to delay publishing
 the MVP or undertake unsolicited cleanup.
 
 The policy discussion below documents the *stabilized-phase* standards and the
-history of their rules. It does not govern local development gates, require
-PR creation or review, or authorize an agent to promote its current work into
-stabilization. Stabilization is an explicit later action after a baseline is
+history of their rules. It does not govern local development gates or
+authorize an agent to promote its current work into stabilization. Stabilization is an explicit later action after a baseline is
 frozen and quality debt addressed.
 
 ## Historical stabilized-phase policy
@@ -318,16 +317,9 @@ Changes here propagate. Downstream repositories carry thin trigger workflows tha
 this repository at execution time, so a merge to `main` reaches every governed repository
 on its next run with no action on their part. A merged mistake is not confined here.
 
-Two consequences worth knowing before you write the change:
-
-- Installed workflow files are repo-owned and are never overwritten by the installer.
-  Removing something here does not remove it downstream; that migration is part of the
-  change, not a follow-up.
-- Required branch-protection contexts are computed here. Changing the set changes what
-  every protected repository requires in order to merge.
-
-The PR template's gates are not a formality. The policy alignment gate asks which
-`POLICY.*` codes the change touches and expects a real answer.
+Installed workflow files are repo-owned and are never overwritten by the installer.
+Removing something here does not remove it downstream; that migration is part of the
+change, not a follow-up.
 
 ## Where the rest lives
 
@@ -338,7 +330,7 @@ other documents own.
 | --- | --- |
 | Why the QC and review system behaves as it does | [Global QC and Review Doctrine](https://github.com/dzackgarza/ai-review-ci/wiki/Global-QC-and-Review-Doctrine) (wiki) |
 | The enforceable policy records | [`automated-reviews` policy index](https://github.com/dzackgarza/automated-reviews/blob/main/src/automated_reviews/resources/skills/policy-index/references/policies.md) |
-| Agent rules, PR lifecycle, review guidelines | `AGENTS.md` |
+| Agent rules | `AGENTS.md` |
 | What the system is and how to install it | `README.md` |
 | Test and proof standards | [`automated-reviews` test guidelines](https://github.com/dzackgarza/automated-reviews/blob/main/src/automated_reviews/resources/skills/test-guidelines/SKILL.md) |
 

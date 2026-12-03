@@ -87,7 +87,3 @@ Missing API access or an unsettled review run is an explicit open collection sta
 
 For an existing PR whose resolved threads cite only a retired top-level ledger, collect those threads as open migration work.
 Post the canonical disposition and evidence on each affected thread before treating it as closed; the old ledger is context, not thread-local completion.
-
-Existing repositories own their checked-in `.github/pull_request_template.md`, so installation intentionally does not overwrite it.
-To migrate an installed template, compare it with the canonical [upstream template](https://github.com/dzackgarza/ai-review-ci/blob/main/src/ai_review_ci/templates/pull_request_template.md), replace the deprecated ledger checklist line in the repo-owned copy, and commit that explicit config change.
-Do not delete the local template and rerun installation merely to bypass its overwrite guard.
