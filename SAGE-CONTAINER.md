@@ -129,7 +129,10 @@ comes from the image, and subsequent package changes belong to the volume.
 called by selects the command.
 
 - **Rootless Docker.** The launcher talks to the rootless daemon at
-  `unix:///run/user/$UID/docker.sock` through `$HOME/bin/docker`. Root in the
+  `$XDG_RUNTIME_DIR/docker.sock` (`/run/user/$UID/docker.sock` when
+  `XDG_RUNTIME_DIR` is unset) through `$HOME/bin/docker`. The socket path
+  comes from `XDG_RUNTIME_DIR` because the user ID is 0 inside a user
+  namespace, such as one made by `unshare --user --map-root-user`. Root in the
   container is the host user, so files written under `/home/dzack` keep their
   owner, and the image's own `HOME` (`/root`), with the Julia and Catlab
   environments the image build resolved, is used as built.
