@@ -402,6 +402,77 @@ def test_haskell_upstream_legal_header_and_ordinary_commit(
     assert "New.hs:2: remove code comment" in new_header.stderr
 
 
+def test_python_unchanged_gpl_notice_and_ordinary_commit(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[1]
+    checker = root / "scripts/check_staged_comments.py"
+
+    def git(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(["git", "-c", "user.name=fixture", "-c", "user.email=fixture@example.org", *args], cwd=tmp_path, capture_output=True, text=True)
+
+    assert git("init", "-q").returncode == 0
+    assert git("config", "core.hooksPath", "/dev/null").returncode == 0
+    notice = (
+        "# ****************************************************************************\n"
+        "# This program is free software: you can redistribute it and/or modify\n"
+        "# it under the terms of the GNU General Public License as published by\n"
+        "# the Free Software Foundation, either version 2 of the License, or\n"
+        "# (at your option) any later version.\n"
+        "#                  https://www.gnu.org/licenses/\n"
+        "# ****************************************************************************\n"
+    )
+    source = '"""Matrix Spaces."""\n\nimport operator\n\n' + notice + "x = 1\n"
+    path = tmp_path / "matrix_space.py"
+    legacy = tmp_path / "legacy.py"
+    path.write_text(source)
+    legacy.write_text(source + "# inherited ordinary note\n")
+    assert git("add", "matrix_space.py", "legacy.py").returncode == 0
+    base = git("commit", "-qm", "upstream fixture")
+    assert base.returncode == 0, base.stderr
+    (tmp_path / "justfile").write_text(f'test-commit:\n    @just -f "{root / "justfiles/python.just"}" -d . test-commit\n')
+    assert git("config", "core.hooksPath", str(root / "repo-hooks")).returncode == 0
+
+    repaired = source.replace("x = 1", "x = 2")
+    path.write_text(repaired)
+    assert git("add", "matrix_space.py").returncode == 0
+    path.write_text(repaired + "# unstaged note\n")
+    checked = subprocess.run([sys.executable, checker], cwd=tmp_path, capture_output=True, text=True)
+    assert checked.returncode == 0, checked.stderr
+    accepted = git("commit", "-qm", "repair code without changing license")
+    assert accepted.returncode == 0, accepted.stdout + accepted.stderr
+    assert git("show", "HEAD:matrix_space.py").stdout == repaired
+    assert git("add", "matrix_space.py").returncode == 0
+    rejected = git("commit", "-qm", "add ordinary comment")
+    assert rejected.returncode != 0
+    assert f"matrix_space.py:{len(repaired.splitlines()) + 1}: remove code comment" in rejected.stderr
+
+    path.write_text(repaired.replace("# (at your option) any later version.", "# (at your option) any later version.\n# ordinary explanation"))
+    assert git("add", "matrix_space.py").returncode == 0
+    changed = subprocess.run([sys.executable, checker], cwd=tmp_path, capture_output=True, text=True)
+    assert changed.returncode == 1
+    assert "matrix_space.py:5: remove code comment" in changed.stderr
+
+    path.write_text(repaired)
+    legacy.write_text(repaired + "# inherited ordinary note\n")
+    assert git("add", "matrix_space.py", "legacy.py").returncode == 0
+    inherited = subprocess.run([sys.executable, checker], cwd=tmp_path, capture_output=True, text=True)
+    assert inherited.returncode == 1
+    assert f"legacy.py:{len(repaired.splitlines()) + 1}: remove code comment" in inherited.stderr
+    assert git("restore", "--staged", "--", "legacy.py").returncode == 0
+
+    (tmp_path / "new.py").write_text(repaired)
+    assert git("add", "new.py").returncode == 0
+    new_header = subprocess.run([sys.executable, checker], cwd=tmp_path, capture_output=True, text=True)
+    assert new_header.returncode == 1
+    assert "new.py:5: remove code comment" in new_header.stderr
+    assert git("restore", "--staged", "--", "new.py").returncode == 0
+
+    path.write_text(repaired.replace(notice, '"""\n' + notice + '"""\n') + "# ordinary note\n")
+    assert git("add", "matrix_space.py").returncode == 0
+    string = subprocess.run([sys.executable, checker], cwd=tmp_path, capture_output=True, text=True)
+    assert string.returncode == 1
+    assert f"matrix_space.py:{len(path.read_text().splitlines())}: remove code comment" in string.stderr
+
+
 @pytest.mark.parametrize(("filename", "source", "rejected_line"), [
     ("native.pyx", "# distutils: libraries = gmp NTL_LIBRARIES\n# distutils: extra_compile_args = NTL_CFLAGS\n# distutils: include_dirs = NTL_INCDIR\n# distutils: library_dirs = NTL_LIBDIR\n# distutils: extra_link_args = NTL_LIBEXTRA\n# distutils: language = c++\ncdef int x\n", 0),
     ("native.pxd", "\n# distutils: libraries = [gmp, ntl]\ncdef int x\n", 0),
