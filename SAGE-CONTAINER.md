@@ -147,7 +147,17 @@ called by selects the command.
   `/repos/lean-cas-dsl`. Relative paths in a checkout, such as a Lean
   `packagesDir` of `../../.local/share/lean/...`, then resolve as the image
   build resolved them. Other directories keep their host path through the
-  `/home/dzack` mount.
+  `/home/dzack` mount. Host `/tmp` is mounted at `/tmp`, so a command started
+  in a temporary directory, or given files in one, runs there.
+- **Environment.** A document tool (pandoc, pandoc-crossref, quarto, and the
+  TeX, bibliography and graphics commands) gets every variable the caller
+  exports, such as `LUA_PATH` for a Pandoc Lua filter or `TEXMFVAR`, except
+  the ones the container owns or that hold host-shell state: `PATH`, `HOME`,
+  `JULIA_DEPOT_PATH`, `PYTHONNOUSERSITE`, `PWD`, `OLDPWD`, `SHLVL`, `_`,
+  `HOSTNAME`, `USER`, `LOGNAME`, `SHELL` and `DOCKER_HOST`. The Sage, Python,
+  Jupyter and CAS commands get only `PYTHONPATH`, `MYPYPATH`, `TMPDIR`,
+  `SAGE_STARTUP_FILE`, `SAGE_CATEGORIES_GAP_PACKAGE_DIR`,
+  `RESEARCH_EXPERIMENTS`, `RESEARCH_ARCHIVES` and `RESEARCH_SOURCE`.
 - **Jupyter.** The container publishes `127.0.0.1:8888`, and the host
   `jupyter` command runs Jupyter in the container with the host's
   `~/.jupyter` as its configuration directory. `jupyter lab`, `jupyter server`
