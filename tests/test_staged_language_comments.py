@@ -425,7 +425,9 @@ def test_python_unchanged_gpl_notice_and_ordinary_commit(tmp_path: Path) -> None
     legacy = tmp_path / "legacy.py"
     path.write_text(source)
     legacy.write_text(source + "# inherited ordinary note\n")
-    assert git("add", "matrix_space.py", "legacy.py").returncode == 0
+    string_legacy = tmp_path / "string_legacy.py"
+    string_legacy.write_text(source.replace(notice, '"""\n' + notice + '"""\n'))
+    assert git("add", "matrix_space.py", "legacy.py", "string_legacy.py").returncode == 0
     base = git("commit", "-qm", "upstream fixture")
     assert base.returncode == 0, base.stderr
     (tmp_path / "justfile").write_text(f'test-commit:\n    @just -f "{root / "justfiles/python.just"}" -d . test-commit\n')
@@ -471,6 +473,12 @@ def test_python_unchanged_gpl_notice_and_ordinary_commit(tmp_path: Path) -> None
     string = subprocess.run([sys.executable, checker], cwd=tmp_path, capture_output=True, text=True)
     assert string.returncode == 1
     assert f"matrix_space.py:{len(path.read_text().splitlines())}: remove code comment" in string.stderr
+    path.write_text(repaired)
+    string_legacy.write_text(repaired)
+    assert git("add", "matrix_space.py", "string_legacy.py").returncode == 0
+    string_to_comment = subprocess.run([sys.executable, checker], cwd=tmp_path, capture_output=True, text=True)
+    assert string_to_comment.returncode == 1
+    assert "string_legacy.py:5: remove code comment" in string_to_comment.stderr
 
 
 @pytest.mark.parametrize(("filename", "source", "rejected_line"), [
