@@ -176,7 +176,7 @@ fi
 env_args=(-e PYTHONNOUSERSITE=1 -e "PATH=$container_path" -e "JULIA_DEPOT_PATH=$julia_depot")
 forwarded=(PYTHONPATH MYPYPATH TMPDIR SAGE_STARTUP_FILE SAGE_CATEGORIES_GAP_PACKAGE_DIR RESEARCH_EXPERIMENTS RESEARCH_ARCHIVES RESEARCH_SOURCE)
 if [[ " ${document_tools[*]} " == *" $mode "* ]]; then
-    mapfile -t forwarded < <(compgen -e | grep -vxE 'PATH|HOME|JULIA_DEPOT_PATH|PYTHONNOUSERSITE|PWD|OLDPWD|SHLVL|_|HOSTNAME|USER|LOGNAME|SHELL|DOCKER_HOST')
+    mapfile -t forwarded < <(compgen -e | grep -vxE 'PATH|HOME|JULIA_DEPOT_PATH|PYTHONNOUSERSITE|PWD|OLDPWD|SHLVL|_|HOSTNAME|USER|LOGNAME|SHELL|DOCKER_HOST|LANG|LANGUAGE|LC_.*')
 fi
 for name in "${forwarded[@]}"; do
     if [[ -v $name ]]; then

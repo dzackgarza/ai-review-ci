@@ -154,7 +154,9 @@ called by selects the command.
   exports, such as `LUA_PATH` for a Pandoc Lua filter or `TEXMFVAR`, except
   the ones the container owns or that hold host-shell state: `PATH`, `HOME`,
   `JULIA_DEPOT_PATH`, `PYTHONNOUSERSITE`, `PWD`, `OLDPWD`, `SHLVL`, `_`,
-  `HOSTNAME`, `USER`, `LOGNAME`, `SHELL` and `DOCKER_HOST`. The Sage, Python,
+  `HOSTNAME`, `USER`, `LOGNAME`, `SHELL`, `DOCKER_HOST`, and the locale
+  variables `LANG`, `LANGUAGE` and `LC_*`, because the container owns its
+  locale. The Sage, Python,
   Jupyter and CAS commands get only `PYTHONPATH`, `MYPYPATH`, `TMPDIR`,
   `SAGE_STARTUP_FILE`, `SAGE_CATEGORIES_GAP_PACKAGE_DIR`,
   `RESEARCH_EXPERIMENTS`, `RESEARCH_ARCHIVES` and `RESEARCH_SOURCE`.
