@@ -223,7 +223,7 @@ jobs:
       - name: Run QC tier
         run: |
           printf 'export DIRENV_CONFIGURED_CORRECTLY=1\n' > "$HOME/.envrc"
-          source_up() { . "$HOME/.envrc"; }  # direnv builtin, mapped for bash
+          source_up() { . "$HOME/.envrc"; }
           set -a
           [ -f .envrc ] && . .envrc
           set +a
