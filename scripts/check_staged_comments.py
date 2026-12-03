@@ -4,6 +4,7 @@ import re
 import subprocess
 import sys
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
 
 from packaging.licenses import InvalidLicenseExpression, canonicalize_license_expression
@@ -51,6 +52,36 @@ HASKELL_MODULE_NOTICE = re.compile(
 )
 
 
+PYTHON_GPL_NOTICE = (
+    "# ****************************************************************************\n"
+    "# This program is free software: you can redistribute it and/or modify\n"
+    "# it under the terms of the GNU General Public License as published by\n"
+    "# the Free Software Foundation, either version 2 of the License, or\n"
+    "# (at your option) any later version.\n"
+    "#                  https://www.gnu.org/licenses/\n"
+    "# ****************************************************************************\n"
+)
+
+
+def python_gpl_notice(source: str) -> range:
+    """Recognize the complete Sage GPL notice as Python comment tokens."""
+    matches = list(re.finditer(r"^" + re.escape(PYTHON_GPL_NOTICE), source, re.MULTILINE))
+    if len(matches) != 1:
+        return range(0)
+    notice = matches[0]
+    comments = {
+        offset: value
+        for offset, token, value in PythonLexer().get_tokens_unprocessed(source)
+        if token in Comment.Single and notice.start() <= offset < notice.end()
+    }
+    offset = notice.start()
+    for line in PYTHON_GPL_NOTICE.splitlines(keepends=True):
+        if comments.get(offset) != line.rstrip("\n"):
+            return range(0)
+        offset += len(line)
+    return range(*notice.span())
+
+
 def haskell_pragma_end(source: str, offset: int) -> int:
     """Recognize a complete GHC pragma at a lexer-confirmed comment opener."""
     if not source.startswith("{-#", offset):
@@ -94,15 +125,17 @@ def haskell_module_notice(source: str) -> range:
     return range(*notice.span())
 
 
-def unchanged_haskell_notice(source: str, old_mode: bytes, old_blob: bytes) -> range:
+def unchanged_legal_notice(
+    source: str, old_mode: bytes, old_blob: bytes, find_notice: Callable[[str], range],
+) -> range:
     """Keep only an already tracked, unchanged legal header, not arbitrary inherited prose."""
-    notice = haskell_module_notice(source)
+    notice = find_notice(source)
     if not notice or not old_mode.startswith(b":100") or not old_blob.strip(b"0"):
         return range(0)
     old_source = subprocess.check_output(["git", "cat-file", "blob", old_blob]).decode(
         "utf-8", errors="surrogateescape"
     ).replace("\r\n", "\n")
-    previous = haskell_module_notice(old_source)
+    previous = find_notice(old_source)
     if previous and source[notice.start:notice.stop] == old_source[previous.start:previous.stop]:
         return notice
     return range(0)
@@ -271,7 +304,12 @@ def main() -> int:
             else range(0)
         )
         is_haskell = isinstance(lexer, HaskellLexer)
-        legal_notice = unchanged_haskell_notice(source, old_mode, old_blob) if is_haskell else range(0)
+        is_python_source = isinstance(lexer, PythonLexer) and path.suffix == ".py"
+        legal_notice = range(0)
+        if is_haskell:
+            legal_notice = unchanged_legal_notice(source, old_mode, old_blob, haskell_module_notice)
+        elif is_python_source:
+            legal_notice = unchanged_legal_notice(source, old_mode, old_blob, python_gpl_notice)
         haskell_exempt_until = 0
         metadata_started = False
         for offset, token, value in lexer.get_tokens_unprocessed(source):
@@ -284,6 +322,8 @@ def main() -> int:
                     haskell_exempt_until = haskell_pragma_end(source, offset)
                 if offset < haskell_exempt_until and offset + len(value) <= haskell_exempt_until:
                     continue
+            if is_python_source and offset in legal_notice and offset + len(value) <= legal_notice.stop:
+                continue
             if offset == metadata.start:
                 metadata_started = True
             if metadata_started and offset in metadata:
