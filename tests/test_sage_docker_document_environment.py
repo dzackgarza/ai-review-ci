@@ -52,3 +52,27 @@ def test_lualatex_compiles_under_host_locale() -> None:
         )
         assert result.returncode == 0, result.stdout + result.stderr
         assert (work / "t.pdf").read_bytes().startswith(b"%PDF-")
+
+
+def test_launcher_reaches_docker_through_xdg_runtime_dir(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    (home / "bin").mkdir(parents=True)
+    record = tmp_path / "docker-hosts"
+    docker = home / "bin" / "docker"
+    docker.write_text(
+        "#!/bin/sh\n"
+        f'printf "%s\\n" "$DOCKER_HOST" >> {record}\n'
+        'if [ "$1" = inspect ]; then echo true; fi\n'
+    )
+    docker.chmod(0o755)
+    pandoc = tmp_path / "pandoc"
+    pandoc.symlink_to(ROOT / "scripts" / "sage-docker")
+    runtime = tmp_path / "runtime"
+
+    result = subprocess.run(
+        [str(pandoc), "--version"], cwd=tmp_path, text=True, capture_output=True,
+        check=False, timeout=60, env=dict(os.environ, HOME=str(home), XDG_RUNTIME_DIR=str(runtime)),
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert set(record.read_text().splitlines()) == {f"unix://{runtime}/docker.sock"}
