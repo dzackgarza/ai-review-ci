@@ -1,0 +1,35 @@
+name: Hatch host namespace validation
+on:
+  push:
+    branches: [validation/hatch-host-20261204]
+jobs:
+  hatch-host:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: extractions/setup-just@v4
+        with:
+          github-token: ${{ github.token }}
+          just-version: '1.59.0'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Provision unprivileged Bubblewrap
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bubblewrap
+          bwrap --version
+          uname -r
+          cat /etc/os-release
+          sysctl kernel.apparmor_restrict_unprivileged_userns
+          test "$(id -u)" -ne 0
+      - name: Check exact existing native source build isolation
+        timeout-minutes: 5
+        run: uv run --locked pytest -q tests/test_justfiles.py::test_aislop_hatch_source_build_isolation
