@@ -568,6 +568,7 @@ _sage-pytest-coverage:
 	done
 	export PYTHONPATH="{{artifacts}}/pytest_plugins${PYTHONPATH:+:$PYTHONPATH}"
 	project_root="$(pwd -P)"
+	export PYTHONPATH="$project_root:$PYTHONPATH"
 	project_slug="$(printf '%s' "$project_root" | sed 's#[^A-Za-z0-9._-]#_#g')"
 	coverage_root="${XDG_CACHE_HOME:-$HOME/.cache}/quality-control/coverage/$project_slug"
 	mkdir -p "$coverage_root"
@@ -763,7 +764,7 @@ _sage-mypy:
 		:
 	else
 		ec=$?
-		echo "ERROR: mypy found type errors in project code."
+		echo "ERROR: Sage mypy failed (exit $ec); inspect the diagnostics above."
 		"{{artifacts}}/scripts/emit-triage-directive.sh"
 		exit $ec
 	fi
