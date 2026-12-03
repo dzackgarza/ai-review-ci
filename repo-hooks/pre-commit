@@ -2,6 +2,7 @@
 . "$(dirname -- "$(readlink -f "$0")")/hook-timing.sh"
 set -e
 . "$(dirname -- "$(readlink -f "$0")")/qc-exempt.sh"
+python3 "$qc_hook_repo/scripts/check_open_run.py"
 check_comments() {
     if [ ! -x "$qc_hook_repo/.venv/bin/python" ]; then
         echo "Prepared hook runtime missing. Run uv sync --locked --project $qc_hook_repo once, then retry the commit." >&2

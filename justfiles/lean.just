@@ -1,12 +1,15 @@
 [doc("Check supported staged syntax and report every unexamined file kind.")]
+[private]
 test-commit:
     @just -f {{justfiles}}/shared.just -d . _local-check staged
 
 [doc("Check supported outgoing committed syntax and report every unexamined file kind.")]
+[private]
 test-push:
     @just -f {{justfiles}}/shared.just -d . _local-check push
 
 [doc("Run the full profile correctness and quality checks in CI.")]
+[private]
 test-ci:
     @python3 "{{justfile_directory()}}/../scripts/ci-triage.py" lean
 
@@ -42,6 +45,7 @@ justfiles := infra / "justfiles"
 artifacts := infra / "tool-artifacts"
 
 [doc("Reject sorry declarations in Lean sources, excluding sanctioned conjecture files.")]
+[private]
 lean-no-sorry:
 	#!/usr/bin/env bash
 	set -euo pipefail
@@ -66,10 +70,12 @@ lean-no-sorry:
 	echo "No sorry declarations in tracked Lean sources."
 
 [doc("Run the shared semgrep gate, including Lean referent checks.")]
+[private]
 lean-semgrep:
 	just -f {{justfiles}}/shared.just -d . _semgrep
 
 [doc("Run the target repository's kernel-axiom audit.")]
+[private]
 lean-axiom-audit:
 	#!/usr/bin/env bash
 	set -euo pipefail
@@ -81,4 +87,5 @@ lean-axiom-audit:
 	just _lean-axiom-audit
 
 [doc("Run the composed Lean source, policy, and kernel-axiom checks.")]
+[private]
 lean-qc: lean-no-sorry lean-semgrep lean-axiom-audit

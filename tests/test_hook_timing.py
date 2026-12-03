@@ -13,6 +13,8 @@ import subprocess
 
 import pytest
 
+from tests.test_hooks import write_open_run
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 HOOKS_DIR = ROOT / "repo-hooks"
 GIT_HOOK_ENV_KEYS = (
@@ -58,6 +60,7 @@ def init_repo(path: pathlib.Path, remote: str = "https://github.com/dzackgarza/e
         run_git(["config", key, value], path)
     if remote is not None:
         run_git(["remote", "add", "origin", remote], path)
+    write_open_run(path)
     central = ROOT / "justfiles" / "qc-tooling.just"
     (path / "justfile").write_text(
         "".join(f"{recipe}:\n    @just -f {central} -d . {recipe}\n\n" for recipe in ("test-commit", "test-push"))
@@ -141,6 +144,7 @@ def test_linked_worktree_records_into_shared_log(tmp_path: pathlib.Path) -> None
     run_git(["-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "base"], repo)
     worktree = tmp_path / "worktree"
     run_git(["worktree", "add", "-q", str(worktree), "-b", "feature"], repo)
+    write_open_run(worktree)
     (worktree / "module.py").write_text("x = 1\n")
     run_git(["add", "module.py"], worktree)
 

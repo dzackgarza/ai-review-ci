@@ -3,6 +3,7 @@ configs := infra / "tool-configs"
 artifacts := infra / "tool-artifacts"
 justfiles := infra / "justfiles"
 
+[private]
 default:
 	@just test-commit
 
@@ -266,17 +267,21 @@ _doctor-preflight:
 	uv run --project {{infra}} ai-review-ci doctor-preflight --target .
 
 [doc("Check supported staged syntax and report every unexamined file kind.")]
+[private]
 test-commit:
     @just -f {{justfiles}}/shared.just -d . _local-check staged
 
 [doc("Check supported outgoing committed syntax and report every unexamined file kind.")]
+[private]
 test-push:
     @just -f {{justfiles}}/shared.just -d . _local-check push
 
 [doc("Run the full profile correctness and quality checks in CI.")]
+[private]
 test-ci:
     @python3 "{{justfile_directory()}}/../scripts/ci-triage.py" rust
 
 [doc("Report whole-repository quality debt on the scheduled audit.")]
+[private]
 ambient:
     @python3 "{{justfile_directory()}}/../scripts/ci-triage.py" rust --tier ambient
