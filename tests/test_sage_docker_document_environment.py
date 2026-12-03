@@ -1,0 +1,36 @@
+"""A document tool started through the launcher sees the caller's exported environment."""
+
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import uuid
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_pandoc_lua_filter_loads_module_from_caller_lua_path() -> None:
+    cache = Path.home() / ".cache" / "sage-docker-tmp"
+    cache.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=cache) as directory:
+        work = Path(directory)
+        pandoc = work / "pandoc"
+        pandoc.symlink_to(ROOT / "scripts" / "sage-docker")
+        modules = work / "modules"
+        modules.mkdir()
+        word = f"word{uuid.uuid4().hex}"
+        (modules / "utilities.lua").write_text(f'return {{word = "{word}"}}\n')
+        (work / "filter.lua").write_text(
+            'local utilities = require "utilities"\n'
+            "function Para(para) return pandoc.Para{pandoc.Str(utilities.word)} end\n"
+        )
+
+        result = subprocess.run(
+            [str(pandoc), "-t", "plain", "--lua-filter", "filter.lua"],
+            cwd=work, input="hello\n", text=True, capture_output=True, check=False, timeout=60,
+            env=dict(os.environ, LUA_PATH=f"{modules}/?.lua;;"),
+        )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"{word}\n"
