@@ -94,8 +94,7 @@ hooks. A hook success does not require repeating its check or manually running
 the full suite.
 
 Development CI enforces correctness failures and retains quality-debt findings in
-separate complete diagnostics. An explicitly stabilized project may enforce all
-findings. Keep every required CI check and the selected enforcement intact.
+separate complete diagnostics. Keep every required CI check and the selected enforcement intact.
 Focused local feedback is not permission to suppress tests, weaken assertions,
 add skips, omit tools, hide failures or reduce final acceptance.
 
@@ -175,7 +174,7 @@ Language-specific checks stay in the appropriate profile; shared checks must not
 require unrelated languages. A required tool, test set or report being absent is
 an actual failed check, not a reason to return success.
 
-When a source change affects a public gate recipe, update the central implementation
+When a source change affects a private gate recipe, update the central implementation
 and every governed consumer that calls it. The scaffold installer does not overwrite
 existing project-owned justfiles, so editing scaffolds alone does not migrate them.
 See [README](../../README.md) for installation, profile contracts and CI behavior.

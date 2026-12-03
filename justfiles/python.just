@@ -5,6 +5,7 @@ artifacts := infra / "tool-artifacts"
 justfiles := infra / "justfiles"
 pytest_history := "-p qc_test_history --qc-history-dir .ai-review-ci/python/pytest-history"
 
+[private]
 setup:
 	@echo "Python QC wiring contract (what _check-python-project enforces):"
 	@echo ""
@@ -438,6 +439,7 @@ _pytest: _install-tools _python-pytest-history
 		exit $ec
 	fi
 
+[private]
 test-gh-boundary: _install-tools _python-pytest-history
 	#!/usr/bin/env bash
 	set -euo pipefail
@@ -869,9 +871,11 @@ _codeql:
 		print(f"- ... {len(findings) - 50} more findings omitted; see SARIF report above.")
 	PY
 
+[private]
 test-commit:
     @just -f {{justfiles}}/shared.just -d . _local-check staged
 
+[private]
 test-push:
     @just -f {{justfiles}}/shared.just -d . _local-check push
 
@@ -883,8 +887,10 @@ _ci-checks:
 
 _ambient-python-debt: _lizard-python _vulture
 
+[private]
 test-ci:
     @python3 "{{justfile_directory()}}/../scripts/ci-triage.py" python
 
+[private]
 ambient:
     @python3 "{{justfile_directory()}}/../scripts/ci-triage.py" python --tier ambient

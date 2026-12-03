@@ -4,6 +4,7 @@ configs := infra / "tool-configs"
 artifacts := infra / "tool-artifacts"
 justfiles := infra / "justfiles"
 
+[private]
 default:
 	@just test-commit
 
@@ -54,6 +55,7 @@ _sage-run-check check_name check_justfile check_recipe check_arg="":
 	mv "$status_temp" "$status_path"
 	exit "$status"
 
+[private]
 setup:
 	@echo "Sage QC wiring contract (what _sage-preflight enforces):"
 	@echo ""
@@ -485,10 +487,12 @@ _sage-acceptance-shard file name shard shards:
 		--shard-id={{shard}} --num-shards={{shards}} --junitxml="$out/junit.xml" 2>&1 | tee "$out/log"
 
 [positional-arguments]
+[private]
 sage-pytest-focus +pytest_args:
 	@just --justfile {{justfile()}} -d . _sage-pytest-run "$@"
 
 [positional-arguments]
+[private]
 sage-pytest-history *substrings:
 	@uv run {{artifacts}}/scripts/pytest_history.py .ai-review-ci/sage/pytest-history "$@"
 
@@ -769,6 +773,7 @@ _sage-mypy:
 		exit $ec
 	fi
 
+[private]
 test-commit:
     @just -f {{justfiles}}/shared.just -d . _local-check staged
 
@@ -795,6 +800,7 @@ _sage-file-length:
 		python3 {{infra}}/scripts/source-paths.py | \
 		xargs -0 -r -- "$linecheck_bin" --config {{configs}}/linecheck.yml --
 
+[private]
 test-push:
     @just -f {{justfiles}}/shared.just -d . _local-check push
 
@@ -868,8 +874,23 @@ _sage-ast-grep:
 		exit 1
 	fi
 
+[private]
 test-ci:
     @python3 "{{justfile_directory()}}/../scripts/ci-triage.py" sage
 
+[private]
 ambient:
     @python3 "{{justfile_directory()}}/../scripts/ci-triage.py" sage --tier ambient
+
+[doc("Run one Sage test file or an exact case in that file.")]
+[positional-arguments]
+test-file file case="":
+    #!/usr/bin/env bash
+    set -eu
+    path=$(realpath -e --relative-to=. -- "$1")
+    case "$path" in
+        ../*|*.sage.py) exit 2 ;;
+        *.sage|*.py) test -f "$path" ;;
+        *) exit 2 ;;
+    esac
+    exec timeout --kill-after=5s 60s just --justfile {{justfile()}} -d . _sage-pytest-run -- "./${path}${2:+::${2}}"

@@ -158,9 +158,6 @@ Minimum body shape:
   - Not addressed: <obligations this PR does not satisfy>
   - Evidence required: <proof mapped to each criterion>
   - Current evidence: <links to tests, CI, screenshots, logs, artifacts, or review>
-
-## Automated gates
-<authoritative checks named, with live truth owned by CI or rulesets>
 ```
 
 Use closing keywords only for issues the PR fully completes and should close on merge.
@@ -186,7 +183,7 @@ Put those in the `Scope` section, linked issues, or review discussion as prose.
 A visible open checkbox means the PR is not done; a checkbox that does not need to be completed before review is a false blocker and makes the PR impossible to read as complete.
 
 Keep the work-unit issue current while any in-scope review obligation remains open.
-Submit the PR for review only after the issue represents no remaining required work, the evidence under each item is current, and the automated gates are either green or named as real blockers.
+Submit the PR for review only after the issue represents no remaining required work and the evidence under each item is current.
 If later feedback reopens required work, update the issue first and remove ready-for-review state if the platform supports it.
 
 ### Tracking item quality
@@ -225,7 +222,7 @@ Put each fact in the surface that can represent and enforce it:
 
 - Repository guidance or skills: global review policy, definitions of proof/completion, evidence standards, naming conventions, and agent calibration.
 
-- CI, rulesets, and security settings: machine-derived invariants such as tests passing, required artifact schemas, branch protection, and policy synchronization.
+- CI, rulesets, and security settings: machine-derived invariants such as tests passing, required artifact schemas, and policy synchronization.
 
 - PR comments or review threads: discussion, resolved objections, local debugging detail, and historical context that should not become the current tracking surface.
 
@@ -510,9 +507,6 @@ git push -u origin HEAD
 
 # 7. republish the PR body only when triage reopened the issue synthesis
 gh pr edit <PR_NUMBER> --body-file .pr/PR_BODY.md --milestone "<milestone>"
-
-# 8. after reopened obligation work is complete and evidenced, request review again
-gh pr comment <PR_NUMBER> --body '@codex review'
 ```
 
 * * *
@@ -624,8 +618,6 @@ gh pr create \
   --title "feat: add JWT-based user authentication" \
   --body-file .pr/PR_BODY.md \
   --milestone "<milestone>"
-
-gh pr comment <PR_NUMBER> --body '@codex review'
 ```
 
 Options: `--reviewer user1,user2`, `--label "enhancement"`, `--base develop`
@@ -831,9 +823,6 @@ gh pr view --json title,body,milestone,closingIssuesReferences
 # 8. Monitor CI; deferred work stays out of PR checkboxes
 gh pr checks --watch
 
-# 9. Trigger review only after every in-scope issue/proof item is complete and evidenced
-gh pr comment <PR_NUMBER> --body '@codex review'
-
-# 10. Merge when green
+# 9. Merge when green
 gh pr merge --squash --delete-branch
 ```

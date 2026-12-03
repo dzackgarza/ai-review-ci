@@ -1,11 +1,12 @@
 [project]
 name = "ai-review-ci"
 version = "0.1.0"
-description = "Deterministic QC and branch protection installation"
+description = "Deterministic QC installation"
 requires-python = ">=3.14"
 dependencies = [
     "automated-reviews",
     "cyclopts",
+    "itree",
     "packaging",
     "pydantic>=2",
     "pygments>=2.21.0",
@@ -20,6 +21,7 @@ ai-test-focus = "ai_review_ci.focused_test:main"
 
 [dependency-groups]
 dev = [
+    "actionlint-py>=1.7.12.25",
     "PyYAML",
     "types-PyYAML",
     "types-unidiff>=0.7.0.20260518",
@@ -48,8 +50,9 @@ packages = ["src/ai_review_ci"]
 [tool.hatch.build.targets.wheel.force-include]
 "scripts/check-sage-syntax.py" = "ai_review_ci/check-sage-syntax.py"
 ".github/workflows/_acceptance.yml" = "ai_review_ci/reusable_workflows/_acceptance.yml"
-".github/workflows/_gates.yml" = "ai_review_ci/reusable_workflows/_gates.yml"
+".github/workflows/_opencode.yml" = "ai_review_ci/reusable_workflows/_opencode.yml"
 ".github/workflows/_qc.yml" = "ai_review_ci/reusable_workflows/_qc.yml"
 
 [tool.uv.sources]
 automated-reviews = { git = "https://github.com/dzackgarza/automated-reviews.git", rev = "main" }
+itree = { git = "https://github.com/dzackgarza/itree.git", rev = "main" }

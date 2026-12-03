@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from tests.test_hooks import delegating_justfile, git_test_env, hook_source_repo
+from tests.test_hooks import delegating_justfile, git_test_env, hook_source_repo, write_open_run
 
 
 @pytest.mark.parametrize(("fixture_name", "relative"), [
@@ -30,6 +30,7 @@ def test_specify_bootstrap_accepts_only_unchanged_upstream_assets(
         cwd=repo, env=env, check=True,
     )
     (repo / "justfile").write_text(delegating_justfile(hook_source_repo))
+    write_open_run(repo)
     source = (Path(__file__).parent / "fixtures/specify-1.4.4" / fixture_name).read_bytes()
     asset = repo / relative
     asset.parent.mkdir(parents=True)

@@ -3,7 +3,7 @@
 import subprocess
 from pathlib import Path
 
-from tests.test_hooks import delegating_justfile, git_test_env, path_with_only
+from tests.test_hooks import delegating_justfile, git_test_env, path_with_only, write_open_run
 from tests.test_hooks import hook_source_repo as hook_source_fixture
 
 hook_source_repo = hook_source_fixture
@@ -14,6 +14,7 @@ def test_prepared_hook_needs_no_package_manager_and_keeps_comment_check(hook_sou
     target.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=target, env=git_test_env(), check=True)
     (target / "justfile").write_text(delegating_justfile(hook_source_repo))
+    write_open_run(target)
     source = target / "source.py"
     source.write_text("value = 3\n")
     subprocess.run(["git", "add", "justfile", "source.py"], cwd=target, env=git_test_env(), check=True)

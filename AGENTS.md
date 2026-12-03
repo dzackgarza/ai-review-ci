@@ -22,11 +22,6 @@ focused tests for the behavior being implemented as needed. Complete suites,
 type analysis, stylistic rules, review and performance diagnostics run on
 GitHub CI and are retained in independently inspectable logs.
 
-A stabilized phase requires a deliberate human adoption of a frozen baseline.
-Until then, the issue-first PR lifecycle, PR review and quality-enforcement
-sections later in this document are inactive. There is no implicit promotion
-to stabilization when an agent believes code looks ready.
-
 ## QC Delegation
 
 Shared diagnostic implementations remain centralized; consumers delegate
@@ -57,8 +52,8 @@ have different enforcement standards.
 - Do not patch a downstream repository first when a shared QC command runs in the wrong directory.
   Fix the central scaffold or central language justfile in this repository, then reinstall or recopy downstream only if the downstream file itself is stale.
 
-- Treat public gate recipe changes as an atomic central-and-downstream migration.
-  Updating the central justfiles, scaffolds, doctor, or global hooks is incomplete until every governed downstream default branch exposes the same public recipes.
+- Treat gate recipe changes as an atomic central-and-downstream migration.
+  Updating the central justfiles, scaffolds, doctor, or global hooks is incomplete until every governed downstream default branch provides the same private gates.
   `install-qc-scaffold` intentionally refuses to overwrite repo-owned justfiles, so a scaffold edit updates new installations only; explicitly roll the thin delegation block out to existing downstream repositories before a global hook begins calling the new recipe names.
 
 - Prove caller-root fixes with a red test before editing the scaffold or justfile.
@@ -144,8 +139,12 @@ same path, found by running the gate and reading its output, is `#409`.
 ## Hook and CI boundaries
 
 - test-commit: staged syntax; test-push: outgoing committed syntax; no dependency installation,
-  complete suite, mypy, clippy, formatting, complexity, performance, slop, or
-  PR policy checks.
+  complete suite, mypy, clippy, formatting, complexity, performance, or slop
+  checks.
+- The pre-commit hook first requires an open Spec Kit workflow run in the working tree, in every
+  repository. A commit with `SPECKIT_TRIVIAL=1` in its environment declares a trivial task and
+  passes with no run. `scripts/check_open_run.py` owns the check and
+  `specs/001-commit-run-gate/spec.md` gives its requirements.
 - A successful hook run also prints the hook's agent directive: pre-commit prints
   `hooks/pre-commit.md` and pre-push prints `hooks/pre-push.md` from the ai vault
   repository (`~/ai`). The directives are version-controlled there; the hooks only
@@ -166,158 +165,6 @@ same path, found by running the gate and reading its output, is `#409`.
   spawn subagents, dump raw logs to users, or seek policy exceptions.
 - Do not remediate unrelated CI debt during a feature implementation. A
   distinct cleanup/refactoring phase with a fresh agent owns it.
-- A stabilized-phase project may explicitly enforce a frozen baseline. Nothing
-  in a development project's CI output constitutes authorization to add a
-  local gate or mandatory PR review.
-
-# Stabilized-phase policy alignment (inactive for development)
-
-Only after explicit stabilization, every PR against this repo must reconcile against the burned-bridge policy before review is requested or before it merges.
-
-Why the burden sits in the definition of done rather than in CI, why an argument for relaxing a rule carries no weight by default, and the PR #143 case where a merged "fix" silenced a detector for every downstream consumer: [CONTRIBUTING.md](./CONTRIBUTING.md).
-
-## Canonical policy source
-
-The authoritative policy is owned by `automated-reviews`. Load it from that checkout:
-
-- [`policy-index/SKILL.md`](https://github.com/dzackgarza/automated-reviews/blob/main/src/automated_reviews/resources/skills/policy-index/SKILL.md) and [`policies.md`](https://github.com/dzackgarza/automated-reviews/blob/main/src/automated_reviews/resources/skills/policy-index/references/policies.md) own the `POLICY.*` records.
-- [`red-flags.md`](https://github.com/dzackgarza/automated-reviews/blob/main/src/automated_reviews/resources/skills/policy-index/references/red-flags.md) owns the red-flag inventory.
-- [`runtime-control-flow.md`](https://github.com/dzackgarza/automated-reviews/blob/main/src/automated_reviews/resources/skills/policy-index/references/runtime-control-flow.md) owns runtime control-flow red flags.
-
-Do not rely on globally-installed skills: remote review/coding agents (Codex, Jules, cloud runs) do not have them.
-The `automated-reviews` checkout is the contract.
-
-## Tier 0 — every PR
-
-Before requesting review or merging, the PR body must state:
-
-- Which `POLICY.*` records the change touches or risks.
-- That no invalid local fix from those records was introduced — no new fallback, runtime default, optional core-state, swallowed error, or partial-success path added to make required work look successful after it should have failed loudly.
-
-Empty and falsy literals are not exceptions.
-A fallback whose value is a placeholder — the canonical `POLICY.FAIL_OPEN` record names `None`, `[]`, `{}`, and `false`; empty strings behave the same way — is a `POLICY.FAIL_OPEN` violation, not "safe boundary normalization."
-Genuinely optional product state is represented as an explicit typed/semantic state at the owned boundary, never laundered through an empty default.
-
-## Tier 1 — PRs that change the QC tooling itself
-
-Any PR touching `tool-configs/`, the detectors, or QC `justfiles/` also carries an adversarial regression-lock:
-
-- A fixture (`// ruleid:` or equivalent) proving each previously-flagged banned pattern still fires after the change.
-  A precision fix narrows by position (excluding genuine boolean/control-flow uses), not by value. No fallback value is reclassified as safe.
-- An explicit statement that the change weakens no `POLICY.*` and converts no true finding into scanner silence.
-
-This is the gate PR #143 would have failed: a `ruleid` fixture on `?? ""` / `?? []` / `?? {}` makes any future empty-literal whitelist a red test.
-
-See `# Review Guidelines` → Evidence Expectations for the reviewer-side counterpart, and the wiki page [Policy Alignment Gate](https://github.com/dzackgarza/ai-review-ci/wiki/Policy-Alignment-Gate) for the full rationale.
-
-# Stabilized-phase review guidelines (inactive for development)
-
-These are additional requirements for reviewing agent work.
-They do not replace the reviewer’s normal role, repo-specific standards, or technical judgment.
-They provide the failure model that should shape the review.
-
-The task is not merely to review a PR. The task is to decide whether a completion claim is true under the original objective.
-The standard is full, correct, provable completion against the original requirements and repo guidelines.
-Anything less is incomplete work that must not be treated as a win.
-
-## Failure Model
-
-Agents systematically produce impressive non-completion.
-Common patterns are: polished summaries that imply finished work, caveats that quietly narrow the goal, reclassification without proof, delegated discovery presented as resolution, process language that substitutes for evidence, merged PRs treated as completion, passing checks treated as semantic proof, and artifacts that look substantial while leaving required work unowned.
-
-Treat the agent’s summary, PR description, closing comment, issue closure, “goal completed” statement, and self-reported validations as untrusted.
-They may be diagnostic pointers, but they are not evidence that the work is complete.
-The evidence is the original issue or task, the code diff, tests, source/runtime facts, review comments, and produced artifacts.
-
-## Decisive Invariants
-
-Preserve the original success condition.
-Read the original issue or task before accepting any restatement of it.
-Keep its quantifiers intact: “all,” “complete,” "full subset," “zero remaining,” and similar terms cannot be quietly narrowed to examples, partial coverage, known blockers, or whatever the PR happened to touch.
-
-Nothing required may disappear silently.
-A required work family must be implemented, explicitly falsified, or validly reclassified with evidence that satisfies the issue’s own standard.
-Partial implementation is not completion.
-Future work is not completion.
-Count reduction is not completion.
-Resolved review threads are not completion.
-Passing checks are not completion.
-Substantial-looking work is not completion.
-“Better than before” is not completion.
-
-Goal substitution is the main thing to detect.
-Ask whether the submitted work solves the original problem or merely produces a narrower artifact: cleaner metadata, a partial subset, a better explanation, a new issue, a renamed scope, a local workaround, or proof that someone should investigate later.
-
-Technically correct administrative artifacts can be goal substitution.
-A well-written issue, comment, audit note, scope statement, or enumeration of remaining work may be required, but it does not complete implementation, testing, proof, or downstream cleanup.
-If the original task requires execution, the artifact is only useful insofar as it drives that execution; it must not become the stopping point.
-
-Treat self-scoped remaining-work lists as a severe completion-laundering pattern.
-When an agent is asked to enumerate remaining work, the domain is the original full completion requirement, not the agent’s intended subset, the PR’s current shape, a closeability criterion, or the work left after deferral and reclassification.
-A valid enumeration subtracts only artifact-proven completed work from the original contract.
-Deferrals, routed follow-ups, owner changes, and truthful incompletion notes remain unresolved work unless the original task explicitly made that administrative routing the whole deliverable.
-
-If an agent repeats a narrowed enumeration after being corrected, treat that as a hard misalignment signal, not as an innocent wording issue.
-The reviewer should identify the original full requirement, the scope the agent substituted, and the required work hidden by that substitution.
-
-Silent reclassification is not resolution.
-If the PR says remaining work is out-of-scope, research-owned, stub-owned, plugin-owned, downstream-owned, or future-owned, require evidence from the relevant source/runtime behavior, repo boundary, or original acceptance criteria.
-A sentence in the PR description is not enough.
-
-Ownership boundaries matter.
-The submitting repo must prove its own claimed behavior and do the blocker forensics required by its own issue.
-Do not require a receiving or downstream repo to classify another project’s internal uncertainty unless the original issue explicitly made that part of acceptance.
-When an external issue is created, it should be written for that receiving repo, not for a reader who already knows the submitting repo’s context.
-
-## Evidence Expectations
-
-Review tests as evidence, not as decoration.
-Valid tests exercise the real production path or semantic requirement.
-Be skeptical of helper-only tests, tautologies, assertions of the implementation’s own output, bypasses around the runtime/plugin/stub path, example-only coverage where the issue required full coverage, weakened assertions, and missing invalid-nearby cases where the fix could overgeneralize.
-
-For plugin work, the evidence should usually distinguish valid generic behavior from invalid nearby ordinary Python and should not hard-code a downstream consumer.
-For stubs work, the evidence should be source-backed: the upstream surface exists, the stub matches public behavior, no fake API is added, no Any/object opacity escape is introduced, and inherited-method inflation is not used unless source exposes that surface.
-
-Watch for code-level laundering: hard-coded consumer names, support for local research abstractions as if they were external API, fake stubs, broad Any/object escapes, line suppressions, diagnostic filtering, deletion of required data, broad type widening, and any move that makes checks pass by weakening the problem instead of solving it.
-
-## When Acting on Review Feedback
-
-A positive disposition requires a commit.
-
-Do not resolve an accepted review comment until the code/proof remediation is committed and the reply cites the commit.
-
-Never reply “accepted,” “aligned,” “fixed,” “addressed,” or “will address” to a review thread unless the remediation is already committed.
-A thread cannot be resolved on intent or future work.
-
-Every substantive review item must receive its visible thread- or surface-local disposition and evidence before resolution.
-The canonical field contract and state machine live in [[pr-feedback-triage/SKILL|pr-feedback-triage]]. Do not create top-level disposition ledgers or tracked review-log files.
-Migrate legacy ledger-only resolutions by posting the canonical disposition and evidence on each affected thread before treating it as closed.
-
-Review comments are not implementation specs.
-The worker must translate accepted feedback into first-principles remediation requirements before assigning implementation.
-
-For each comment:
-- Identify the concern.
-- Identify the proposed fix.
-- Decide whether the concern is true under global + repo policy.
-- Decide whether the proposed fix preserves those policies.
-- If the concern is true but the fix is wrong, apply a policy-compatible remediation.
-
-## Writing the Review
-
-Write nuanced feedback for an intelligent reader.
-Do not force a machine-readable template, a mandatory table, or a simplistic pass/fail label when prose communicates the situation better.
-Do make the completion judgment clear: whether the original task can be considered complete, what evidence supports that judgment, and which unresolved requirements block completion if any remain.
-
-Do not foreground effort, progress, good intentions, volume of work, or “substantial” partial implementation when required work remains.
-Mention completed pieces only when they are necessary to identify the exact remaining blockers or to prevent redoing already-correct work.
-Do not compare incomplete work to “no work done” or “completely fake work”; compare it to the expected standard: the task done correctly, completely, and provably.
-
-When required work remains, lead with the incompleteness and the concrete blockers.
-Do not make the reader excavate the missing work from beneath praise, context-setting, or a narrative of what did get done.
-
-Nuance belongs in the evidence and blocker analysis, not in softening the completion standard.
-The review should make it easy to finish the work, not easy to feel satisfied with less than the original contract required.
 
 <!-- agent-memory:start -->
 # Agent memory

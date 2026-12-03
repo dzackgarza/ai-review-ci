@@ -51,6 +51,7 @@ _bun-test:
 	fi
 	bun test
 
+[private]
 app-boot:
 	#!/usr/bin/env bash
 	set -euo pipefail
@@ -620,10 +621,12 @@ _doctor-preflight:
 	uv run --project {{infra}} ai-review-ci doctor-preflight --target .
 
 [doc("Validate staged source syntax.")]
+[private]
 test-commit:
     @just -f {{justfiles}}/shared.just -d . _local-check staged
 
 [doc("Validate syntax of outgoing committed changes.")]
+[private]
 test-push:
     @just -f {{justfiles}}/shared.just -d . _local-check push
 
@@ -634,6 +637,7 @@ _ci-checks:
 	just --justfile {{justfile()}} -d . test-commit _coverage _diff-cover _knip _biome _ast-grep _eslint _jscpd-bun _lizard-bun _slop-scan
 
 [doc("Collect Bun test and quality diagnostics.")]
+[private]
 test-ci:
     @python3 "{{justfile_directory()}}/../scripts/ci-triage.py" bun
 
@@ -645,5 +649,6 @@ _ambient-bun-debt:
 	just --justfile {{justfile()}} -d . _knip _jscpd-bun _lizard-bun _slop-scan
 
 [doc("Collect whole-tree Bun maintenance diagnostics.")]
+[private]
 ambient:
     @python3 "{{justfile_directory()}}/../scripts/ci-triage.py" bun --tier ambient

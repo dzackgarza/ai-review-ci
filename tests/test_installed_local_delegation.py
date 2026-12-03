@@ -5,7 +5,6 @@ from pathlib import Path
 import pytest
 
 from ai_review_ci.doctor import doctor_preflight
-from ai_review_ci.gates import check_delegation
 from tests.test_doctor import create_target
 
 
@@ -25,9 +24,6 @@ def test_installed_checkpoint_delegation(tmp_path: Path, invalid: str) -> None:
     justfile.write_text(source)
     if invalid:
         with pytest.raises(SystemExit):
-            check_delegation(target, "python")
-        with pytest.raises(SystemExit):
             doctor_preflight(target)
     else:
-        check_delegation(target, "python")
         doctor_preflight(target)
