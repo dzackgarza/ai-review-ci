@@ -34,3 +34,21 @@ def test_pandoc_lua_filter_loads_module_from_caller_lua_path() -> None:
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == f"{word}\n"
+
+
+def test_lualatex_compiles_under_host_locale() -> None:
+    cache = Path.home() / ".cache" / "sage-docker-tmp"
+    cache.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=cache) as directory:
+        work = Path(directory)
+        lualatex = work / "lualatex"
+        lualatex.symlink_to(ROOT / "scripts" / "sage-docker")
+        (work / "t.tex").write_text("\\documentclass{article}\\begin{document}x\\end{document}\n")
+
+        result = subprocess.run(
+            [str(lualatex), "-interaction=batchmode", "t.tex"],
+            cwd=work, text=True, capture_output=True, check=False, timeout=60,
+            env=dict(os.environ, LANG="en_US.UTF-8", LC_ALL="en_US.UTF-8", LANGUAGE="en_US"),
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert (work / "t.pdf").read_bytes().startswith(b"%PDF-")
