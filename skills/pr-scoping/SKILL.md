@@ -8,7 +8,7 @@ description: "Use before scoping or opening a pull request, or when a plan or is
 ## The failure mode this skill exists to kill
 
 Agents left to their own priors carve out the **minimum defensible diff**: one symptom, one file, one caller, ten lines.
-Each such PR burns a full review cycle — CI runs, automated review, feedback triage, thread gardening, human attention, merge — on a change that moved the project almost nowhere.
+Each such PR burns a full review cycle — CI runs, feedback triage, thread gardening, human attention, merge — on a change that moved the project almost nowhere.
 Meanwhile the epics naming the actual root causes sit open and untouched, because every agent that visits the repo shaves off another sliver instead of doing the rewrite that would close the whole cluster.
 
 Observed steady state of this failure: fifteen single-fix PRs merged in a week (`fix(threads): skip already-threaded findings`, `fix(gates): auto-resolve stale proof threads`, `fix(qc): retire unused dependency blocking`, ...) while five epic work-units sat open the entire time.

@@ -8,16 +8,12 @@ from typing import Any
 import pytest
 import yaml
 
-from ai_review_ci.gates import POLICY_GATE_MARKER, SUPPORTED_PROFILES
 from ai_review_ci.install import (
     AISLOP_CONFIG,
     AMBIENT_WORKFLOW,
-    PR_TEMPLATE,
-    PR_WORKFLOW,
+    DEVELOPMENT_WORKFLOW,
     _prove_installation,
-    _template_text,
     _write_aislop_config,
-    _write_pr_template,
     _write_scaffold,
     _write_trigger_workflows,
 )
@@ -45,9 +41,7 @@ def _git_repo(tmp_path: pathlib.Path) -> pathlib.Path:
 def _run_cli_install(
     repo: pathlib.Path,
     *,
-    github_repo: str = "dzackgarza/ai-review-ci-install-target-does-not-exist",
     skip_scaffold: bool = False,
-    phase: str = "development",
 ) -> subprocess.CompletedProcess[str]:
     args = [
         sys.executable,
@@ -56,14 +50,10 @@ def _run_cli_install(
         "install",
         "--target",
         str(repo),
-        "--repo",
-        github_repo,
         "--branch",
         "main",
         "--profile",
         "python",
-        "--phase",
-        phase,
     ]
     if skip_scaffold:
         args.append("--skip-scaffold")
@@ -73,20 +63,6 @@ def _run_cli_install(
         capture_output=True,
         check=False,
     )
-
-
-def test_install_writes_pr_template_with_gate_marker(tmp_path: pathlib.Path) -> None:
-    repo = _git_repo(tmp_path)
-    _write_pr_template(repo)
-    dest = repo / ".github" / PR_TEMPLATE
-    assert dest.is_file()
-    text = dest.read_text(encoding="utf-8")
-    assert POLICY_GATE_MARKER in text
-    assert "## Issue-scoped lifecycle gate — required" in text
-    assert "Linked triaged issue(s)" in text
-    assert "started as a draft" in text
-    assert "Ready-for-review was requested only after" in text
-    assert "every resolved substantive item carries its own evidenced disposition" in text
 
 
 def test_install_writes_canonical_aislop_config(tmp_path: pathlib.Path) -> None:
@@ -116,36 +92,16 @@ def test_install_aislop_config_refuses_overwrite(tmp_path: pathlib.Path) -> None
     assert dest.read_text() == "rules: {}\n"
 
 
-def test_install_pr_template_refuses_overwrite(tmp_path: pathlib.Path) -> None:
-    repo = _git_repo(tmp_path)
-    dest = repo / ".github" / PR_TEMPLATE
-    dest.parent.mkdir(parents=True)
-    dest.write_text("existing repo-owned template\n")
-    with pytest.raises(SystemExit):
-        _write_pr_template(repo)
-    assert dest.read_text() == "existing repo-owned template\n"
-
-
 def test_install_writes_trigger_workflows(tmp_path: pathlib.Path) -> None:
     repo = _git_repo(tmp_path)
     _write_trigger_workflows(repo, "bun")
     wf = repo / ".github" / "workflows"
-    assert sorted(p.name for p in wf.iterdir()) == sorted([PR_WORKFLOW, AMBIENT_WORKFLOW])
-    pr = (wf / PR_WORKFLOW).read_text()
-    jobs = yaml.safe_load(pr)["jobs"]
-    assert set(jobs) == {"qc-ci", "deterministic-diff", "delegation-conformance", "qc-doctor", "pr-description-checklist"}
-    assert all(job["uses"].startswith("dzackgarza/ai-review-ci/.github/workflows/") for job in jobs.values())
-    assert all("needs" not in job for job in jobs.values())
-    assert "uses: dzackgarza/ai-review-ci/.github/workflows/_qc.yml@main" in pr
-    assert "tier: test-ci" in pr
-    assert "enforcement: all" in pr
-    assert "gate: deterministic-diff" in pr
-    assert "gate: delegation-conformance" in pr
-    assert "gate: qc-doctor" in pr
-    assert "gate: app-boot" not in pr
-    assert "profile: 'bun'" in pr
-    assert "fail_below" not in pr
-    assert "pull_request" in pr
+    assert sorted(p.name for p in wf.iterdir()) == sorted([DEVELOPMENT_WORKFLOW, AMBIENT_WORKFLOW])
+    development = yaml.safe_load((wf / DEVELOPMENT_WORKFLOW).read_text())
+    assert "push" in development[True] and "pull_request" not in development[True]
+    (job,) = development["jobs"].values()
+    assert job["uses"] == "dzackgarza/ai-review-ci/.github/workflows/_qc.yml@main"
+    assert job["with"] == {"tier": "test-ci", "enforcement": "correctness", "profile": "bun", "infra_ref": "main"}
 
 
 @pytest.mark.parametrize("profile", ["python", "bun", "bun-playwright", "bun-python", "rust", "sage"])
@@ -166,7 +122,7 @@ def test_install_writes_no_ambient_workflow_for_docs_and_configs(tmp_path: pathl
     repo = _git_repo(tmp_path)
     _write_trigger_workflows(repo, "docs-and-configs")
 
-    assert [p.name for p in (repo / ".github" / "workflows").iterdir()] == [PR_WORKFLOW]
+    assert [p.name for p in (repo / ".github" / "workflows").iterdir()] == [DEVELOPMENT_WORKFLOW]
 
 
 @pytest.mark.parametrize("profile", ["python", "bun", "bun-playwright", "bun-python", "rust", "sage"])
@@ -175,15 +131,6 @@ def test_repo_and_packaged_scaffolds_are_identical(profile: str) -> None:
     packaged_scaffold = (ROOT / "src" / "ai_review_ci" / "scaffolds" / profile / "justfile").read_text()
 
     assert repo_scaffold == packaged_scaffold
-
-
-def test_install_writes_bun_playwright_app_boot_gate(tmp_path: pathlib.Path) -> None:
-    repo = _git_repo(tmp_path)
-    _write_trigger_workflows(repo, "bun-playwright")
-
-    pr = (repo / ".github" / "workflows" / "review-pr.yml").read_text()
-    assert "gate: app-boot" in pr
-    assert "profile: 'bun-playwright'" in pr
 
 
 def test_install_writes_justfile_contract_variables(tmp_path: pathlib.Path) -> None:
@@ -219,7 +166,7 @@ def test_install_local_files_finalize_with_doctor(tmp_path: pathlib.Path) -> Non
     assert (repo / "justfile").read_text() == (ROOT / "scaffolds" / "python" / "justfile").read_text()
 
 
-def test_default_install_is_push_diagnostics_without_pr_protection(tmp_path: pathlib.Path) -> None:
+def test_install_writes_push_diagnostics_and_passes_doctor(tmp_path: pathlib.Path) -> None:
     repo = _git_repo(tmp_path)
     (repo / "pyproject.toml").write_text('[project]\\nname = "target"\\nversion = "0.1.0"\\n')
 
@@ -227,35 +174,14 @@ def test_default_install_is_push_diagnostics_without_pr_protection(tmp_path: pat
 
     assert result.returncode == 0, result.stdout + result.stderr
     workflows = repo / ".github" / "workflows"
-    assert (workflows / "development.yml").is_file()
-    assert not (workflows / "review-pr.yml").exists()
-    assert not (repo / ".github" / PR_TEMPLATE).exists()
-    assert "No PR review or branch protection installed." in result.stdout
+    assert sorted(p.name for p in workflows.iterdir()) == sorted([DEVELOPMENT_WORKFLOW, AMBIENT_WORKFLOW])
     data = yaml.safe_load((workflows / "development.yml").read_text())
     assert "push" in data[True] and "pull_request" not in data[True]
     assert list(data["jobs"]) == ["qc-ci"]
     from ai_review_ci.doctor import doctor_report
     report = doctor_report(repo)
     assert report.global_status == "current"
-    assert report.branch_protection.observed_state == "not_applicable"
     assert report.label_alignment.observed_state == "not_applicable"
-
-
-def test_cli_install_uses_real_gh_and_fails_before_final_doctor_for_unavailable_branch_target(
-    tmp_path: pathlib.Path,
-) -> None:
-    repo = _git_repo(tmp_path)
-    (repo / "pyproject.toml").write_text('[project]\nname = "target"\nversion = "0.1.0"\n')
-
-    result = _run_cli_install(repo, phase="stabilized")
-
-    assert result.returncode == 1
-    assert "FATAL: gh api --method PUT failed:" in result.stderr
-    assert (repo / "justfile").read_text() == (ROOT / "scaffolds" / "python" / "justfile").read_text()
-    assert (repo / ".github" / "workflows" / "review-pr.yml").exists()
-    assert not (repo / ".ai-review-ci.toml").exists()
-    assert "doctor final proof" not in result.stdout
-    assert "\nDone." not in result.stdout
 
 
 def test_install_final_doctor_rejects_target_without_profile_shape(
@@ -320,15 +246,14 @@ def test_install_refuses_overwriting_repo_owned_config(
 ) -> None:
     repo = _git_repo(tmp_path)
     _write_trigger_workflows(repo, "bun")
-    customized = repo / ".github" / "workflows" / PR_WORKFLOW
+    customized = repo / ".github" / "workflows" / DEVELOPMENT_WORKFLOW
     customized.write_text("# locally customized\n")
     with pytest.raises(SystemExit):
         _write_trigger_workflows(repo, "bun")
     assert customized.read_text() == "# locally customized\n"
 
 
-@pytest.mark.parametrize("workflow_file", ["_qc.yml", "_gates.yml"])
-def test_reusable_workflows_use_maintained_just_installer(workflow_file: str) -> None:
+def test_reusable_qc_workflow_uses_maintained_just_installer() -> None:
     """Regression guard for #129.
 
     The reusable workflows must not use the old anonymous
@@ -336,18 +261,16 @@ def test_reusable_workflows_use_maintained_just_installer(workflow_file: str) ->
     explicit token input; wiring it in the workflow keeps the install path
     authenticated instead of relying on unauthenticated GitHub API calls.
     """
-    text = (_WORKFLOWS_DIR / workflow_file).read_text()
+    text = (_WORKFLOWS_DIR / "_qc.yml").read_text()
     assert "https://api.github.com/repos/casey/just/releases/latest" not in text
     assert "tar -xzf" not in text
     assert "VERSION=$(curl -sL" not in text
 
 
-@pytest.mark.parametrize(
-    "workflow_file,job_name",
-    [(wf, job) for wf in ("_qc.yml", "_gates.yml") for job in _workflow_jobs(wf)],
-)
-def test_reusable_workflow_just_installs_via_setup_action(workflow_file: str, job_name: str) -> None:
+@pytest.mark.parametrize("job_name", list(_workflow_jobs("_qc.yml")))
+def test_reusable_qc_workflow_just_installs_via_setup_action(job_name: str) -> None:
     """Every job's Install just step uses extractions/setup-just@v4 with a token."""
+    workflow_file = "_qc.yml"
     job = _workflow_jobs(workflow_file)[job_name]
     steps = job.get("steps")
     assert isinstance(steps, list), f"{workflow_file} job {job_name!r} has no steps"
@@ -357,39 +280,6 @@ def test_reusable_workflow_just_installs_via_setup_action(workflow_file: str, jo
         assert step.get("uses") == "extractions/setup-just@v4"
         assert step.get("with", {}).get("github-token") == "${{ github.token }}"
         assert "env" not in step
-
-
-def test_gates_qc_doctor_grants_labels_read_scope() -> None:
-    """Regression guard for #224.
-
-    doctor's REQUIRED label-alignment check reads the repo's live labels with
-    `gh label list` -> GET /repos/{owner}/{repo}/labels. Per GitHub's
-    fine-grained-PAT permissions reference that endpoint requires the "Issues"
-    repository permission (read). The Actions GITHUB_TOKEN defaults unset scopes
-    to none, so without `issues: read` the check cannot read labels on a
-    correctly-labeled repo, resolves `unverifiable`, and fails the qc-doctor
-    gate — a false-RED. The callee job that runs the gate must grant the scope.
-    """
-    perms = _workflow_jobs("_gates.yml")["qc-doctor"].get("permissions")
-    assert isinstance(perms, dict), "qc-doctor job must declare least-privilege permissions"
-    assert perms.get("issues") == "read", f"qc-doctor job must grant issues: read so the label-alignment check's `gh label list` call is verifiable; got permissions={perms!r}"
-    assert "write" not in perms.values()
-
-
-@pytest.mark.parametrize("profile", SUPPORTED_PROFILES)
-def test_rendered_pr_qc_doctor_grants_labels_read_scope(profile: str) -> None:
-    """Regression guard for #224 (caller side).
-
-    A reusable-workflow token is capped by the caller job's `permissions`, so
-    `issues: read` on the callee (_gates.yml) alone is not enough — every
-    rendered `review-pr.yml` caller must also grant it, or the intersection
-    strips the scope and the qc-doctor label check false-REDs.
-    """
-    workflow = yaml.safe_load(_template_text(profile, "main"))
-    perms = workflow["jobs"]["qc-doctor"].get("permissions")
-    assert isinstance(perms, dict), f"review-pr.yml (profile={profile}) qc-doctor job must declare permissions"
-    assert perms.get("issues") == "read", f"review-pr.yml (profile={profile}) qc-doctor caller must grant issues: read; got {perms!r}"
-    assert "write" not in perms.values()
 
 
 def test_install_refuses_overwriting_repo_owned_scaffold(
@@ -414,12 +304,11 @@ def test_skip_scaffold_final_proof_adopts_brownfield_non_delegating_justfile(
     brownfield_justfile = "# pre-existing brownfield justfile\ntest:\n    @true\n"
     existing.write_text(brownfield_justfile)
     _write_trigger_workflows(repo, "python")
-    _write_pr_template(repo)
     _prove_installation(repo, skip_scaffold=True)
 
     assert existing.read_text() == brownfield_justfile
     assert not (repo / ".ai-review-ci.toml").exists()
-    assert (repo / ".github" / "workflows" / PR_WORKFLOW).is_file()
+    assert (repo / ".github" / "workflows" / DEVELOPMENT_WORKFLOW).is_file()
 
 
 def test_skip_scaffold_final_proof_still_aborts_on_non_justfile_fault(
@@ -446,15 +335,15 @@ def test_cli_install_skip_scaffold_bypasses_scaffold_overwrite_guard(
     existing = repo / "justfile"
     existing.write_text("# pre-existing brownfield justfile\ntest-commit:\n    @true\n")
 
-    result = _run_cli_install(repo, skip_scaffold=True, phase="stabilized")
+    result = _run_cli_install(repo, skip_scaffold=True)
 
     combined = result.stdout + result.stderr
     assert "refusing to overwrite existing scaffold" not in combined, combined
-    assert result.returncode == 1, combined
-    assert "FATAL: gh api --method PUT failed:" in result.stderr, combined
+    assert result.returncode == 0, combined
+    assert "doctor final proof: adopted" in result.stdout, combined
     assert existing.read_text() == "# pre-existing brownfield justfile\ntest-commit:\n    @true\n"
     assert not (repo / ".ai-review-ci.toml").exists()
-    assert (repo / ".github" / "workflows" / "review-pr.yml").exists()
+    assert (repo / ".github" / "workflows" / DEVELOPMENT_WORKFLOW).exists()
 
 
 def test_cli_install_without_skip_scaffold_still_refuses_existing_justfile(
@@ -704,7 +593,7 @@ def test_qc_tier_provisions_the_scratch_directory_declared_by_the_consumer(tmp_p
     assert created.is_file()
 
 
-@pytest.mark.parametrize("workflow", ["_qc.yml", "_gates.yml", "_acceptance.yml", "_opencode.yml"])
+@pytest.mark.parametrize("workflow", ["_qc.yml", "_acceptance.yml", "_opencode.yml"])
 def test_reusable_workflows_pin_the_just_release(workflow: str) -> None:
     """An empty version specifier can make setup-just fail before CI runs."""
     jobs = _workflow_jobs(workflow)
@@ -716,11 +605,10 @@ def test_reusable_workflows_pin_the_just_release(workflow: str) -> None:
     assert all(step["with"]["just-version"] == "1.59.0" for step in installers)
 
 
-def test_opencode_reusable_workflow_inherits_caller_permissions() -> None:
-    workflow = yaml.safe_load((_WORKFLOWS_DIR / "_opencode.yml").read_text())
-    assert "permissions" not in workflow["jobs"]["work"]
-    checkout, = (step for step in workflow["jobs"]["work"]["steps"] if step.get("uses") == "actions/checkout@v4")
-    assert checkout["with"]["persist-credentials"] is False
+def test_opencode_agent_job_cannot_write_issues_and_only_the_handoff_job_can() -> None:
+    jobs = yaml.safe_load((_WORKFLOWS_DIR / "_opencode.yml").read_text())["jobs"]
+    assert jobs["work"]["permissions"] == {"contents": "write", "pull-requests": "write", "issues": "read"}
+    assert jobs["handoff"]["permissions"] == {"issues": "write", "actions": "write"}
 
 
 

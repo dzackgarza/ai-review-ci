@@ -21,21 +21,6 @@ on:
         required: false
         type: string
         default: auto
-      max_attempts:
-        description: Maximum OpenCode session turns used to force clean committed work
-        required: false
-        type: number
-        default: 3
-      turn_timeout_seconds:
-        description: Per-turn OpenCode timeout in seconds (60..5400); max_attempts × turn_timeout_seconds must not exceed 5400
-        required: false
-        type: number
-        default: 900
-      publish_mode:
-        description: 'Publish mode after verified commit creation: push or local'
-        required: false
-        type: string
-        default: push
     secrets:
       opencode_api_key:
         description: Optional OPENCODE_API_KEY; omit to use unauthenticated free models
@@ -43,7 +28,7 @@ on:
 jobs:
   work:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 360
     container: ${{ inputs.profile == 'sage' && 'ghcr.io/dzackgarza/sage:develop' || '' }}
     defaults:
       run:
@@ -53,23 +38,19 @@ jobs:
       WORKER_INFRA_REF: ${{ inputs.infra_ref }}
       WORKER_SETUP_RECIPE: ${{ inputs.setup_recipe }}
       WORKER_MODEL: ${{ inputs.model }}
-      WORKER_MAX_ATTEMPTS: ${{ inputs.max_attempts }}
-      WORKER_TURN_TIMEOUT_SECONDS: ${{ inputs.turn_timeout_seconds }}
-      WORKER_PUBLISH_MODE: ${{ inputs.publish_mode }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.ref_name }}
           fetch-depth: 0
           submodules: true
-          persist-credentials: false
       - name: Configure Git identity
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git config --global user.name "OpenCode CI"
           git config --global user.email "dzackgarza@gmail.com"
       - name: Validate inputs
-        run: |
+        run: |-
           case "$WORKER_PROFILE" in
             python|bun|bun-python|bun-playwright|rust|sage|docs-and-configs) ;;
             *) echo "invalid profile: $WORKER_PROFILE" >&2; exit 1 ;;
@@ -80,22 +61,6 @@ jobs:
           fi
           if [[ -n "$WORKER_SETUP_RECIPE" && "$WORKER_SETUP_RECIPE" =~ [^A-Za-z0-9_-] ]]; then
             echo "invalid setup_recipe: $WORKER_SETUP_RECIPE" >&2
-            exit 1
-          fi
-          case "$WORKER_PUBLISH_MODE" in
-            push|local) ;;
-            *) echo "invalid publish_mode: $WORKER_PUBLISH_MODE" >&2; exit 1 ;;
-          esac
-          if [[ ! "$WORKER_MAX_ATTEMPTS" =~ ^[0-9]+$ ]] || (( WORKER_MAX_ATTEMPTS < 1 || WORKER_MAX_ATTEMPTS > 10 )); then
-            echo "invalid max_attempts: $WORKER_MAX_ATTEMPTS" >&2
-            exit 1
-          fi
-          if [[ ! "$WORKER_TURN_TIMEOUT_SECONDS" =~ ^[0-9]+$ ]] || (( WORKER_TURN_TIMEOUT_SECONDS < 60 || WORKER_TURN_TIMEOUT_SECONDS > 5400 )); then
-            echo "invalid turn_timeout_seconds: $WORKER_TURN_TIMEOUT_SECONDS" >&2
-            exit 1
-          fi
-          if (( WORKER_MAX_ATTEMPTS * WORKER_TURN_TIMEOUT_SECONDS > 5400 )); then
-            echo "max_attempts × turn_timeout_seconds exceeds the 5400 s turn budget" >&2
             exit 1
           fi
           if [[ -z "$WORKER_MODEL" || "$WORKER_MODEL" =~ [[:space:]] ]]; then
@@ -157,6 +122,9 @@ jobs:
       - name: Install OpenCode
         run: |
           just -f "$HOME/ai-review-ci/ci/runner.just" setup-opencode
+      - name: Install worker dependencies
+        run: |
+          bun install --frozen-lockfile --cwd "$HOME/ai-review-ci/worker"
       - name: Provision caller CI environment
         if: inputs.setup_recipe != ''
         run: |
@@ -164,7 +132,8 @@ jobs:
       - name: Install project dependencies
         run: |
           just -f "$HOME/ai-review-ci/ci/runner.just" setup-profile "$WORKER_PROFILE"
-      - name: Run OpenCode on next itree issue
+      - name: Run the OpenCode goal on the next itree issue
+        id: worker
         env:
           GH_TOKEN: ${{ github.token }}
           OPENCODE_API_KEY: ${{ secrets.opencode_api_key }}
@@ -187,3 +156,32 @@ jobs:
           path: ${{ runner.temp }}/itree-worker-artifacts/
           include-hidden-files: true
           if-no-files-found: warn
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: read
+    outputs:
+      handoff_issue: ${{ steps.worker.outputs.handoff_issue }}
+      handoff_branch: ${{ steps.worker.outputs.handoff_branch }}
+      handoff_reason: ${{ steps.worker.outputs.handoff_reason }}
+  handoff:
+    needs: work
+    if: needs.work.outputs.handoff_issue != ''
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      actions: write
+    steps:
+      - name: Comment on the issue and start the next run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HANDOFF_ISSUE: ${{ needs.work.outputs.handoff_issue }}
+          HANDOFF_BRANCH: ${{ needs.work.outputs.handoff_branch }}
+          HANDOFF_REASON: ${{ needs.work.outputs.handoff_reason }}
+          CALLER_WORKFLOW_REF: ${{ github.workflow_ref }}
+        run: |-
+          gh issue comment "$HANDOFF_ISSUE" --repo "$GITHUB_REPOSITORY" --body "OpenCode stopped before it finished this issue. The work so far is on branch \`$HANDOFF_BRANCH\`, and a new run continues from it.
+
+          Stop reason: $HANDOFF_REASON"
+          workflow="${CALLER_WORKFLOW_REF%%@*}"
+          gh workflow run "${workflow##*/}" --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"

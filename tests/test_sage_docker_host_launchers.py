@@ -40,3 +40,13 @@ def test_host_sage_uses_host_side_executable(
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.strip() == str(bindir / target)
+
+
+def test_install_document_launchers(tmp_path: Path) -> None:
+    subprocess.run(
+        ["just", "install-sage-launchers"], cwd=ROOT,
+        env=dict(os.environ, HOME=str(tmp_path)), check=True,
+    )
+    bindir = tmp_path / ".local" / "bin"
+    for name in ("pandoc", "pandoc-crossref", "latexrun", "biber", "pdflatex"):
+        assert (bindir / name).resolve() == ROOT / "scripts" / "sage-docker"

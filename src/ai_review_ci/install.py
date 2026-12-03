@@ -1,33 +1,19 @@
-"""Install development diagnostics by default; PR enforcement is explicit.
+"""Install push-triggered diagnostics into a target repository.
 
-Development installs a push-triggered diagnostics workflow and no PR review
-or branch protection. Stabilized installations retain the legacy PR contract.
 Existing repository-owned files are never overwritten.
 """
 
 import pathlib
 import sys
 from importlib.resources import files
-from typing import Literal
 
-from ai_review_ci.gates import PROJECT_PROFILES, SUPPORTED_PROFILES, protect_branch
+from ai_review_ci.gates import PROJECT_PROFILES, SUPPORTED_PROFILES
 
 SCAFFOLD_FILES = ("justfile",)
-PR_TEMPLATE = "pull_request_template.md"
-PR_WORKFLOW = "review-pr.yml"
 DEVELOPMENT_WORKFLOW = "development.yml"
-# The scheduled whole-tree audit: the only semgrep scan of the whole tree.
 AMBIENT_WORKFLOW = "ambient.yml"
-# The canonical aislop policy, distributed into every governed repo (#228).
-# aislop has no --config flag; it reads .aislop/config.yml from the scanned
-# directory root, so distribution means writing the file into the target repo.
 AISLOP_CONFIG = ".aislop/config.yml"
 DEFAULT_INFRA_REF = "main"
-# The exact doctor surfaces whose convergence --skip-scaffold defers to `doctor`:
-# a brownfield repo keeps its own non-delegating justfile, so its delegation and
-# conformance findings are expected under adoption and must NOT fail the install.
-# Every other surface (justfile_contract, profile, workflow, workflow_ref,
-# branch_protection) stays fatal.
 DEFERRED_SCAFFOLD_SURFACES = ("justfile_contract", "justfile_delegation", "justfile_conformance")
 
 
@@ -48,11 +34,10 @@ def _git_repo_root(target: pathlib.Path) -> pathlib.Path:
     return target
 
 
-def _template_text(profile: str, ref: str = DEFAULT_INFRA_REF, workflow: str = PR_WORKFLOW) -> str:
+def _template_text(profile: str, ref: str, workflow: str) -> str:
     """Render a trigger workflow for a profile and an ai-review-ci ref."""
     _validate_profile(profile)
-    source = "review-pr-bun-playwright.yml" if workflow == PR_WORKFLOW and profile == "bun-playwright" else workflow
-    text = (files("ai_review_ci") / "templates" / source).read_text(encoding="utf-8")
+    text = (files("ai_review_ci") / "templates" / workflow).read_text(encoding="utf-8")
     return text.replace("{{ profile }}", profile).replace("{{ ref }}", ref)
 
 
@@ -108,15 +93,11 @@ def _write_scaffold(
         print(f"installed {name}")
 
 
-def _write_trigger_workflows(
-    target: pathlib.Path, profile: str, ref: str = DEFAULT_INFRA_REF, *, phase: str = "stabilized"
-) -> None:
-    """Write push diagnostics in development, PR gates only when stabilized."""
+def _write_trigger_workflows(target: pathlib.Path, profile: str, ref: str = DEFAULT_INFRA_REF) -> None:
+    """Write the push-triggered development workflow and, where the profile has one, the ambient audit."""
     _validate_profile(profile)
-    if phase not in ("development", "stabilized"):
-        raise ValueError(f"invalid QC phase: {phase}")
     target = _git_repo_root(target)
-    workflows = [DEVELOPMENT_WORKFLOW if phase == "development" else PR_WORKFLOW]
+    workflows = [DEVELOPMENT_WORKFLOW]
     if PROJECT_PROFILES[profile].has_ambient_audit:
         workflows.append(AMBIENT_WORKFLOW)
 
@@ -133,29 +114,6 @@ def _write_trigger_workflows(
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(_template_text(profile, ref, name))
         print(f"installed .github/workflows/{name}")
-
-
-def _write_pr_template(target: pathlib.Path) -> None:
-    """Write the policy-alignment PR template.
-
-    Installing this template opts the repo into gate enforcement: the marker it
-    carries is what `check_pr_description` requires in every PR body, so the
-    affirmation section cannot be deleted to bypass the gate.
-    """
-    target = _git_repo_root(target)
-    dest = target / ".github" / PR_TEMPLATE
-    if dest.exists():
-        print(
-            f"FATAL: {dest} already exists — this PR template is repo-owned configuration; edit it directly, or remove it first to re-initialize.",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_text(
-        (files("ai_review_ci") / "templates" / PR_TEMPLATE).read_text(encoding="utf-8"),
-        encoding="utf-8",
-    )
-    print(f"installed .github/{PR_TEMPLATE}")
 
 
 def _write_aislop_config(target: pathlib.Path) -> None:
@@ -188,7 +146,7 @@ def _prove_installation(target: pathlib.Path, *, skip_scaffold: bool = False) ->
     delegation/conformance findings are deferred by design and must not fail the
     install. The tolerance is scoped to exactly those surfaces
     (``DEFERRED_SCAFFOLD_SURFACES``): any finding on any other surface — including
-    a missing trigger or branch protection — is still fatal, so the
+    a missing trigger workflow — is still fatal, so the
     proof fails loud on every genuine fault.
     """
     from ai_review_ci.doctor import doctor_report
@@ -213,46 +171,35 @@ def _prove_installation(target: pathlib.Path, *, skip_scaffold: bool = False) ->
 def install(
     target: pathlib.Path = pathlib.Path("."),
     *,
-    repo: str,
     branch: str,
     profile: str,
     ref: str = DEFAULT_INFRA_REF,
     release_channel: str = DEFAULT_INFRA_REF,
     skip_scaffold: bool = False,
-    phase: Literal["development", "stabilized"] = "development",
 ) -> None:
-    """Install CI diagnostics; enforce review only in the stabilized phase.
+    """Install the QC delegation scaffold and push-triggered CI diagnostics.
 
     Args:
         target: Target repository root (default: current directory).
-        repo: GitHub repository in owner/name form.
-        branch: Branch name protected by the required QC gates.
+        branch: Default branch recorded in the justfile contract.
         profile: Curated project profile to enforce.
         ref: ai-review-ci git ref used by installed workflows.
         release_channel: Human-readable ai-review-ci release channel recorded in the justfile contract.
-        phase: Development (default) records CI diagnostics without requiring a PR.
-            Stabilized explicitly installs the legacy PR gates and branch protection.
         skip_scaffold: Brownfield adoption path. A repo that predates ai-review-ci
             already owns a top-level justfile, and the scaffold step refuses to
             overwrite it. Pass this to skip writing the delegation scaffold and
-            still install the triggers and branch protection; justfile
-            convergence is then left to `doctor` findings. Without it a
-            pre-existing scaffold target remains a hard error (the accidental
-            unsafe-overwrite case).
+            still install the trigger workflows; justfile convergence is then
+            left to `doctor` findings. Without it a pre-existing scaffold target
+            remains a hard error (the accidental unsafe-overwrite case).
     """
     target = target.resolve()
     if not skip_scaffold:
         _write_scaffold(target, profile, branch=branch, ref=ref, release_channel=release_channel)
-    _write_trigger_workflows(target, profile, ref, phase=phase)
+    _write_trigger_workflows(target, profile, ref)
     _write_aislop_config(target)
-    if phase == "stabilized":
-        _write_pr_template(target)
-        protect_branch(repo, branch, profile)
     _prove_installation(target, skip_scaffold=skip_scaffold)
 
     print(
         "\nDone. Commit the installed files; they are now repo-owned "
-        "configuration — edit branches and upstream refs directly.\n"
-        f"Phase: {phase}. "
-        + ("Required PR protection enabled." if phase == "stabilized" else "No PR review or branch protection installed.")
+        "configuration — edit branches and upstream refs directly."
     )

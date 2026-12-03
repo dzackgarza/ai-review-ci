@@ -681,6 +681,18 @@ def test_pre_commit_refuses_a_working_tree_with_no_open_run(hook_source_repo: pa
     assert "spec-kit/workflows/README.md" in result.stderr
 
 
+def test_pre_commit_needs_no_run_for_a_declared_trivial_task(hook_source_repo: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    downstream = _init_repo(tmp_path / "downstream", "test-commit", "@echo downstream-ran")
+
+    undeclared = _run_pre_commit(hook_source_repo, downstream)
+    declared = _run_pre_commit(hook_source_repo, downstream, SPECKIT_TRIVIAL="1")
+
+    assert undeclared.returncode == 1, undeclared.stdout + undeclared.stderr
+    assert "SPECKIT_TRIVIAL=1 git commit" in undeclared.stderr
+    assert declared.returncode == 0, declared.stdout + declared.stderr
+    assert "downstream-ran" in declared.stdout
+
+
 def test_pre_commit_needs_no_run_for_an_edit_of_the_workflow_definitions(hook_source_repo: pathlib.Path, tmp_path: pathlib.Path) -> None:
     home = tmp_path / "home"
     ai = _init_repo(home / "ai", "test-commit", "@echo downstream-ran")

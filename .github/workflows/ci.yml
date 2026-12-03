@@ -1,13 +1,9 @@
 name: CI
-
-
 on:
   push: {}
-
 concurrency:
   group: development-ci-${{ github.ref }}
   cancel-in-progress: true
-
 jobs:
   qc-ci:
     uses: ./.github/workflows/_qc.yml
@@ -21,6 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      issues: read
     steps:
       - uses: actions/checkout@v4
       - uses: extractions/setup-just@v4
@@ -30,15 +27,28 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: false
-      - name: Install QC commands
+      - name: Install QC commands and itree
         timeout-minutes: 5
         run: just -f ci/runner.just setup-infra
       - name: Install OpenCode
         timeout-minutes: 5
         run: just -f ci/runner.just setup-opencode
-      - name: Check the real OpenCode boundary
-        timeout-minutes: 10
-        run: python -m pytest -q -m opencode_boundary tests/test_opencode_itree.py
+      - uses: oven-sh/setup-bun@v2
+      - name: Install worker dependencies
+        timeout-minutes: 5
+        run: |
+          bun install --frozen-lockfile --cwd worker
+      - name: Configure Git identity
+        run: |
+          git config --global user.name "OpenCode CI"
+          git config --global user.email "dzackgarza@gmail.com"
+      - name: Check the worker against a real OpenCode server
+        timeout-minutes: 15
+        working-directory: worker
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bun test
   sage-syntax-boundary:
     runs-on: ubuntu-latest
     container: ghcr.io/dzackgarza/sage:develop
