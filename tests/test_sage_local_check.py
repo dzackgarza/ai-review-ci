@@ -272,3 +272,54 @@ def test_sage_mypy_configured_category_plugin(tmp_path: Path) -> None:
     assert "example.py:1: error: Incompatible types in assignment" in output, output
     assert "[assignment]" in output, output
     assert "ERROR: Sage mypy failed (exit 1)" in output, output
+
+
+@pytest.mark.sage_boundary
+@pytest.mark.parametrize("layout", ["src", "root"])
+def test_sage_mypy_projects_current_snapshot_resources(tmp_path: Path, layout: str) -> None:
+    project = tmp_path / "caller"
+    root = project / "src" if layout == "src" else project
+    package = root / "snapshot_category"
+    package.mkdir(parents=True)
+    (package / "units.txt").write_text("snapshot sets\n")
+    (package / "__init__.py").write_text(
+        'from importlib.resources import files\n'
+        'from sage.categories.category_singleton import Category_singleton\n'
+        'from sage.categories.sets_cat import Sets\n'
+        'from sage.categories.category import Category\n\n'
+        'UNIT = files(__package__).joinpath("units.txt").read_text().strip()\n'
+        'assert UNIT == "snapshot sets"\n\n'
+        'class SnapshotSets(Category_singleton):\n'
+        '    def super_categories(self) -> list[Category]:\n'
+        '        return [Sets()]\n'
+        '    def _repr_object_names(self) -> str:\n'
+        '        return UNIT\n'
+    )
+    ambient = tmp_path / "ambient"
+    ambient_package = ambient / package.name
+    ambient_package.mkdir(parents=True)
+    (ambient_package / "__init__.py").write_text('raise RuntimeError("stale category imported")\n')
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "sage-snapshot-proof"\nversion = "0.0.0"\n'
+        '[tool.sage-mypy-category-plugin]\npackages = ["snapshot_category"]\n'
+    )
+    source = project / "example.sage"
+    source.write_text("value: int = int(1)\n")
+    git(project, "init", "-q")
+    git(project, "add", ".")
+    git(project, "commit", "-qm", "fixture")
+    sage = shutil.which("sage")
+    assert sage is not None
+    env = os.environ | {"SAGE_BIN": sage, "QC_TIER": "ambient", "PYTHONPATH": str(ambient)}
+    env.pop("SAGE_PYTHON_BIN", None)
+    command = ["just", "-f", str(SAGE_JUSTFILE), "-d", ".", "_sage-mypy"]
+    result = subprocess.run(command, cwd=project, env=env, capture_output=True, text=True, timeout=300)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Success: no issues found" in result.stdout
+    source.write_text('value: int = "wrong"\n')
+    result = subprocess.run(command, cwd=project, env=env, capture_output=True, text=True, timeout=300)
+    output = result.stdout + result.stderr
+    assert result.returncode != 0, output
+    assert "error: Incompatible types in assignment" in output, output
+    assert "[assignment]" in output, output
+    assert "ERROR: Sage mypy failed (exit 1)" in output, output
