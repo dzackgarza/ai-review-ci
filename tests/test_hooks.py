@@ -158,9 +158,18 @@ def test_pre_commit_preserves_pathspec_temporary_index(hook_source_repo: pathlib
     hooks_path = hook_source_repo / "repo-hooks"
     if installation == "global":
         hooks_path = tmp_path / "global-hooks-dir"
-        hooks_path.mkdir()
-        for hook in ("pre-commit", "pre-push"):
-            (hooks_path / hook).symlink_to(hook_source_repo / "repo-hooks" / hook)
+        config = tmp_path / "isolated.gitconfig"
+        subprocess.run(
+            ["just", "--justfile", str(ROOT / "justfile"), "install-global-hooks"],
+            cwd=ROOT,
+            env=git_test_env(GIT_CONFIG_GLOBAL=str(config), GIT_GLOBAL_HOOKS_DIR=str(hooks_path)),
+            check=True,
+        )
+        assert (hooks_path / "pre-commit").resolve() == ROOT / "repo-hooks" / "pre-commit"
+        assert subprocess.check_output(
+            ["git", "config", "--global", "core.hooksPath"],
+            env=git_test_env(GIT_CONFIG_GLOBAL=str(config)), text=True,
+        ).strip() == str(hooks_path)
     downstream = tmp_path / "pathspec-downstream"
     downstream.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=downstream, env=git_test_env(), check=True)

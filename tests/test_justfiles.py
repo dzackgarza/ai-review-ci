@@ -589,7 +589,7 @@ def test_sage_recipes_require_configured_executable_sage_path(
     assert TRIAGE_MARKER in output
 
 
-def test_sage_syntax_uses_tools_from_the_sage_virtual_environment(
+def test_sage_syntax_propagates_configured_launcher_failure(
     tmp_path: pathlib.Path,
 ) -> None:
     project = project_with_sage_file(tmp_path)
@@ -597,26 +597,20 @@ def test_sage_syntax_uses_tools_from_the_sage_virtual_environment(
     assert run_git(project, "add", "example.sage").returncode == 0
     commit_without_hooks(project, "baseline")
 
-    sage_bin_dir = tmp_path / "sage-venv" / "bin"
-    sage_bin_dir.mkdir(parents=True)
-    (sage_bin_dir / "python").symlink_to(pathlib.Path(sys.executable))
     launcher_dir = tmp_path / "sage-src"
     launcher_dir.mkdir()
     sage = launcher_dir / "sage"
-    sage.write_text(f'#!/usr/bin/env bash\nif [ "$1" = -c ]; then exec "{sage_bin_dir / "python"}" "$@"; fi\nexit 97\n')
+    sage.write_text('#!/usr/bin/env bash\necho "configured launcher failure" >&2\nexit 97\n')
     sage.chmod(0o755)
-    sage_preparse = sage_bin_dir / "sage-preparse"
-    sage_preparse.write_text(
-        "from pathlib import Path\nimport sys\nfor source_name in sys.argv[1:]:\n    source = Path(source_name)\n    Path(f'{source}.py').write_text(source.read_text())\n"
-    )
-    sage_preparse.chmod(0o755)
 
     env = os.environ.copy()
+    env.pop("SAGE_PYTHON_BIN", None)
     env["SAGE_BIN"] = str(sage)
     result = run_just(ROOT / "justfiles" / "sage.just", project, "_sage-syntax", env=env)
 
     output = result.stdout + result.stderr
-    assert result.returncode == 0, output
+    assert result.returncode != 0, output
+    assert "configured launcher failure" in output
 
 
 def test_sage_check_runner_replaces_only_the_reached_check_artifacts(
@@ -4382,6 +4376,44 @@ def test_deptry_checks_sageparse_distribution_ownership(tmp_path: pathlib.Path, 
     else:
         assert result.returncode != 0, output
         assert "DEP001" in output and "sageparse" in output
+
+
+@pytest.mark.parametrize("declared", [True, False])
+def test_deptry_tracks_pytest_public_and_internal_modules(tmp_path: pathlib.Path, declared: bool) -> None:
+    project = tmp_path / "pytest-consumer"
+    project.mkdir()
+    dependencies = ["pytest"] if declared else []
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "pytest-consumer"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n'
+        f"dependencies = {json.dumps(dependencies)}\n"
+    )
+    (project / "collector.py").write_text("import pytest\nfrom _pytest.assertion.rewrite import rewrite_asserts\n")
+    result = run_just(ROOT / "justfiles" / "python.just", project, "_deptry")
+    output = result.stdout + result.stderr
+    if declared:
+        assert result.returncode == 0, output
+    else:
+        assert result.returncode != 0, output
+        assert "DEP001" in output and "pytest" in output and "_pytest" in output
+
+
+@pytest.mark.parametrize("declared", [True, False])
+def test_deptry_tracks_shipped_sage_collector_dependencies(tmp_path: pathlib.Path, declared: bool) -> None:
+    project = tmp_path / "collector-owner"
+    plugins = project / "tool-artifacts" / "pytest_plugins"
+    shutil.copytree(ROOT / "tool-artifacts" / "pytest_plugins", plugins, ignore=shutil.ignore_patterns("__pycache__"))
+    dependencies = ["pytest"] if declared else []
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "collector-owner"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n'
+        f"dependencies = {json.dumps(dependencies)}\n"
+    )
+    result = run_just(ROOT / "justfiles" / "python.just", project, "_deptry")
+    output = result.stdout + result.stderr
+    if declared:
+        assert result.returncode == 0, output
+    else:
+        assert result.returncode != 0, output
+        assert "DEP001" in output and "pytest" in output and "_pytest" in output
 
 
 def test_deptry_allows_framework_required_import_invisible_dependencies(

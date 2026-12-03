@@ -62,6 +62,25 @@ def test_sage_gate_checks_candidate_not_worktree(tmp_path: Path, mode: str) -> N
     assert "2 file(s) checked" in good.stdout
 
 
+@pytest.mark.sage_boundary
+def test_sage_syntax_preparses_without_executing(tmp_path: Path) -> None:
+    git(tmp_path, "init", "-q")
+    source = tmp_path / "example.sage"
+    source.write_text(VALID)
+    git(tmp_path, "add", source.name)
+    sage = shutil.which("sage")
+    assert sage is not None
+    env = os.environ | {"SAGE_BIN": sage}
+    env.pop("SAGE_PYTHON_BIN", None)
+    command = ["just", "-f", str(SAGE_JUSTFILE), "-d", ".", "_sage-syntax"]
+    result = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    source.write_text("def broken(:\n")
+    result = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "SyntaxError" in result.stderr and source.name in result.stderr
+
+
 def test_sage_gate_fails_if_configured_runtime_missing(tmp_path: Path) -> None:
     git(tmp_path, "init", "-q")
     (tmp_path / "test.sage").write_text(VALID)
