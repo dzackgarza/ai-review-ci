@@ -8,6 +8,8 @@ import subprocess
 
 import pytest
 
+from tests.test_hooks import write_open_run
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
@@ -34,6 +36,7 @@ def lfs_repo(tmp_path: pathlib.Path):
         return result
 
     git("init", "-q", "-b", "main")
+    write_open_run(source)
     git("config", "user.name", "Test")
     git("config", "user.email", "test@example.invalid")
     git("config", "ai-review-ci.upstream-owner", "none")

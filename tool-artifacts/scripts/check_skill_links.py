@@ -20,7 +20,7 @@ MARKDOWN_LINK = re.compile(r"(?<!!)\[[^\]\n]+\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 
 
 def iter_skill_markdown_files() -> list[Path]:
-    return sorted((ROOT / "skills").rglob("*.md")) + [ROOT / ".github" / "pull_request_template.md"]
+    return sorted((ROOT / "skills").rglob("*.md"))
 
 
 def iter_links(path: Path) -> list[tuple[int, str]]:

@@ -1,0 +1,12 @@
+{
+  "name": "itree-worker",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@opencode/client": "2.4.3"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "typescript": "7.0.2"
+  }
+}

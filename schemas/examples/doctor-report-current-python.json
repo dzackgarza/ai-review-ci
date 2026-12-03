@@ -8,7 +8,7 @@
   },
   "declaration": {
     "path": "/example/python-target/justfile",
-    "sha256": "e8f5ad26294ea7754c4b333a502dedd450a33651bbd2ed1d15e9bdd69d32a566",
+    "sha256": "df57403b94ea84091e02b599210b647f172b0e48367b3c053a1fa218b246d51a",
     "justfile_contract": {
       "schema_version": 1,
       "profile": "python",
@@ -19,27 +19,19 @@
       "default_branch": "main"
     }
   },
-  "declaration_hash": "e8f5ad26294ea7754c4b333a502dedd450a33651bbd2ed1d15e9bdd69d32a566",
+  "declaration_hash": "df57403b94ea84091e02b599210b647f172b0e48367b3c053a1fa218b246d51a",
   "declared_profile": "python",
   "effective_profile": "python",
   "workflow_refs": {
-    "review-pr.yml": {
-      "path": "/example/python-target/.github/workflows/review-pr.yml",
+    "development.yml": {
+      "path": "/example/python-target/.github/workflows/development.yml",
       "required_ref": "main",
       "observed_ref": "main",
       "required_gates": [
-        "qc-ci",
-        "deterministic-diff",
-        "delegation-conformance",
-        "qc-doctor",
-        "pr-description-checklist"
+        "qc-ci"
       ],
       "observed_gates": [
-        "delegation-conformance",
-        "deterministic-diff",
-        "pr-description-checklist",
-        "qc-ci",
-        "qc-doctor"
+        "qc-ci"
       ]
     },
     "ambient.yml": {
@@ -100,24 +92,12 @@
       }
     }
   },
-  "branch_protection": {
-    "required_contexts": [
-      "qc-ci / qc",
-      "deterministic-diff / deterministic-diff",
-      "delegation-conformance / delegation-conformance",
-      "qc-doctor / qc-doctor",
-      "pr-description-checklist / pr-description-checklist"
-    ],
-    "observed_contexts": [],
-    "observed_state": "not_applicable",
-    "evidence": "target repository has no origin remote"
-  },
   "label_alignment": {
     "observed_state": "not_applicable",
     "missing": [],
     "drifted": [],
     "variants": [],
-    "evidence": "target repository has no origin remote"
+    "evidence": "development phase does not enforce label alignment"
   },
   "profile_proof_requirements": {
     "python": {
@@ -185,10 +165,10 @@
   "findings": [],
   "invalidation_inputs": [
     "target_head:0000000000000000000000000000000000000000",
-    "justfile_contract_sha256:e8f5ad26294ea7754c4b333a502dedd450a33651bbd2ed1d15e9bdd69d32a566",
-    "justfile:e8f5ad26294ea7754c4b333a502dedd450a33651bbd2ed1d15e9bdd69d32a566",
+    "justfile_contract_sha256:df57403b94ea84091e02b599210b647f172b0e48367b3c053a1fa218b246d51a",
+    "justfile:df57403b94ea84091e02b599210b647f172b0e48367b3c053a1fa218b246d51a",
     ".github/workflows/ambient.yml:19f2ac9a26b10c99272e930e6b0b87e37fdb480c3071c3198bfb02c16729ad60",
-    ".github/workflows/review-pr.yml:7b81f38514cb95c03e5b127b95db1c3b2deb95fdd9ce145e78e985559e36dca8"
+    ".github/workflows/development.yml:25eb2553fbeb1c95772f7992ee81d82597910bad6d67f1ac34cc8684dd1fcfbe"
   ],
   "installation_state": "compliant",
   "global_status": "current"

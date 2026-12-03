@@ -1,0 +1,187 @@
+name: OpenCode Issue Worker (reusable)
+on:
+  workflow_call:
+    inputs:
+      profile:
+        description: Curated project profile used to install project dependencies
+        required: true
+        type: string
+      infra_ref:
+        description: Git ref of ai-review-ci backing the worker commands
+        required: false
+        type: string
+        default: main
+      setup_recipe:
+        description: Optional caller-owned just recipe run before profile provisioning
+        required: false
+        type: string
+        default: ''
+      model:
+        description: OpenCode model identifier (auto selects an active free model)
+        required: false
+        type: string
+        default: auto
+    secrets:
+      opencode_api_key:
+        description: Optional OPENCODE_API_KEY; omit to use unauthenticated free models
+        required: false
+jobs:
+  work:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    container: ${{ inputs.profile == 'sage' && 'ghcr.io/dzackgarza/sage:develop' || '' }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      WORKER_PROFILE: ${{ inputs.profile }}
+      WORKER_INFRA_REF: ${{ inputs.infra_ref }}
+      WORKER_SETUP_RECIPE: ${{ inputs.setup_recipe }}
+      WORKER_MODEL: ${{ inputs.model }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+          submodules: true
+      - name: Configure Git identity
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git config --global user.name "OpenCode CI"
+          git config --global user.email "dzackgarza@gmail.com"
+      - name: Validate inputs
+        run: |-
+          case "$WORKER_PROFILE" in
+            python|bun|bun-python|bun-playwright|rust|sage|docs-and-configs) ;;
+            *) echo "invalid profile: $WORKER_PROFILE" >&2; exit 1 ;;
+          esac
+          if [[ -z "$WORKER_INFRA_REF" || "$WORKER_INFRA_REF" =~ [^A-Za-z0-9._/-] ]]; then
+            echo "invalid infra_ref: $WORKER_INFRA_REF" >&2
+            exit 1
+          fi
+          if [[ -n "$WORKER_SETUP_RECIPE" && "$WORKER_SETUP_RECIPE" =~ [^A-Za-z0-9_-] ]]; then
+            echo "invalid setup_recipe: $WORKER_SETUP_RECIPE" >&2
+            exit 1
+          fi
+          if [[ -z "$WORKER_MODEL" || "$WORKER_MODEL" =~ [[:space:]] ]]; then
+            echo "invalid model: $WORKER_MODEL" >&2
+            exit 1
+          fi
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: false
+      - name: Install just
+        uses: extractions/setup-just@v4
+        with:
+          github-token: ${{ github.token }}
+          just-version: 1.59.0
+      - name: Install system packages
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          if [ "$(id -u)" -eq 0 ]; then
+            DEBIAN_FRONTEND=noninteractive apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends sudo
+          fi
+          sudo DEBIAN_FRONTEND=noninteractive apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl git jq pandoc ripgrep unzip gh
+      - name: Install pandoc-flowmark (pinned)
+        run: |
+          tag=flowmark-3.10.2-4
+          curl -sSL -o /tmp/pandoc-flowmark.tar.gz "https://github.com/dzackgarza/pandoc/releases/download/$tag/$tag-linux-amd64.tar.gz"
+          echo "50ce56aa651ce19e94a7c9f2d0376f3b09510396659f5e39a56fff9f3a83d2a9  /tmp/pandoc-flowmark.tar.gz" | sha256sum -c -
+          tar xzf /tmp/pandoc-flowmark.tar.gz -C /tmp
+          sudo install -m755 "/tmp/$tag-linux-amd64/pandoc-flowmark" /usr/local/bin/pandoc-flowmark
+          pandoc-flowmark --version | head -1
+      - name: Install bun
+        uses: oven-sh/setup-bun@v2
+      - name: Install node in the job container
+        if: job.container.id != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install Rust in the Sage job container
+        if: job.container.id != ''
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: 1.88.0
+      - name: Provision OpenMath OS and infrastructure
+        run: |
+          git clone --depth 1 --single-branch --branch main https://github.com/dzackgarza/ai.git "$HOME/ai"
+          bash "$HOME/ai/scripts/setup-openmath-os"
+          git -C "$HOME/ai-review-ci" fetch --depth 1 origin "$WORKER_INFRA_REF"
+          git -C "$HOME/ai-review-ci" checkout -f FETCH_HEAD
+          UV_TOOL_BIN_DIR="$HOME/.local/bin" uv tool install --force "$HOME/ai-review-ci"
+          printf "%s\n" "$HOME/.local/bin" >> "$GITHUB_PATH"
+          just -f "$HOME/ai-review-ci/ci/runner.just" setup-infra
+      - name: Install OpenCode
+        run: |
+          just -f "$HOME/ai-review-ci/ci/runner.just" setup-opencode
+      - name: Install worker dependencies
+        run: |
+          bun install --frozen-lockfile --cwd "$HOME/ai-review-ci/worker"
+      - name: Provision caller CI environment
+        if: inputs.setup_recipe != ''
+        run: |
+          just "$WORKER_SETUP_RECIPE"
+      - name: Install project dependencies
+        run: |
+          just -f "$HOME/ai-review-ci/ci/runner.just" setup-profile "$WORKER_PROFILE"
+      - name: Run the OpenCode goal on the next itree issue
+        id: worker
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPENCODE_API_KEY: ${{ secrets.opencode_api_key }}
+          WORKER_ARTIFACT_DIR: ${{ runner.temp }}/itree-worker-artifacts
+        run: |
+          printf 'export DIRENV_CONFIGURED_CORRECTLY=1\n' > "$HOME/.envrc"
+          source_up() { . "$HOME/.envrc"; }
+          set -a
+          [ -f .envrc ] && . .envrc
+          set +a
+          if [[ -n "${TMPDIR:-}" ]]; then
+            mkdir -p "$TMPDIR"
+          fi
+          just -f "$HOME/ai-review-ci/ci/runner.just" run-itree-worker
+      - name: Retain worker artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: itree-worker-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/itree-worker-artifacts/
+          include-hidden-files: true
+          if-no-files-found: warn
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: read
+    outputs:
+      handoff_issue: ${{ steps.worker.outputs.handoff_issue }}
+      handoff_branch: ${{ steps.worker.outputs.handoff_branch }}
+      handoff_reason: ${{ steps.worker.outputs.handoff_reason }}
+  handoff:
+    needs: work
+    if: needs.work.outputs.handoff_issue != ''
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      actions: write
+    steps:
+      - name: Comment on the issue and start the next run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HANDOFF_ISSUE: ${{ needs.work.outputs.handoff_issue }}
+          HANDOFF_BRANCH: ${{ needs.work.outputs.handoff_branch }}
+          HANDOFF_REASON: ${{ needs.work.outputs.handoff_reason }}
+          CALLER_WORKFLOW_REF: ${{ github.workflow_ref }}
+        run: |-
+          gh issue comment "$HANDOFF_ISSUE" --repo "$GITHUB_REPOSITORY" --body "OpenCode stopped before it finished this issue. The work so far is on branch \`$HANDOFF_BRANCH\`, and a new run continues from it.
+
+          Stop reason: $HANDOFF_REASON"
+          workflow="${CALLER_WORKFLOW_REF%%@*}"
+          gh workflow run "${workflow##*/}" --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"

@@ -82,7 +82,6 @@ def test_real_suffix_tripwire_and_hard_errors(tmp_path: Path) -> None:
     assert full_gate().returncode == 1
     assert diff_gate().returncode == 1
 
-    # Malformed scanner metadata cannot turn a required finding into success.
     del hard_error["results"][0]["extra"]["severity"]
     report.write_text(json.dumps(hard_error))
     assert full_gate().returncode != 0
@@ -211,9 +210,9 @@ def test_ci_diff_recipe_respects_warning_and_error(tmp_path: Path) -> None:
         (project / "example.lean").write_text(source)
         revision = _commit_fixture(project)
         result = subprocess.run(
-            ["just", "-f", str(ROOT / "ci/runner.just"), "-d", ".", "check-semantic-diff", "main"],
+            ["just", "-f", str(ROOT / "justfiles/shared.just"), "-d", ".", "_semgrep"],
             cwd=project,
-            env={**os.environ, "GITHUB_WORKSPACE": str(project)},
+            env={**os.environ, "DIFF_COVER_BASE": "origin/main"},
             capture_output=True,
             text=True,
         )
@@ -328,8 +327,8 @@ def test_ci_diff_distinguishes_replaced_hard_error_with_equal_counts(tmp_path: P
     source.write_text("axiom existing : True\n")
     base = _commit_fixture(project)
     subprocess.run(["git", "update-ref", "refs/remotes/origin/main", base], cwd=project, check=True)
-    command = ["just", "-f", str(ROOT / "ci/runner.just"), "-d", ".", "check-semantic-diff", "main"]
-    environment = {**os.environ, "GITHUB_WORKSPACE": str(project), "QC_TIER": "test-ci"}
+    command = ["just", "-f", str(ROOT / "justfiles/shared.just"), "-d", ".", "_semgrep"]
+    environment = {**os.environ, "DIFF_COVER_BASE": "origin/main", "QC_TIER": "test-ci"}
     source.write_text("-- Shift unchanged source\naxiom existing : True\n")
     _commit_fixture(project)
     unchanged = subprocess.run(command, cwd=project, env=environment, capture_output=True, text=True)

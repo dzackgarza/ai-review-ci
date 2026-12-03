@@ -1,17 +1,14 @@
 """Deterministic gates that do not depend on reviewer judgment."""
 
 import io
-import json
 import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import NoReturn
 
 from pydantic import BaseModel, ConfigDict
 from unidiff import PatchSet
-
-JsonDict = dict[str, Any]
 
 _TS_JS_SUFFIXES = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")
 _NON_CODE_SUFFIXES = (
@@ -67,19 +64,7 @@ PROJECT_PROFILES = {
     "sage": ProjectProfile(name="sage", justfile_names=("sage.just",), required_paths=("pyproject.toml",), requires_sage_file=True),
 }
 
-BASE_REQUIRED_CHECK_CONTEXTS = (
-    "qc-ci / qc",
-    "deterministic-diff / deterministic-diff",
-    "delegation-conformance / delegation-conformance",
-    "qc-doctor / qc-doctor",
-    "pr-description-checklist / pr-description-checklist",
-)
-
-APP_BOOT_CHECK_CONTEXT = "app-boot / app-boot"
-
 SUPPORTED_PROFILES = tuple(PROJECT_PROFILES)
-
-REQUIRED_CHECK_CONTEXTS = BASE_REQUIRED_CHECK_CONTEXTS
 
 
 LEXICAL_DIFF_RULES = (
@@ -148,9 +133,6 @@ LEXICAL_DIFF_RULES = (
         excluded_suffixes=_NON_CODE_SUFFIXES,
     ),
 )
-
-_DIRECT_PLAYWRIGHT = re.compile(r"\b(?:bunx|npx|npm|pnpm|yarn)\s+(?:exec\s+)?playwright\b|\bplaywright\s+test\b")
-
 
 def _fail(message: str) -> NoReturn:
     print(f"FATAL: {message}", file=sys.stderr)
@@ -243,25 +225,6 @@ def check_staged_bypass() -> None:
     print("No bypass comments detected in staged files.")
 
 
-def _justfile_for(target: Path) -> Path:
-    candidates = (target / "justfile", target / "Justfile")
-    existing = [candidate for candidate in candidates if candidate.exists()]
-    if len(existing) != 1:
-        _fail(f"expected exactly one justfile or Justfile in {target}, found {len(existing)}")
-    return existing[0]
-
-
-def _dry_run_recipe(target: Path, justfile: Path, recipe: str) -> str:
-    result = subprocess.run(
-        ["just", "--dry-run", "--justfile", str(justfile), "-d", str(target), recipe],
-        capture_output=True,
-        text=True,
-    )
-    if result.returncode != 0:
-        _fail(f"just dry-run for recipe {recipe} failed: {result.stderr.strip()}")
-    return result.stdout + result.stderr
-
-
 def delegates_to_installed_local_check(output: str, recipe: str) -> bool:
     """Recognize the canonical local command without accepting a shell bypass."""
     return (recipe, output.strip()) in (
@@ -287,145 +250,3 @@ def delegates_to_global_qc(output: str, project_profile: ProjectProfile, recipe:
         any(f"ai-review-ci/justfiles/{justfile_name}" in line and re.search(r"(?:-d|--working-directory)\s+\.", line) is not None for line in command_lines)
         for justfile_name in observed
     )
-
-
-def check_delegation(target: Path, profile: str) -> None:
-    """Fail unless every public QC tier delegates to global QC."""
-    target = target.resolve()
-    project_profile = _profile(profile)
-    check_profile(target, profile)
-    justfile = _justfile_for(target)
-    failed: list[str] = []
-    for recipe in ("test-commit", "test-push", "test-ci"):
-        output = _dry_run_recipe(target, justfile, recipe)
-        if not delegates_to_global_qc(output, project_profile, recipe):
-            failed.append(recipe)
-    if failed:
-        required = ", ".join(f"~/ai-review-ci/justfiles/{name}" for name in project_profile.justfile_names)
-        _fail(f"{target} does not delegate {profile} recipe(s): {', '.join(failed)}. Use the matching installed local-check scope for local tiers, or {required} with -d .; CI requires the full profile.")
-    print(f"Delegation conformance passed for {target} profile {profile}.")
-
-
-def check_app_boot(target: Path, profile: str) -> None:
-    """Run the target repo's centrally delegated bun-playwright app-boot gate."""
-    target = target.resolve()
-    project_profile = _profile(profile)
-    if not project_profile.requires_app_boot:
-        _fail(f"profile {profile} does not define an app-boot gate")
-    check_profile(target, profile)
-    justfile = _justfile_for(target)
-    output = _dry_run_recipe(target, justfile, "app-boot")
-    if not delegates_to_global_qc(output, project_profile, "app-boot"):
-        _fail(f"{target} app-boot must delegate through ~/ai-review-ci/justfiles/{project_profile.justfile_names[0]} with -d .")
-    if _DIRECT_PLAYWRIGHT.search(output):
-        _fail(f"{target} app-boot must not invoke Playwright directly; delegate to ~/ai-review-ci/justfiles/bun.just")
-    result = subprocess.run(["just", "--justfile", str(justfile), "-d", str(target), "app-boot"])
-    if result.returncode != 0:
-        _fail(f"app-boot gate failed for {target}")
-    print(f"App boot gate passed for {target}.")
-
-
-_UNCHECKED_CHECKLIST_ITEM = re.compile(r"^\s*[-*+]\s*\[\s*\]\s+\S", re.MULTILINE)
-
-
-def unchecked_checklist_lines(body: str) -> list[int]:
-    """Return 1-indexed PR body lines containing unchecked markdown checklist items."""
-    return [line_no for line_no, line in enumerate(body.splitlines(), start=1) if _UNCHECKED_CHECKLIST_ITEM.search(line)]
-
-
-POLICY_GATE_MARKER = "<!-- policy-alignment-gate -->"
-
-
-def gate_template_requires_marker(repo_root: Path) -> bool:
-    """True when the repo has installed the policy-alignment PR template.
-
-    Enforcement is opt-in by installation: only when the repo's own PR template
-    carries the marker do we require PR bodies to carry it too. Repos without the
-    template keep the lenient unchecked-items-only behavior, so distributing the
-    gate does not break repos that have not installed the template.
-    """
-    template = repo_root / ".github" / "pull_request_template.md"
-    return template.is_file() and POLICY_GATE_MARKER in template.read_text(encoding="utf-8")
-
-
-def _gh_json(args: list[str], body: JsonDict | None = None) -> JsonDict:
-    result = subprocess.run(
-        ["gh", *args],
-        capture_output=True,
-        text=True,
-        input=json.dumps(body) if body is not None else None,
-    )
-    if result.returncode != 0:
-        _fail(f"gh {' '.join(args[:3])} failed: {result.stderr.strip()}")
-    data: JsonDict = json.loads(result.stdout)
-    return data
-
-
-def check_pr_description(repo: str, pr_number: int, repo_root: Path = Path(".")) -> None:
-    """Fail if the PR description omits the policy-alignment gate or has unchecked items.
-
-    When the repo has installed the policy-alignment PR template (opt-in), the PR body
-    must carry the gate marker: the affirmation section cannot be deleted to bypass the
-    gate. The unchecked-checklist-item check always applies.
-    """
-    pr = _gh_json(["api", f"repos/{repo}/pulls/{pr_number}"])
-    body = pr.get("body")
-    if body is None:
-        body = ""
-    if not isinstance(body, str):
-        _fail("pull request body was not a string")
-    if gate_template_requires_marker(repo_root) and POLICY_GATE_MARKER not in body:
-        print(
-            "PR description is missing the required policy-alignment gate section "
-            f"(marker {POLICY_GATE_MARKER!r}). This repo installs the gate template; "
-            "restore the section from .github/pull_request_template.md and affirm it.",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-    unchecked = unchecked_checklist_lines(body)
-    if unchecked:
-        print("PR description contains unchecked markdown checklist items:", file=sys.stderr)
-        for line_no in unchecked:
-            print(f"- PR body line {line_no}: unchecked checklist item", file=sys.stderr)
-        sys.exit(1)
-    print("PR description checklist gate found no unchecked items.")
-
-
-def required_check_contexts(profile: str) -> tuple[str, ...]:
-    """Required branch-protection check contexts for a curated project profile."""
-    project_profile = _profile(profile)
-    if project_profile.requires_app_boot:
-        insertion = BASE_REQUIRED_CHECK_CONTEXTS.index("pr-description-checklist / pr-description-checklist")
-        return BASE_REQUIRED_CHECK_CONTEXTS[:insertion] + (APP_BOOT_CHECK_CONTEXT,) + BASE_REQUIRED_CHECK_CONTEXTS[insertion:]
-    return BASE_REQUIRED_CHECK_CONTEXTS
-
-
-def branch_protection_payload(profile: str) -> JsonDict:
-    """GitHub branch protection payload for the required global QC checks."""
-    contexts = required_check_contexts(profile)
-    return {
-        "required_status_checks": {
-            "strict": True,
-            "checks": [{"context": context} for context in contexts],
-        },
-        "enforce_admins": True,
-        "required_pull_request_reviews": None,
-        "restrictions": None,
-        "required_conversation_resolution": True,
-    }
-
-
-def protect_branch(repo: str, branch: str, profile: str) -> None:
-    """Apply required global-QC branch protection checks to a GitHub branch."""
-    _gh_json(
-        [
-            "api",
-            "--method",
-            "PUT",
-            f"repos/{repo}/branches/{branch}/protection",
-            "--input",
-            "-",
-        ],
-        body=branch_protection_payload(profile),
-    )
-    print(f"Applied branch protection for {repo}@{branch}: {', '.join(required_check_contexts(profile))}")

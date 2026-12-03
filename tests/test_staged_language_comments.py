@@ -4,6 +4,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.test_hooks import write_open_run
+
 
 @pytest.mark.parametrize(("filename", "code", "comment"), [
     ("a.py", 's = "#"', "# note"),
@@ -136,6 +138,30 @@ def test_markdown_fenced_code_is_not_source(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
 
 
+@pytest.mark.parametrize("suffix", [".bib", ".BIB"])
+def test_bibliography_export_is_data_not_source(tmp_path: Path, suffix: str) -> None:
+    checker = Path(__file__).resolve().parents[1] / "scripts/check_staged_comments.py"
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    bibliography = tmp_path / "bib" / f"references{suffix}"
+    bibliography.parent.mkdir()
+    bibliography.write_text(
+        "% Better BibTeX export\n"
+        "% Quality report for example:\n"
+        "% ? Title capitalization\n"
+        "@article{example,\n  title = {An example},\n  year = {2026}\n}\n"
+    )
+    subprocess.run(["git", "add", "--", bibliography.relative_to(tmp_path)], cwd=tmp_path, check=True)
+    result = subprocess.run([sys.executable, checker], cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+
+    (tmp_path / "article.tex").write_text("% ordinary source comment\n")
+    subprocess.run(["git", "add", "--", "article.tex"], cwd=tmp_path, check=True)
+    result = subprocess.run([sys.executable, checker], cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == 1, result.stderr
+    assert "article.tex:1: remove code comment" in result.stderr
+    assert bibliography.name not in result.stderr
+
+
 @pytest.fixture
 def lfs_staged_repo(tmp_path: Path) -> Path:
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
@@ -217,6 +243,7 @@ def test_script_metadata_passes_pre_commit_but_staged_explanatory_comment_fails(
     hook = root / "repo-hooks/pre-commit"
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     subprocess.run(["git", "config", "core.autocrlf", "false"], cwd=tmp_path, check=True)
+    write_open_run(tmp_path)
     (tmp_path / "justfile").write_text(
         f'test-commit:\n    @just -f "{root / "justfiles/python.just"}" -d . test-commit\n'
     )
@@ -341,6 +368,7 @@ def test_haskell_upstream_legal_header_and_ordinary_commit(
     assert base.returncode == 0, base.stderr
     (tmp_path / "justfile").write_text(f'test-commit:\n    @just -f "{root / "justfiles/python.just"}" -d . test-commit\n')
     assert git("config", "core.hooksPath", str(root / "repo-hooks")).returncode == 0
+    write_open_run(tmp_path)
     repaired = source.replace("x = 1", "x = 2")
     path.write_text(repaired)
     assert git("add", "Markdown.hs").returncode == 0
@@ -372,3 +400,28 @@ def test_haskell_upstream_legal_header_and_ordinary_commit(
     new_header = subprocess.run([sys.executable, checker], cwd=tmp_path, capture_output=True, text=True)
     assert new_header.returncode == 1
     assert "New.hs:2: remove code comment" in new_header.stderr
+
+
+@pytest.mark.parametrize(("filename", "source", "rejected_line"), [
+    ("native.pyx", "# distutils: libraries = gmp NTL_LIBRARIES\n# distutils: extra_compile_args = NTL_CFLAGS\n# distutils: include_dirs = NTL_INCDIR\n# distutils: library_dirs = NTL_LIBDIR\n# distutils: extra_link_args = NTL_LIBEXTRA\n# distutils: language = c++\ncdef int x\n", 0),
+    ("native.pxd", "\n# distutils: libraries = [gmp, ntl]\ncdef int x\n", 0),
+    ("native.pyx", "#!/usr/bin/env cython\n# distutils: libraries = gmp\ncdef int x\n", 0),
+    ("native.pxd", "# ordinary header\n# distutils: libraries = gmp\ncdef int x\n", 1),
+    ("native.pyx", "# distutils: libraries = gmp\n# explanation\ncdef int x\n", 2),
+    ("native.pyx", "# distutils: explanation = arbitrary prose\ncdef int x\n", 1),
+    ("native.pyx", "# distutils: libraries\ncdef int x\n", 1),
+    ("native.pyx", "# distutils: np_pythran = True\ncdef int x\n", 0),
+    ("native.pyx", "# distutils: np_pythran = off\ncdef int x\n", 0),
+    ("native.pyx", "# distutils: np_pythran = arbitrary prose\ncdef int x\n", 1),
+    ("native.pyx", "cdef int x\n# distutils: libraries = gmp\n", 2),
+    ("native.py", "# distutils: libraries = gmp\nx = 1\n", 1),
+])
+def test_cython_distutils_build_directives(tmp_path: Path, filename: str, source: str, rejected_line: int) -> None:
+    checker = Path(__file__).resolve().parents[1] / "scripts/check_staged_comments.py"
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    (tmp_path / filename).write_text(source)
+    subprocess.run(["git", "add", "-f", "--", filename], cwd=tmp_path, check=True)
+    result = subprocess.run([sys.executable, checker], cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == int(rejected_line != 0), result.stderr
+    if rejected_line:
+        assert f"{filename}:{rejected_line}: remove code comment" in result.stderr
