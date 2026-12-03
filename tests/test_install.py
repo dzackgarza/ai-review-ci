@@ -253,8 +253,7 @@ def test_install_refuses_overwriting_repo_owned_config(
     assert customized.read_text() == "# locally customized\n"
 
 
-@pytest.mark.parametrize("workflow_file", ["_qc.yml"])
-def test_reusable_workflows_use_maintained_just_installer(workflow_file: str) -> None:
+def test_reusable_qc_workflow_uses_maintained_just_installer() -> None:
     """Regression guard for #129.
 
     The reusable workflows must not use the old anonymous
@@ -262,18 +261,16 @@ def test_reusable_workflows_use_maintained_just_installer(workflow_file: str) ->
     explicit token input; wiring it in the workflow keeps the install path
     authenticated instead of relying on unauthenticated GitHub API calls.
     """
-    text = (_WORKFLOWS_DIR / workflow_file).read_text()
+    text = (_WORKFLOWS_DIR / "_qc.yml").read_text()
     assert "https://api.github.com/repos/casey/just/releases/latest" not in text
     assert "tar -xzf" not in text
     assert "VERSION=$(curl -sL" not in text
 
 
-@pytest.mark.parametrize(
-    "workflow_file,job_name",
-    [(wf, job) for wf in ("_qc.yml",) for job in _workflow_jobs(wf)],
-)
-def test_reusable_workflow_just_installs_via_setup_action(workflow_file: str, job_name: str) -> None:
+@pytest.mark.parametrize("job_name", list(_workflow_jobs("_qc.yml")))
+def test_reusable_qc_workflow_just_installs_via_setup_action(job_name: str) -> None:
     """Every job's Install just step uses extractions/setup-just@v4 with a token."""
+    workflow_file = "_qc.yml"
     job = _workflow_jobs(workflow_file)[job_name]
     steps = job.get("steps")
     assert isinstance(steps, list), f"{workflow_file} job {job_name!r} has no steps"
