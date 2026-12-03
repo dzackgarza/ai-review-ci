@@ -25,6 +25,27 @@ done
 run_config=$(printf '%s\n' "$image" "${run_options[@]}" | sha256sum | cut -d' ' -f1)
 
 mode=${0##*/}
+tools=(
+    julia gap M2 Singular coxiter lean lake elan normaliz polymake
+    pandoc pandoc-crossref quarto latexrun latexmk biber bibtex
+    latex pdflatex xelatex lualatex pdftex xetex luatex texlua kpsewhich
+    asy context mtxrun makeindex makeglossaries dvips dvipng dvipdfmx pdfcrop epstopdf
+    R Rscript octave octave-cli cbc clp gurobi_cl ecl ecm lrcalc planarity primecount geng
+)
+if [[ "$mode" == sage-docker && ${1:-} == --install-launchers ]]; then
+    launcher=$(realpath "$0")
+    mkdir -p "$HOME/.local/bin" "$HOME/.cache/sage-docker-tmp"
+    for name in sage sage-docker-python sage-docker-preparse sage-docker-update jupyter "${tools[@]}"; do
+        target="$HOME/.local/bin/$name"
+        if [[ -e "$target" && ! -L "$target" ]]; then
+            printf 'Refusing to replace non-symlink launcher: %s\n' "$target" >&2
+            exit 1
+        fi
+        ln -sfn "$launcher" "$target"
+    done
+    exit
+fi
+
 if [[ "$mode" == sage-docker-update ]]; then
     mkdir -p "$HOME/.cache/sage-docker-tmp"
     exec 9>"$HOME/.cache/sage-docker-tmp/update.lock"
@@ -179,12 +200,12 @@ case "$mode" in
         esac
         env_args+=(-e "JUPYTER_CONFIG_DIR=$HOME/.jupyter")
         ;;
-    julia|gap|M2|Singular|coxiter|lean|lake|elan|normaliz|polymake)
-        command=("$mode" "$@")
-        ;;
     *)
-        printf 'Unknown Sage Docker launcher: %s\n' "$mode" >&2
-        exit 2
+        if [[ " ${tools[*]} " != *" $mode "* ]]; then
+            printf 'Unknown Sage Docker launcher: %s\n' "$mode" >&2
+            exit 2
+        fi
+        command=("$mode" "$@")
         ;;
 esac
 
@@ -210,8 +231,12 @@ trap 'stop_command; exit 143' TERM
 trap 'stop_command; exit 130' INT
 trap 'stop_command; exit 129' HUP
 trap stop_command EXIT
+terminal=(-i)
+if [[ -t 0 && -t 1 ]]; then
+    terminal+=(-t)
+fi
 exec 3<&0
-docker exec -i -w "$workdir" "${env_args[@]}" "$container" \
+docker exec "${terminal[@]}" -w "$workdir" "${env_args[@]}" "$container" \
     setsid -w /bin/sh -c 'mkdir -p "${1%/*}"; echo $$ > "$1"; shift; exec "$@"' _ \
     "$pid_file" "${command[@]}" <&3 &
 status=0

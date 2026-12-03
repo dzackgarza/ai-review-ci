@@ -114,10 +114,12 @@ volumes directly. Existing `~/research`, `~/sage-julia-bridge` and
 `~/sage-mypy-plugin` paths also reach their relocated checkouts. The move
 preserved the original directory identities, HEADs, refs and local changes.
 
-Host commands `sage`, `sage-docker-python`, `sage-docker-preparse`, `jupyter`,
-`julia`, `gap`, `M2`, `Singular`, `coxiter`, `normaliz`, `polymake`, `lean`, `lake` and
-`elan` run in this runtime. `sage-docker-update` refreshes the runtime while
-retaining the volumes. Python runs from `/sage/.venv`; Julia uses its writable
+The host launchers run the research tools inside `sage-research`. This includes
+Pandoc and its cross-reference filter, TeX and its bibliography tools, R,
+Octave, CBC and Gurobi. The full command list is in
+[sage-docker](scripts/sage-docker). Run `scripts/sage-docker --install-launchers`
+to install the links in `~/.local/bin`. `sage-docker-update` refreshes the
+runtime while retaining the volumes. Python runs from `/sage/.venv`; Julia uses its writable
 depot before the image's `/opt/julia-depot`. Its initial global environment
 comes from the image, and subsequent package changes belong to the volume.
 

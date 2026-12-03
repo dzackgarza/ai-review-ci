@@ -158,18 +158,7 @@ install-skills:
 [doc("Link this machine's Docker-backed Sage launchers into ~/.local/bin.")]
 [private]
 install-sage-launchers:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    mkdir -p "$HOME/.local/bin" "$HOME/.cache/sage-docker-tmp"
-    for name in sage sage-docker-python sage-docker-preparse sage-docker-update jupyter julia gap M2 Singular coxiter lean lake elan normaliz polymake; do
-        target="$HOME/.local/bin/$name"
-        if [[ -e "$target" && ! -L "$target" ]]; then
-            echo "Error: refusing to replace non-symlink launcher: $target"
-            exit 1
-        fi
-        ln -snf "{{ repo }}/scripts/sage-docker" "$target"
-        echo "$target -> {{ repo }}/scripts/sage-docker"
-    done
+    @"{{repo}}/scripts/sage-docker" --install-launchers
 
 [doc("Prepare the scanner environment once and install repo-local hook symlinks.")]
 [private]
