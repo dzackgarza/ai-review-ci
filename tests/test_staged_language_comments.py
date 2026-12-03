@@ -432,6 +432,7 @@ def test_python_unchanged_gpl_notice_and_ordinary_commit(tmp_path: Path) -> None
     assert base.returncode == 0, base.stderr
     (tmp_path / "justfile").write_text(f'test-commit:\n    @just -f "{root / "justfiles/python.just"}" -d . test-commit\n')
     assert git("config", "core.hooksPath", str(root / "repo-hooks")).returncode == 0
+    write_open_run(tmp_path)
 
     repaired = source.replace("x = 1", "x = 2")
     path.write_text(repaired)
