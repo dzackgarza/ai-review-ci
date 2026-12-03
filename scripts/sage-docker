@@ -6,13 +6,18 @@ container=sage-research
 sage_bin=/sage/.venv/bin
 container_path="$sage_bin:/opt/elan/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 julia_depot=/root/.julia:/opt/julia-depot:
+host_home=$HOME
+link_dir=$(realpath -s "${0%/*}")
+if [[ "$link_dir" == */.local/bin ]]; then
+    host_home=${link_dir%/.local/bin}
+fi
 
 export DOCKER_HOST="unix://${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/docker.sock"
-docker() { "$HOME/bin/docker" "$@"; }
+docker() { "$host_home/bin/docker" "$@"; }
 
 volumes=(sage-tree:/sage sage-repos:/repos sage-julia:/root/.julia)
-volume_root="$HOME/.local/share/docker/volumes"
-checkout_root="$HOME/gitclones"
+volume_root="$host_home/.local/share/docker/volumes"
+checkout_root="$host_home/gitclones"
 image_products=(.venv builddir .research-revisions .spinor-base-revision .spinor-source-revision)
 jupyter_port=8888
 run_options=(--init --restart unless-stopped --name "$container" --entrypoint /bin/sleep
@@ -38,7 +43,7 @@ tools=(
 )
 if [[ "$mode" == sage-docker && ${1:-} == --install-launchers ]]; then
     launcher=$(realpath "$0")
-    mkdir -p "$HOME/.local/bin" "$HOME/.cache/sage-docker-tmp"
+    mkdir -p "$HOME/.local/bin" "$host_home/.cache/sage-docker-tmp"
     for name in sage sage-docker-python sage-docker-preparse sage-docker-update jupyter "${tools[@]}"; do
         target="$HOME/.local/bin/$name"
         if [[ -e "$target" && ! -L "$target" ]]; then
@@ -51,8 +56,8 @@ if [[ "$mode" == sage-docker && ${1:-} == --install-launchers ]]; then
 fi
 
 if [[ "$mode" == sage-docker-update ]]; then
-    mkdir -p "$HOME/.cache/sage-docker-tmp"
-    exec 9>"$HOME/.cache/sage-docker-tmp/update.lock"
+    mkdir -p "$host_home/.cache/sage-docker-tmp"
+    exec 9>"$host_home/.cache/sage-docker-tmp/update.lock"
     flock 9
     repository=${image%:*}
     registry=${repository%%/*}

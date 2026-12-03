@@ -132,7 +132,10 @@ called by selects the command.
   `$XDG_RUNTIME_DIR/docker.sock` (`/run/user/$UID/docker.sock` when
   `XDG_RUNTIME_DIR` is unset) through `$HOME/bin/docker`. The socket path
   comes from `XDG_RUNTIME_DIR` because the user ID is 0 inside a user
-  namespace, such as one made by `unshare --user --map-root-user`. Root in the
+  namespace, such as one made by `unshare --user --map-root-user`. A launcher
+  run through a link in `<home>/.local/bin` takes the docker client, the
+  volume and checkout directories and its lock from `<home>`, not from the
+  caller's `HOME`, so a caller with another `HOME` still reaches the container. Root in the
   container is the host user, so files written under `/home/dzack` keep their
   owner, and the image's own `HOME` (`/root`), with the Julia and Catlab
   environments the image build resolved, is used as built.
