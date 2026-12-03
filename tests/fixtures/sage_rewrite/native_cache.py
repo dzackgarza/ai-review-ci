@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from _pytest.assertion import rewrite
 
-from qc_sage_rewrite import compile_rewritten
+from qc_sage_session.rewrite import compile_rewritten
 
 
 def test_prepared_unicode_ignores_encoding_cookie_on_miss_and_hit(tmp_path: Path, pytestconfig: pytest.Config) -> None:
@@ -42,8 +42,6 @@ def test_prepared_bytecode_reuses_rewriting_but_not_execution(tmp_path: Path, py
     assert first.co_filename == second.co_filename == str(filename)
     assert not any(name == "rewrite_asserts" for _, _, name in pstats.Stats(profile).stats)
 
-    # The source file has the SAME size and stat: only the active preparser's
-    # supplied Python changes. That prepared text must invalidate bytecode.
     changed = source.replace("x = 7", "x = 8")
     third = compile_rewritten(filename, changed, pytestconfig, cache)
     with pytest.raises(AssertionError, match="assert 8 == 7") as failure:

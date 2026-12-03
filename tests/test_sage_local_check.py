@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 
@@ -59,6 +60,25 @@ def test_sage_gate_checks_candidate_not_worktree(tmp_path: Path, mode: str) -> N
     good = check(VALID, INVALID)
     assert good.returncode == 0, good.stdout + good.stderr
     assert "2 file(s) checked" in good.stdout
+
+
+@pytest.mark.sage_boundary
+def test_sage_syntax_preparses_without_executing(tmp_path: Path) -> None:
+    git(tmp_path, "init", "-q")
+    source = tmp_path / "example.sage"
+    source.write_text(VALID)
+    git(tmp_path, "add", source.name)
+    sage = shutil.which("sage")
+    assert sage is not None
+    env = os.environ | {"SAGE_BIN": sage}
+    env.pop("SAGE_PYTHON_BIN", None)
+    command = ["just", "-f", str(SAGE_JUSTFILE), "-d", ".", "_sage-syntax"]
+    result = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    source.write_text("def broken(:\n")
+    result = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "SyntaxError" in result.stderr and source.name in result.stderr
 
 
 def test_sage_gate_fails_if_configured_runtime_missing(tmp_path: Path) -> None:
@@ -194,3 +214,131 @@ def test_sage_mypy_preserves_startup_cell_projection(tmp_path: Path) -> None:
     assert result.returncode != 0, output
     assert "ordinary.py:3: error: Incompatible return value type" in output, output
     assert "Found 1 error in 1 file (checked 3 source files)" in output, output
+
+
+@pytest.mark.sage_boundary
+def test_sage_coverage_collects_caller_modules(tmp_path: Path) -> None:
+    project = tmp_path / "caller"
+    project.mkdir()
+    (project / "tests").mkdir()
+    (project / "engine.py").write_text(
+        "from sage.all import ZZ\n\ndef factor_twelve():\n    return list(ZZ(12).factor())\n"
+    )
+    test_file = project / "tests" / "test_engine.sage"
+    test_file.write_text(
+        "from engine import factor_twelve\n\ndef test_factorization():\n"
+        "    assert factor_twelve() == [(2, 2), (3, 1)]\n"
+    )
+    git(project, "init", "-q")
+    git(project, "add", ".")
+    git(project, "commit", "-qm", "fixture")
+    sage = shutil.which("sage")
+    assert sage is not None
+    cache = tmp_path / "cache"
+    env = os.environ | {"SAGE_BIN": sage, "XDG_CACHE_HOME": str(cache), "QC_TIER": "ambient"}
+    env.pop("PYTHONPATH", None)
+    env.pop("SAGE_PYTHON_BIN", None)
+    for recipe in ("_sage-pytest", "_sage-pytest-coverage"):
+        result = subprocess.run(
+            ["just", "-f", str(SAGE_JUSTFILE), "-d", ".", recipe],
+            cwd=project, env=env, capture_output=True, text=True, timeout=180,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "1 passed" in result.stdout
+
+    reports = list(cache.glob("quality-control/coverage/*/coverage.xml"))
+    assert len(reports) == 1
+    classes = ElementTree.parse(reports[0]).findall(".//class[@filename='engine.py']")
+    assert len(classes) == 1
+    lines = classes[0].findall("./lines/line")
+    assert lines
+    assert all(int(line.attrib["hits"]) > 0 for line in lines)
+
+    test_file.write_text(test_file.read_text().replace("(3, 1)", "(5, 1)"))
+    for recipe in ("_sage-pytest", "_sage-pytest-coverage"):
+        result = subprocess.run(
+            ["just", "-f", str(SAGE_JUSTFILE), "-d", ".", recipe],
+            cwd=project, env=env, capture_output=True, text=True, timeout=180,
+        )
+        output = result.stdout + result.stderr
+        assert result.returncode != 0, output
+        assert "FAILED tests/test_engine.sage::test_factorization" in output, output
+
+
+@pytest.mark.sage_boundary
+def test_sage_mypy_configured_category_plugin(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "sage-launch-proof"\nversion = "0.0.0"\n'
+        '[tool.sage-mypy-category-plugin]\npackages = ["sage.categories.sets_cat"]\n'
+    )
+    source = tmp_path / "example.py"
+    source.write_text("value: int = 1\n")
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-qm", "fixture")
+    sage = shutil.which("sage")
+    assert sage is not None
+    env = os.environ | {"SAGE_BIN": sage, "QC_TIER": "ambient"}
+    env.pop("SAGE_PYTHON_BIN", None)
+    command = ["just", "-f", str(SAGE_JUSTFILE), "-d", ".", "_sage-mypy"]
+    result = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=300)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Success: no issues found" in result.stdout
+    source.write_text('value: int = "wrong"\n')
+    result = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=300)
+    output = result.stdout + result.stderr
+    assert result.returncode != 0, output
+    assert "example.py:1: error: Incompatible types in assignment" in output, output
+    assert "[assignment]" in output, output
+    assert "ERROR: Sage mypy failed (exit 1)" in output, output
+
+
+@pytest.mark.sage_boundary
+@pytest.mark.parametrize("layout", ["src", "root"])
+def test_sage_mypy_projects_current_snapshot_resources(tmp_path: Path, layout: str) -> None:
+    project = tmp_path / "caller"
+    root = project / "src" if layout == "src" else project
+    package = root / "snapshot_category"
+    package.mkdir(parents=True)
+    (package / "units.txt").write_text("snapshot sets\n")
+    (package / "__init__.py").write_text(
+        'from importlib.resources import files\n'
+        'from sage.categories.category_singleton import Category_singleton\n'
+        'from sage.categories.sets_cat import Sets\n'
+        'from sage.categories.category import Category\n\n'
+        'UNIT = files(__package__).joinpath("units.txt").read_text().strip()\n'
+        'assert UNIT == "snapshot sets"\n\n'
+        'class SnapshotSets(Category_singleton):\n'
+        '    def super_categories(self) -> list[Category]:\n'
+        '        return [Sets()]\n'
+        '    def _repr_object_names(self) -> str:\n'
+        '        return UNIT\n'
+    )
+    ambient = tmp_path / "ambient"
+    ambient_package = ambient / package.name
+    ambient_package.mkdir(parents=True)
+    (ambient_package / "__init__.py").write_text('raise RuntimeError("stale category imported")\n')
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "sage-snapshot-proof"\nversion = "0.0.0"\n'
+        '[tool.sage-mypy-category-plugin]\npackages = ["snapshot_category"]\n'
+    )
+    source = project / "example.sage"
+    source.write_text("value: int = int(1)\n")
+    git(project, "init", "-q")
+    git(project, "add", ".")
+    git(project, "commit", "-qm", "fixture")
+    sage = shutil.which("sage")
+    assert sage is not None
+    env = os.environ | {"SAGE_BIN": sage, "QC_TIER": "ambient", "PYTHONPATH": str(ambient)}
+    env.pop("SAGE_PYTHON_BIN", None)
+    command = ["just", "-f", str(SAGE_JUSTFILE), "-d", ".", "_sage-mypy"]
+    result = subprocess.run(command, cwd=project, env=env, capture_output=True, text=True, timeout=300)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Success: no issues found" in result.stdout
+    source.write_text('value: int = "wrong"\n')
+    result = subprocess.run(command, cwd=project, env=env, capture_output=True, text=True, timeout=300)
+    output = result.stdout + result.stderr
+    assert result.returncode != 0, output
+    assert "error: Incompatible types in assignment" in output, output
+    assert "[assignment]" in output, output
+    assert "ERROR: Sage mypy failed (exit 1)" in output, output

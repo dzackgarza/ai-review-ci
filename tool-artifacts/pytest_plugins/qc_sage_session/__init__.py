@@ -30,7 +30,7 @@ from types import ModuleType
 
 import pytest
 
-from qc_sage_rewrite import compile_rewritten
+from .rewrite import compile_rewritten
 
 SUFFIX = ".sage"
 

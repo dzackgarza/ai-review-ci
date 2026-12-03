@@ -37,7 +37,7 @@ def test_assertion_pass_configuration_selects_current_native_bytecode(tmp_path: 
     )
     (tmp_path / "test_config.py").write_text(
         "from pathlib import Path\n"
-        "from qc_sage_rewrite import compile_rewritten\n"
+        "from qc_sage_session.rewrite import compile_rewritten\n"
         "def test_current_configuration(request):\n"
         "    path = Path('original.sage').resolve()\n"
         "    code = compile_rewritten(path, path.read_text(), request.config, Path('compiled'))\n"
