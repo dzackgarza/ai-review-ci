@@ -30,7 +30,7 @@ Boundary fix (independent of either path)
 The formatter must not enter the submodule. Mechanism:
 qc-excludes.toml already drives exclusions (per _format-structured-text: it errors on empty excludes). Add the submodule path (and any git submodule paths) to the exclude list.
 For ruff/prettier/flowmark, also pass explicit --exclude / path filters keyed off git submodule status --recursive so the formatter is constrained even when excludes go stale.
-Add a self-test: assert git diff --submodule=diff --name-only outside the caller repo is empty after a _normalize-common run; fail loud if not. This is the kind of boundary leak the repo's Policy Alignment Gate is built to prevent, and it should be locked with a // ruleid:-style fixture exactly as the Tier 1 gate requires.
+Add a self-test: assert git diff --submodule=diff --name-only outside the caller repo is empty after a _normalize-common run; fail loud if not. Lock it with a // ruleid:-style fixture.
 Recommendation
 Combine:
 Path A option 1 (fail-loud --check + dedicated just format-fix) as the default — it matches the repo's existing fail-loud doctrine, is the pattern agents are best-trained on, and avoids making phantom commits the agent has to reinterpret.
@@ -46,7 +46,7 @@ Decisions:
 Chose fail-loud --check + dedicated format-fix as the recommended default over silent auto-commit, on the grounds that it matches the repo's existing "fail loudly, no silent side-effects" doctrine and is the pattern agents are best-trained on.
 Recommended a labelled, structured hook banner plus a persistent .agents/format-sweep.log provenance trail as the feedback channel, because the failure mode is判 misattribution-of-provenance, not mechanics.
 Recommended auto-bundle-on-push as opt-in only, gated behind a provably-non-semantic guarantee.
-Flagged the submodule touch as an independent boundary bug requiring its own ruleid fixture per Tier 1 of the Policy Alignment Gate, separate from the UX remediation.
+Flagged the submodule touch as an independent boundary bug requiring its own ruleid fixture, separate from the UX remediation.
 Outstanding Tasks (if you want me to implement any of these):
 Convert _normalize / _normalize-common to fail-loud --check semantics and add format-fix recipes in python.just / shared.just / bun.just / rust.just.
 Add the labelled banner + .agents/format-sweep.log writer to the normalizer recipes.
