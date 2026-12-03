@@ -343,7 +343,7 @@ wheels = [
 [[package]]
 name = "itree"
 version = "0.1.0"
-source = { git = "https://github.com/dzackgarza/itree.git?rev=main#72fbd34c38f20818cca5224f914a866e6ee5e185" }
+source = { git = "https://github.com/dzackgarza/itree.git?rev=main#6851c11c5b36b6ec1922cee97c59b09124b5e103" }
 dependencies = [
     { name = "cyclopts" },
     { name = "markdown-it-py", extra = ["linkify"] },
