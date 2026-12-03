@@ -5,19 +5,15 @@ its logic module and registered here. Help text comes from those functions'
 docstrings.
 
 Subcommands:
-- install          — write trigger workflows and apply required branch protection
+- install          — write the QC scaffold and push-triggered diagnostics workflows
 - red-commit        — verify a staged behavioral failure and commit with active hooks
 - local-check       — inspect supported staged or outgoing syntax without setup or tests
 - install-labels    — create/update the canonical label taxonomy on a target repo
 - check-profile    — fail if a target repo does not match its curated profile
 - check-staged-bypass — fail if staged added lines introduce validator bypasses
-- check-delegation — fail if a target justfile stops delegating to global QC
 - check-justfile   — fail if a target justfile violates the baseline contract
-- check-pr-description — fail on unchecked checklist items, or (where the gate template is installed) a missing policy-alignment section
-- check-app-boot   — run the target repo's delegated bun-playwright gate
 - tripwire-index — print the derived maintainer-only tripwire inventory
 - check-tripwire-index — validate tripwire/policy/remediation index integrity
-- protect-branch   — apply required branch protection contexts
 - doctor-ci       — validate repository-owned doctor checks for CI
 - doctor-preflight — validate local justfile/profile health before code QC
 - doctor-schema    — dump the JSON Schema for the doctor payload
@@ -26,14 +22,7 @@ Subcommands:
 from cyclopts import App
 
 from ai_review_ci.doctor import check_justfile, doctor, doctor_ci, doctor_preflight, doctor_schema, version_command
-from ai_review_ci.gates import (
-    check_app_boot,
-    check_delegation,
-    check_pr_description,
-    check_profile,
-    check_staged_bypass,
-    protect_branch,
-)
+from ai_review_ci.gates import check_profile, check_staged_bypass
 from ai_review_ci.install import install
 from ai_review_ci.labels import install_labels
 from ai_review_ci.local_check import local_check
@@ -56,13 +45,9 @@ app.command(doctor_preflight, name="doctor-preflight")
 app.command(doctor_schema)
 app.command(check_profile)
 app.command(check_staged_bypass)
-app.command(check_delegation)
 app.command(check_justfile)
-app.command(check_pr_description)
-app.command(check_app_boot)
 app.command(tripwire_index, name="tripwire-index")
 app.command(check_tripwire_index, name="check-tripwire-index")
-app.command(protect_branch)
 
 
 def main() -> None:

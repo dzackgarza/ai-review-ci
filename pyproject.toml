@@ -1,7 +1,7 @@
 [project]
 name = "ai-review-ci"
 version = "0.1.0"
-description = "Deterministic QC and branch protection installation"
+description = "Deterministic QC installation"
 requires-python = ">=3.14"
 dependencies = [
     "automated-reviews",
@@ -50,7 +50,6 @@ packages = ["src/ai_review_ci"]
 [tool.hatch.build.targets.wheel.force-include]
 "scripts/check-sage-syntax.py" = "ai_review_ci/check-sage-syntax.py"
 ".github/workflows/_acceptance.yml" = "ai_review_ci/reusable_workflows/_acceptance.yml"
-".github/workflows/_gates.yml" = "ai_review_ci/reusable_workflows/_gates.yml"
 ".github/workflows/_opencode.yml" = "ai_review_ci/reusable_workflows/_opencode.yml"
 ".github/workflows/_qc.yml" = "ai_review_ci/reusable_workflows/_qc.yml"
 

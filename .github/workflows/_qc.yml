@@ -3,7 +3,7 @@ on:
   workflow_call:
     inputs:
       tier:
-        description: 'QC tier: test-ci (PR acceptance gate) or ambient (scheduled full-repo debt audit)'
+        description: 'QC tier: test-ci (full CI suite) or ambient (scheduled full-repo debt audit)'
         required: true
         type: string
       profile:

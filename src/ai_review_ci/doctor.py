@@ -15,8 +15,8 @@ import yaml
 from cyclopts import Parameter
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
-from ai_review_ci.gates import PROJECT_PROFILES, SUPPORTED_PROFILES, ProjectProfile, delegates_to_global_qc, delegates_to_installed_local_check, required_check_contexts
-from ai_review_ci.install import AMBIENT_WORKFLOW, DEVELOPMENT_WORKFLOW, PR_WORKFLOW
+from ai_review_ci.gates import PROJECT_PROFILES, SUPPORTED_PROFILES, ProjectProfile, delegates_to_global_qc, delegates_to_installed_local_check
+from ai_review_ci.install import AMBIENT_WORKFLOW, DEVELOPMENT_WORKFLOW
 from ai_review_ci.labels import Label, RemoteLabel, compute_label_actions, load_taxonomy
 
 SCHEMA_VERSION: Literal[1] = 1
@@ -24,7 +24,7 @@ ACCEPTANCE_SUITE = Path("tests") / "acceptance"
 ACCEPTANCE_WORKFLOW = "acceptance.yml"
 ACCEPTANCE_REUSABLE_WORKFLOW = "dzackgarza/ai-review-ci/.github/workflows/_acceptance.yml"
 REUSABLE_WORKFLOW_PREFIX = "dzackgarza/ai-review-ci/.github/workflows/"
-REUSABLE_WORKFLOWS = ("_acceptance.yml", "_gates.yml", "_opencode.yml", "_qc.yml")
+REUSABLE_WORKFLOWS = ("_acceptance.yml", "_opencode.yml", "_qc.yml")
 QC_SUPPRESSION_FILES = (".semgrepignore", "vulture_whitelist.py", "whitelist.py", "lizard-whitelist.txt", "semgrep-exceptions.toml", "qc-excludes.toml")
 MISSING_JUSTFILE_NAME = ".ai-review-ci-missing-justfile"
 JUSTFILE_CONTRACT_VARIABLES = {
@@ -49,14 +49,11 @@ FindingSurface = Literal[
     "workflow_ref",
     "justfile_delegation",
     "justfile_conformance",
-    "branch_protection",
     "label_alignment",
     "qc_suppression",
 ]
-BranchProtectionState = Literal["not_applicable", "compliant", "missing", "missing_contexts", "unverifiable"]
 LabelAlignmentState = Literal["not_applicable", "compliant", "misaligned", "unverifiable"]
 
-JsonDict = dict[str, Any]
 ProfileAdapter: TypeAdapter[ProfileName] = TypeAdapter(ProfileName)
 UNKNOWN_PROFILE: ObservedProfile = "unknown"
 
@@ -133,15 +130,6 @@ class DelegationObservation(BaseModel):
     observed: DelegationCommandObservation
 
 
-class BranchProtectionObservation(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    required_contexts: tuple[str, ...]
-    observed_contexts: tuple[str, ...]
-    observed_state: BranchProtectionState
-    evidence: str
-
-
 class LabelVariant(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -187,7 +175,6 @@ class DoctorReport(BaseModel):
     effective_profile: ObservedProfile
     workflow_refs: dict[str, WorkflowRefObservation]
     justfile_delegation: dict[str, DelegationObservation]
-    branch_protection: BranchProtectionObservation
     label_alignment: LabelAlignmentObservation
     profile_proof_requirements: dict[str, ProfileProofObservation]
     findings: tuple[DoctorFinding, ...]
@@ -307,7 +294,6 @@ def doctor_report(target: Path) -> DoctorReport:
     profile_proof = _profile_proofs(target_root)
     workflow_refs = _workflow_refs(target_root, contract, report_profile)
     justfile_delegation = _justfile_delegation(target_root, report_profile)
-    branch_protection = _branch_protection(target_root, contract, report_profile)
     if _development_mode(target_root):
         label_alignment = LabelAlignmentObservation(
             observed_state="not_applicable", missing=(), drifted=(), variants=(),
@@ -323,7 +309,6 @@ def doctor_report(target: Path) -> DoctorReport:
         effective_profile=effective_profile,
         workflow_refs=workflow_refs,
         justfile_delegation=justfile_delegation,
-        branch_protection=branch_protection,
         label_alignment=label_alignment,
         profile_proof=profile_proof,
     )
@@ -343,7 +328,6 @@ def doctor_report(target: Path) -> DoctorReport:
         effective_profile=effective_profile,
         workflow_refs=workflow_refs,
         justfile_delegation=justfile_delegation,
-        branch_protection=branch_protection,
         label_alignment=label_alignment,
         profile_proof_requirements=profile_proof,
         findings=tuple(findings),
@@ -463,8 +447,7 @@ def _development_mode(target: Path) -> bool:
 
 def _workflow_refs(target: Path, contract: JustfileContractDeclaration, profile: ProfileName) -> dict[str, WorkflowRefObservation]:
     required_ref = contract.installed_ref if isinstance(contract, QcJustfileContract) else ""
-    name = DEVELOPMENT_WORKFLOW if _development_mode(target) else PR_WORKFLOW
-    refs = {name: _pr_workflow_ref(target, required_ref, profile, workflow_name=name)}
+    refs = {DEVELOPMENT_WORKFLOW: _development_workflow_ref(target, required_ref)}
     if PROJECT_PROFILES[profile].has_ambient_audit:
         refs[AMBIENT_WORKFLOW] = _ambient_workflow_ref(target, required_ref)
     if profile == "sage" and (target / ACCEPTANCE_SUITE).is_dir():
@@ -514,10 +497,8 @@ def _ambient_workflow_ref(target: Path, required_ref: str) -> WorkflowRefObserva
     )
 
 
-def _pr_workflow_ref(
-    target: Path, required_ref: str, profile: ProfileName, *, workflow_name: str = PR_WORKFLOW
-) -> WorkflowRefObservation:
-    path = target / ".github" / "workflows" / workflow_name
+def _development_workflow_ref(target: Path, required_ref: str) -> WorkflowRefObservation:
+    path = target / ".github" / "workflows" / DEVELOPMENT_WORKFLOW
     refs: set[str] = set()
     gates: set[str] = set()
     if path.is_file():
@@ -529,22 +510,13 @@ def _pr_workflow_ref(
                 refs.add(uses.rsplit("@", 1)[1])
             if job_name == "qc-ci" and "dzackgarza/ai-review-ci/.github/workflows/_qc.yml" in uses:
                 with_block = TypeAdapter(dict[str, Any]).validate_python(job["with"]) if "with" in job else {}
-                required_enforcement = "correctness" if workflow_name == DEVELOPMENT_WORKFLOW else "all"
-                if (
-                    with_block.get("tier") == "test-ci"
-                    and with_block.get("enforcement") == required_enforcement
-                ):
+                if with_block.get("tier") == "test-ci" and with_block.get("enforcement") == "correctness":
                     gates.add(job_name)
-            if "dzackgarza/ai-review-ci/.github/workflows/_gates.yml" in uses:
-                with_block = TypeAdapter(dict[str, Any]).validate_python(job["with"]) if "with" in job else {}
-                gate = with_block["gate"] if "gate" in with_block else ""
-                if isinstance(gate, str):
-                    gates.add(gate)
     return WorkflowRefObservation(
         path=str(path),
         required_ref=required_ref,
         observed_ref=next(iter(refs)) if len(refs) == 1 else "",
-        required_gates=("qc-ci",) if workflow_name == DEVELOPMENT_WORKFLOW else _required_workflow_gates(profile),
+        required_gates=("qc-ci",),
         observed_gates=tuple(sorted(gates)),
     )
 
@@ -653,19 +625,6 @@ def _yaml_mapping(path: Path) -> Mapping[object, object]:
     return data
 
 
-def _required_workflow_gates(profile: ProfileName) -> tuple[str, ...]:
-    gates = (
-        "qc-ci",
-        "deterministic-diff",
-        "delegation-conformance",
-        "qc-doctor",
-        "pr-description-checklist",
-    )
-    if PROJECT_PROFILES[profile].requires_app_boot:
-        return gates[:3] + ("app-boot",) + gates[3:]
-    return gates
-
-
 def _justfile_delegation(target: Path, profile: ProfileName) -> dict[str, DelegationObservation]:
     project_profile = PROJECT_PROFILES[profile]
     recipes = ["test-commit", "test-push", "test-ci"]
@@ -713,68 +672,6 @@ def _recipe_delegation(target: Path, justfile: Path, project_profile: ProjectPro
     )
 
 
-def _branch_protection(target: Path, contract: JustfileContractDeclaration, profile: ProfileName) -> BranchProtectionObservation:
-    if _development_mode(target):
-        return BranchProtectionObservation(
-            required_contexts=(), observed_contexts=(), observed_state="not_applicable",
-            evidence="development phase has no required branch protection",
-        )
-    required = required_check_contexts(profile)
-    remote = _remote(target)
-    if remote == "":
-        return BranchProtectionObservation(
-            required_contexts=required,
-            observed_contexts=(),
-            observed_state="not_applicable",
-            evidence="target repository has no origin remote",
-        )
-    repo = _github_repo(remote)
-    if repo == "":
-        return BranchProtectionObservation(
-            required_contexts=required,
-            observed_contexts=(),
-            observed_state="unverifiable",
-            evidence=f"origin remote is not a GitHub repository: {remote}",
-        )
-    branch = contract.default_branch if isinstance(contract, QcJustfileContract) else "main"
-    result = subprocess.run(
-        ["gh", "api", f"repos/{repo}/branches/{branch}/protection"],
-        text=True,
-        capture_output=True,
-    )
-    if result.returncode != 0:
-        state: BranchProtectionState = "missing" if "Branch not protected" in result.stderr else "unverifiable"
-        return BranchProtectionObservation(
-            required_contexts=required,
-            observed_contexts=(),
-            observed_state=state,
-            evidence=result.stderr.strip(),
-        )
-    data: JsonDict = jsonlib.loads(result.stdout)
-    observed = tuple(_observed_contexts(data))
-    missing = tuple(context for context in required if context not in observed)
-    if missing:
-        return BranchProtectionObservation(
-            required_contexts=required,
-            observed_contexts=observed,
-            observed_state="missing_contexts",
-            evidence=f"missing required contexts: {', '.join(missing)}",
-        )
-    return BranchProtectionObservation(
-        required_contexts=required,
-        observed_contexts=observed,
-        observed_state="compliant",
-        evidence=f"GitHub branch protection for {repo}@{branch} contains required contexts",
-    )
-
-
-def _observed_contexts(data: JsonDict) -> list[str]:
-    status_checks = TypeAdapter(dict[str, Any]).validate_python(data["required_status_checks"])
-    contexts = [str(context) for context in TypeAdapter(list[Any]).validate_python(status_checks["contexts"])]
-    checks = [str(check["context"]) for check in TypeAdapter(list[dict[str, Any]]).validate_python(status_checks["checks"])]
-    return contexts + checks
-
-
 def _github_repo(remote: str) -> str:
     ssh_match = re.fullmatch(r"git@github\.com:([^/]+/[^/]+)(?:\.git)?", remote)
     if ssh_match is not None:
@@ -788,7 +685,7 @@ def _github_repo(remote: str) -> str:
 def _label_alignment(target: Path) -> LabelAlignmentObservation:
     """Compare the target repo's live GitHub labels against the canonical taxonomy.
 
-    Mirrors ``_branch_protection``: no remote → not applicable; a non-GitHub or
+    No remote → not applicable; a non-GitHub or
     unreachable remote → unverifiable (advisory); otherwise the live labels are
     reconciled against the canonical set. Uses its own ``gh`` call (not the fail-loud
     installer wrapper) so an inability to read labels is unverifiable, not fatal.
@@ -827,8 +724,7 @@ def _evaluate_label_alignment(remote: Mapping[str, RemoteLabel], canonical: Sequ
 
 
 def _label_alignment_findings(observation: LabelAlignmentObservation) -> list[DoctorFinding]:
-    """A real misalignment is a required (error) finding, mirroring branch protection;
-    an inability to read labels is advisory (warning), like unverifiable protection."""
+    """A real misalignment is a required (error) finding; an inability to read labels is advisory (warning)."""
     if observation.observed_state == "misaligned":
         parts: list[str] = []
         if observation.missing:
@@ -886,7 +782,6 @@ def _findings(
     effective_profile: ObservedProfile,
     workflow_refs: dict[str, WorkflowRefObservation],
     justfile_delegation: dict[str, DelegationObservation],
-    branch_protection: BranchProtectionObservation,
     label_alignment: LabelAlignmentObservation,
     profile_proof: dict[str, ProfileProofObservation],
 ) -> list[DoctorFinding]:
@@ -898,7 +793,7 @@ def _findings(
                 surface="justfile_contract",
                 evidence=contract.reason,
                 remediation_commands=(
-                    "uvx --from git+https://github.com/dzackgarza/ai-review-ci ai-review-ci install --target <target-repo> --repo owner/repo --branch main --profile <profile>",
+                    "uvx --from git+https://github.com/dzackgarza/ai-review-ci ai-review-ci install --target <target-repo> --branch main --profile <profile>",
                 ),
             )
         )
@@ -918,7 +813,7 @@ def _findings(
         install = (
             (f"add a job to {workflow.path} that uses {ACCEPTANCE_REUSABLE_WORKFLOW}@<ref> (see that workflow's header)",)
             if Path(workflow.path).name == ACCEPTANCE_WORKFLOW
-            else ("ai-review-ci install --target <target-repo> --repo owner/repo --branch main --profile <profile>",)
+            else ("ai-review-ci install --target <target-repo> --branch main --profile <profile>",)
         )
         if not Path(workflow.path).is_file():
             findings.append(
@@ -964,25 +859,6 @@ def _findings(
                 )
             )
     findings.extend(_justfile_conformance_findings(target_root, report_profile))
-    if branch_protection.observed_state in ("missing", "missing_contexts"):
-        branch = contract.default_branch if isinstance(contract, QcJustfileContract) else "main"
-        findings.append(
-            DoctorFinding(
-                severity="error",
-                surface="branch_protection",
-                evidence=branch_protection.evidence,
-                remediation_commands=(f"ai-review-ci protect-branch --repo owner/repo --branch {branch} --profile {report_profile}",),
-            )
-        )
-    if branch_protection.observed_state == "unverifiable":
-        findings.append(
-            DoctorFinding(
-                severity="warning",
-                surface="branch_protection",
-                evidence=branch_protection.evidence,
-                remediation_commands=("run doctor with GitHub branch protection API access",),
-            )
-        )
     findings.extend(_label_alignment_findings(label_alignment))
     findings.extend(_qc_suppression_findings(target_root))
     return findings
@@ -1074,7 +950,7 @@ def _classify(contract: JustfileContractDeclaration, findings: list[DoctorFindin
         return "compliant", "current"
     if any(finding.severity == "error" for finding in findings):
         return "noncompliant", "misconfigured"
-    if any(finding.surface in ("branch_protection", "label_alignment") and finding.severity == "warning" for finding in findings):
+    if any(finding.surface == "label_alignment" and finding.severity == "warning" for finding in findings):
         return "unknown", "unverifiable"
     if any(finding.surface == "workflow_ref" for finding in findings):
         return "outdated", "stale"

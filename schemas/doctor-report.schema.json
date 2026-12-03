@@ -1,47 +1,5 @@
 {
   "$defs": {
-    "BranchProtectionObservation": {
-      "additionalProperties": false,
-      "properties": {
-        "required_contexts": {
-          "items": {
-            "type": "string"
-          },
-          "title": "Required Contexts",
-          "type": "array"
-        },
-        "observed_contexts": {
-          "items": {
-            "type": "string"
-          },
-          "title": "Observed Contexts",
-          "type": "array"
-        },
-        "observed_state": {
-          "enum": [
-            "not_applicable",
-            "compliant",
-            "missing",
-            "missing_contexts",
-            "unverifiable"
-          ],
-          "title": "Observed State",
-          "type": "string"
-        },
-        "evidence": {
-          "title": "Evidence",
-          "type": "string"
-        }
-      },
-      "required": [
-        "required_contexts",
-        "observed_contexts",
-        "observed_state",
-        "evidence"
-      ],
-      "title": "BranchProtectionObservation",
-      "type": "object"
-    },
     "DeclarationObservation": {
       "additionalProperties": false,
       "properties": {
@@ -142,7 +100,6 @@
             "workflow_ref",
             "justfile_delegation",
             "justfile_conformance",
-            "branch_protection",
             "label_alignment",
             "qc_suppression"
           ],
@@ -488,9 +445,6 @@
       "title": "Justfile Delegation",
       "type": "object"
     },
-    "branch_protection": {
-      "$ref": "#/$defs/BranchProtectionObservation"
-    },
     "label_alignment": {
       "$ref": "#/$defs/LabelAlignmentObservation"
     },
@@ -547,7 +501,6 @@
     "effective_profile",
     "workflow_refs",
     "justfile_delegation",
-    "branch_protection",
     "label_alignment",
     "profile_proof_requirements",
     "findings",
