@@ -63,6 +63,33 @@ PYTHON_GPL_NOTICE = (
 )
 
 
+LEAN_APACHE_NOTICE = re.compile(
+    r"\A/-\n"
+    r"Copyright \(c\) \d{4} [^/\n]+\. All rights reserved\.\n"
+    r"Released under Apache 2\.0 license as described in the file LICENSE\.\n"
+    r"-/(?=\n|$)"
+)
+LEAN_BLOCK_DELIMITER = re.compile(r"/-|-/")
+
+
+def lean_apache_notice(source: str) -> range:
+    """Locate the complete leading Lean Apache license notice."""
+    notice = LEAN_APACHE_NOTICE.match(source)
+    return range(*notice.span()) if notice else range(0)
+
+
+def lean_module_doc_end(source: str, offset: int) -> int:
+    """Recognize balanced Lean module documentation at a lexer-confirmed opener."""
+    if not source.startswith("/-!", offset):
+        return offset
+    depth = 1
+    for delimiter in LEAN_BLOCK_DELIMITER.finditer(source, offset + 3):
+        depth += 1 if delimiter[0] == "/-" else -1
+        if depth == 0:
+            return delimiter.end()
+    return offset
+
+
 def python_gpl_notice(source: str) -> range:
     """Recognize the complete Sage GPL notice as Python comment tokens."""
     matches = list(re.finditer(r"^" + re.escape(PYTHON_GPL_NOTICE), source, re.MULTILINE))
@@ -305,11 +332,15 @@ def main() -> int:
         )
         is_haskell = isinstance(lexer, HaskellLexer)
         is_python_source = isinstance(lexer, PythonLexer) and path.suffix == ".py"
+        is_lean = path.suffix == ".lean"
         legal_notice = range(0)
         if is_haskell:
             legal_notice = unchanged_legal_notice(source, old_mode, old_blob, haskell_module_notice)
         elif is_python_source:
             legal_notice = unchanged_legal_notice(source, old_mode, old_blob, python_gpl_notice)
+        elif is_lean:
+            legal_notice = unchanged_legal_notice(source, old_mode, old_blob, lean_apache_notice)
+        lean_doc_until = 0
         haskell_exempt_until = 0
         metadata_started = False
         for offset, token, value in lexer.get_tokens_unprocessed(source):
@@ -322,8 +353,13 @@ def main() -> int:
                     haskell_exempt_until = haskell_pragma_end(source, offset)
                 if offset < haskell_exempt_until and offset + len(value) <= haskell_exempt_until:
                     continue
-            if is_python_source and offset in legal_notice and offset + len(value) <= legal_notice.stop:
+            if (is_python_source or is_lean) and offset in legal_notice and offset + len(value) <= legal_notice.stop:
                 continue
+            if is_lean:
+                if offset >= lean_doc_until and value == "/-":
+                    lean_doc_until = lean_module_doc_end(source, offset)
+                if offset < lean_doc_until and offset + len(value) <= lean_doc_until:
+                    continue
             if offset == metadata.start:
                 metadata_started = True
             if metadata_started and offset in metadata:
