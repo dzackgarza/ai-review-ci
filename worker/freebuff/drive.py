@@ -50,16 +50,13 @@ def start_app(target: str, executable: str) -> str:
     return pane
 
 
-def reply(chat: Path) -> tuple[str, str, str]:
+def reply(chat: Path) -> tuple[str, str]:
     history = chat / "chat-messages.json"
     if history.exists():
         for msg in reversed(json.loads(history.read_text())):
             if msg["variant"] == "ai" and msg.get("isComplete"):
-                return msg["id"], "".join(
-                    block["content"] for block in msg["blocks"]
-                    if block.get("textType") == "text"
-                ).strip(), msg.get("userError", "")
-    return "", "", ""
+                return msg["id"], msg.get("userError", "")
+    return "", ""
 
 
 def submit(pane: str, message: str) -> None:
@@ -106,16 +103,14 @@ def drive(pane: str, goal: str) -> str:
     chat = path.parent
     with path.open() as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        baseline, _, _ = reply(chat)
+        baseline, _ = reply(chat)
         confirmed = False
         tried_cheapest = False
-        initial = goal + "\nWhen the goal is complete, reply with GOAL_COMPLETE alone."
-        message = initial
         while True:
             if log_fd.readlink() != path:
                 raise SystemExit("Freebuff switched conversations.")
             screen = tmux("capture-pane", "-p", "-t", pane)
-            current, answer, error = reply(chat)
+            current, error = reply(chat)
             first = state == "WaitingForFirstMessage"
             fresh = not first and current != baseline
             if fresh and error and not error.startswith("Your free session ended"):
@@ -146,9 +141,7 @@ def drive(pane: str, goal: str) -> str:
             else:
                 confirmed = False
                 idle = re.search(r"^\s*│\s*▍?Enter a coding task or / for commands\s*│", controls, re.M)
-                if fresh and not error and answer == "GOAL_COMPLETE":
-                    state = "GoalComplete"
-                elif idle and (first or fresh):
+                if idle and (first or fresh):
                     if first:
                         state = "EnteringGoal"
                     elif error.startswith("Your free session ended"):
@@ -156,13 +149,9 @@ def drive(pane: str, goal: str) -> str:
                     else:
                         state = "ChatIdle"
                     baseline = current
-                    if state == "ChatIdle" or (state == "HourBoundary" and "before this message was processed" not in error):
-                        message = "Continue the same goal."
-                    submit(pane, message)
+                    submit(pane, goal)
                 elif not first and "Add to the current task" in controls:
                     state = "WorkingOnGoal"
-            if state == "GoalComplete":
-                return "Goal complete"
             if state == "DailyUsageExhausted":
                 return "Metered allowance exhausted"
             time.sleep(1)
