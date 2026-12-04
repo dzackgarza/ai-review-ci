@@ -373,3 +373,5 @@ The Git hooks run the applicable QC tier.
 Use targeted tests only during iteration.
 
 The central recipes must inspect the caller repository passed with `-d .`. Tests for a recipe must use a real temporary caller repository.
+
+probe
