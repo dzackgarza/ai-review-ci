@@ -505,3 +505,89 @@ def test_cython_distutils_build_directives(tmp_path: Path, filename: str, source
     assert result.returncode == int(rejected_line != 0), result.stderr
     if rejected_line:
         assert f"{filename}:{rejected_line}: remove code comment" in result.stderr
+
+
+@pytest.mark.parametrize(("source", "expected", "line"), [
+    ("/-! Module documentation -/\ndef value := 1\n", 0, 0),
+    ("/-! Outer /- nested -/ end -/\ndef value := 1\n", 0, 0),
+    ("/-! First -/\ndef x := 1\n/-! Second -/\ndef y := 2\n", 0, 0),
+    ("/-! Documentation -/ /- ordinary -/\ndef value := 1\n", 1, 1),
+    ("/-! Documentation -/\n-- ordinary\ndef value := 1\n", 1, 2),
+    ("/- ordinary /-! nested documentation-looking text -/ -/\ndef value := 1\n", 1, 1),
+    ("/-! Unclosed /- nested -/\ndef value := 1\n", 1, 1),
+    ('def value := "/-! not documentation -/"\n-- ordinary\n', 1, 2),
+    ('/-- Declaration documentation -/\ndef value := 1\n', 0, 0),
+])
+def test_lean_module_documentation(tmp_path: Path, source: str, expected: int, line: int) -> None:
+    checker = Path(__file__).resolve().parents[1] / "scripts/check_staged_comments.py"
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    (tmp_path / "Module.lean").write_text(source)
+    subprocess.run(["git", "add", "Module.lean"], cwd=tmp_path, check=True)
+    result = subprocess.run([sys.executable, checker], cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == expected, result.stderr
+    if expected:
+        assert f"Module.lean:{line}: remove code comment" in result.stderr
+
+
+def test_lean_unchanged_apache_notice_and_ordinary_commit(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[1]
+    checker = root / "scripts/check_staged_comments.py"
+
+    def git(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["git", "-c", "user.name=fixture", "-c", "user.email=fixture@example.org", *args],
+            cwd=tmp_path, capture_output=True, text=True,
+        )
+
+    assert git("init", "-q").returncode == 0
+    assert git("config", "core.hooksPath", "/dev/null").returncode == 0
+    notice = (
+        "/-\n"
+        "Copyright (c) 2026 Dzack Garza. All rights reserved.\n"
+        "Released under Apache 2.0 license as described in the file LICENSE.\n"
+        "-/\n"
+    )
+    source = notice + "/-! Module documentation -/\ndef value := 1\n"
+    path = tmp_path / "Module.lean"
+    legacy = tmp_path / "Legacy.lean"
+    spoof = tmp_path / "Spoof.lean"
+    path.write_text(source)
+    legacy.write_text(source + "-- inherited ordinary comment\n")
+    spoof.write_text(source.replace("All rights reserved.", "All rights reserved. extra prose"))
+    assert git("add", "Module.lean", "Legacy.lean", "Spoof.lean").returncode == 0
+    baseline = git("commit", "-qm", "upstream fixture")
+    assert baseline.returncode == 0, baseline.stderr
+    (tmp_path / "justfile").write_text(
+        f'test-commit:\n    @just -f "{root / "justfiles/lean.just"}" -d . test-commit\n'
+    )
+    assert git("config", "core.hooksPath", str(root / "repo-hooks")).returncode == 0
+    write_open_run(tmp_path)
+
+    repaired = source.replace(":= 1", ":= 2")
+    path.write_text(repaired)
+    assert git("add", "Module.lean").returncode == 0
+    path.write_text(repaired + "-- unstaged ordinary comment\n")
+    accepted = git("commit", "-qm", "repair code without changing header")
+    assert accepted.returncode == 0, accepted.stdout + accepted.stderr
+    assert git("show", "HEAD:Module.lean").stdout == repaired
+
+    assert git("add", "Module.lean").returncode == 0
+    rejected = git("commit", "-qm", "add ordinary comment")
+    assert rejected.returncode != 0
+    assert "Module.lean:7: remove code comment" in rejected.stderr
+    path.write_text(repaired.replace("2026", "2027"))
+    assert git("add", "Module.lean").returncode == 0
+    changed = subprocess.run([sys.executable, checker], cwd=tmp_path, capture_output=True, text=True)
+    assert changed.returncode == 1
+    assert "Module.lean:1: remove code comment" in changed.stderr
+
+    path.write_text(repaired)
+    legacy.write_text(repaired + "-- inherited ordinary comment\n")
+    spoof.write_text(repaired.replace("All rights reserved.", "All rights reserved. extra prose"))
+    (tmp_path / "New.lean").write_text(repaired)
+    assert git("add", "Module.lean", "Legacy.lean", "Spoof.lean", "New.lean").returncode == 0
+    rejected = subprocess.run([sys.executable, checker], cwd=tmp_path, capture_output=True, text=True)
+    assert rejected.returncode == 1
+    assert "Legacy.lean:7: remove code comment" in rejected.stderr
+    assert "Spoof.lean:1: remove code comment" in rejected.stderr
+    assert "New.lean:1: remove code comment" in rejected.stderr
