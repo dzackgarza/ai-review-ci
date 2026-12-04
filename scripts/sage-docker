@@ -32,7 +32,7 @@ run_config=$(printf '%s\n' "$image" "${run_options[@]}" | sha256sum | cut -d' ' 
 
 mode=${0##*/}
 document_tools=(
-    pandoc pandoc-crossref quarto latexrun latexmk biber bibtex
+    pandoc pandoc-crossref quarto latexrun latexmk latexpand biber bibtex
     latex pdflatex xelatex lualatex pdftex xetex luatex texlua kpsewhich
     asy context mtxrun makeindex makeglossaries dvips dvipng dvipdfmx pdfcrop epstopdf
 )
