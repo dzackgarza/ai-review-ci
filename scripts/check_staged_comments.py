@@ -4,16 +4,18 @@ import re
 import subprocess
 import sys
 import tomllib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from packaging.licenses import InvalidLicenseExpression, canonicalize_license_expression
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
+from pygments.lexer import ExtendedRegexLexer, LexerContext
 from pygments.lexers import get_lexer_by_name, get_lexer_for_filename, guess_lexer
 from pygments.lexers.haskell import HaskellLexer
+from pygments.lexers.lean import Lean4Lexer
 from pygments.lexers.python import PythonLexer
-from pygments.token import Comment
+from pygments.token import Comment, _TokenType
 from pygments.util import ClassNotFound
 
 SEMGREP_RULE_FIXTURES = Path("tests/fixtures/semgrep")
@@ -69,7 +71,6 @@ LEAN_APACHE_NOTICE = re.compile(
     r"Released under Apache 2\.0 license as described in the file LICENSE\.\n"
     r"-/(?=\n|$)"
 )
-LEAN_BLOCK_DELIMITER = re.compile(r"/-|-/")
 
 
 def lean_apache_notice(source: str) -> range:
@@ -78,16 +79,23 @@ def lean_apache_notice(source: str) -> range:
     return range(*notice.span()) if notice else range(0)
 
 
-def lean_module_doc_end(source: str, offset: int) -> int:
-    """Recognize balanced Lean module documentation at a lexer-confirmed opener."""
-    if not source.startswith("/-!", offset):
-        return offset
-    depth = 1
-    for delimiter in LEAN_BLOCK_DELIMITER.finditer(source, offset + 3):
-        depth += 1 if delimiter[0] == "/-" else -1
-        if depth == 0:
-            return delimiter.end()
-    return offset
+class LeanContextLexer(Lean4Lexer, ExtendedRegexLexer):
+    """Expose the inherited Lean lexer's state stack."""
+
+
+def lean_tokens(source: str) -> Iterator[tuple[int, _TokenType, str]]:
+    """Omit only complete module documentation using the lexer's comment state."""
+    context = LexerContext(source, 0)
+    module_doc = None
+    for offset, token, value in LeanContextLexer().get_tokens_unprocessed(context=context):
+        if module_doc is not None and context.stack[-1] != "comment":
+            module_doc = None
+        if module_doc is None and token == Comment and value == "/-" and source.startswith("/-!", offset):
+            module_doc = offset
+        if module_doc is None:
+            yield offset, token, value
+    if module_doc is not None and context.stack[-1] == "comment":
+        yield module_doc, Comment, source[module_doc:]
 
 
 def python_gpl_notice(source: str) -> range:
@@ -340,10 +348,10 @@ def main() -> int:
             legal_notice = unchanged_legal_notice(source, old_mode, old_blob, python_gpl_notice)
         elif is_lean:
             legal_notice = unchanged_legal_notice(source, old_mode, old_blob, lean_apache_notice)
-        lean_doc_until = 0
         haskell_exempt_until = 0
         metadata_started = False
-        for offset, token, value in lexer.get_tokens_unprocessed(source):
+        tokens = lean_tokens(source) if is_lean else lexer.get_tokens_unprocessed(source)
+        for offset, token, value in tokens:
             if token not in Comment or token in Comment.Preproc or token in Comment.PreprocFile:
                 continue
             if is_haskell and token in Comment.Multiline:
@@ -355,11 +363,6 @@ def main() -> int:
                     continue
             if (is_python_source or is_lean) and offset in legal_notice and offset + len(value) <= legal_notice.stop:
                 continue
-            if is_lean:
-                if offset >= lean_doc_until and value == "/-":
-                    lean_doc_until = lean_module_doc_end(source, offset)
-                if offset < lean_doc_until and offset + len(value) <= lean_doc_until:
-                    continue
             if offset == metadata.start:
                 metadata_started = True
             if metadata_started and offset in metadata:

@@ -567,8 +567,6 @@ def test_lean_unchanged_apache_notice_and_ordinary_commit(tmp_path: Path) -> Non
     path.write_text(repaired)
     assert git("add", "Module.lean").returncode == 0
     path.write_text(repaired + "-- unstaged ordinary comment\n")
-    checked = subprocess.run([sys.executable, checker], cwd=tmp_path, capture_output=True, text=True)
-    assert checked.returncode == 0, checked.stderr
     accepted = git("commit", "-qm", "repair code without changing header")
     assert accepted.returncode == 0, accepted.stdout + accepted.stderr
     assert git("show", "HEAD:Module.lean").stdout == repaired
