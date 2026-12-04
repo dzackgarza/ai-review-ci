@@ -4,16 +4,18 @@ import re
 import subprocess
 import sys
 import tomllib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from packaging.licenses import InvalidLicenseExpression, canonicalize_license_expression
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
+from pygments.lexer import ExtendedRegexLexer, LexerContext
 from pygments.lexers import get_lexer_by_name, get_lexer_for_filename, guess_lexer
 from pygments.lexers.haskell import HaskellLexer
+from pygments.lexers.lean import Lean4Lexer
 from pygments.lexers.python import PythonLexer
-from pygments.token import Comment
+from pygments.token import Comment, _TokenType
 from pygments.util import ClassNotFound
 
 SEMGREP_RULE_FIXTURES = Path("tests/fixtures/semgrep")
@@ -61,6 +63,39 @@ PYTHON_GPL_NOTICE = (
     "#                  https://www.gnu.org/licenses/\n"
     "# ****************************************************************************\n"
 )
+
+
+LEAN_APACHE_NOTICE = re.compile(
+    r"\A/-\n"
+    r"Copyright \(c\) \d{4} [^/\n]+\. All rights reserved\.\n"
+    r"Released under Apache 2\.0 license as described in the file LICENSE\.\n"
+    r"-/(?=\n|$)"
+)
+
+
+def lean_apache_notice(source: str) -> range:
+    """Locate the complete leading Lean Apache license notice."""
+    notice = LEAN_APACHE_NOTICE.match(source)
+    return range(*notice.span()) if notice else range(0)
+
+
+class LeanContextLexer(Lean4Lexer, ExtendedRegexLexer):
+    """Expose the inherited Lean lexer's state stack."""
+
+
+def lean_tokens(source: str) -> Iterator[tuple[int, _TokenType, str]]:
+    """Omit only complete module documentation using the lexer's comment state."""
+    context = LexerContext(source, 0)
+    module_doc = None
+    for offset, token, value in LeanContextLexer().get_tokens_unprocessed(context=context):
+        if module_doc is not None and context.stack[-1] != "comment":
+            module_doc = None
+        if module_doc is None and token == Comment and value == "/-" and source.startswith("/-!", offset):
+            module_doc = offset
+        if module_doc is None:
+            yield offset, token, value
+    if module_doc is not None and context.stack[-1] == "comment":
+        yield module_doc, Comment, source[module_doc:]
 
 
 def python_gpl_notice(source: str) -> range:
@@ -305,14 +340,18 @@ def main() -> int:
         )
         is_haskell = isinstance(lexer, HaskellLexer)
         is_python_source = isinstance(lexer, PythonLexer) and path.suffix == ".py"
+        is_lean = path.suffix == ".lean"
         legal_notice = range(0)
         if is_haskell:
             legal_notice = unchanged_legal_notice(source, old_mode, old_blob, haskell_module_notice)
         elif is_python_source:
             legal_notice = unchanged_legal_notice(source, old_mode, old_blob, python_gpl_notice)
+        elif is_lean:
+            legal_notice = unchanged_legal_notice(source, old_mode, old_blob, lean_apache_notice)
         haskell_exempt_until = 0
         metadata_started = False
-        for offset, token, value in lexer.get_tokens_unprocessed(source):
+        tokens = lean_tokens(source) if is_lean else lexer.get_tokens_unprocessed(source)
+        for offset, token, value in tokens:
             if token not in Comment or token in Comment.Preproc or token in Comment.PreprocFile:
                 continue
             if is_haskell and token in Comment.Multiline:
@@ -322,7 +361,7 @@ def main() -> int:
                     haskell_exempt_until = haskell_pragma_end(source, offset)
                 if offset < haskell_exempt_until and offset + len(value) <= haskell_exempt_until:
                     continue
-            if is_python_source and offset in legal_notice and offset + len(value) <= legal_notice.stop:
+            if (is_python_source or is_lean) and offset in legal_notice and offset + len(value) <= legal_notice.stop:
                 continue
             if offset == metadata.start:
                 metadata_started = True
