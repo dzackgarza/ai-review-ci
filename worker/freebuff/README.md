@@ -10,4 +10,6 @@ python3 ~/ai-review-ci/worker/freebuff/drive.py %18 ~/goals/task.md
 
 The driver uses the open conversation and its local Freebuff transcript. Detaching the SSH client leaves both panes running. The driver prints the outcome in its own pane. Goal completion means that Freebuff returned the requested completion marker. Include any required acceptance command in the goal.
 
+To start Freebuff as well, add `--start ~/.config/manicode/freebuff`. The driver opens a new tmux window in the target pane's project directory.
+
 The [TLA+ model](FreebuffGoal.tla) specifies the decision procedure. Run `just -f worker/freebuff/justfile machine` from the repository root to check it with TLC.
