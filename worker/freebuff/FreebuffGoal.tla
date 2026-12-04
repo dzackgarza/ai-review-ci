@@ -37,7 +37,7 @@ Stop == /\ Decision \in {"complete", "exhausted", "stop"} /\ result' = Decision
         /\ UNCHANGED <<ui, hours, price, active, turn>>
 Tick == /\ result = "running"
         /\ (Submit \/ Admit \/ Choose \/ StartHour \/ Reply \/ Expire \/ Stop)
-Spec == Init /\ [][Tick]_vars /\ WF_vars(Tick)
+Spec == Init /\ [][Tick]_vars /\ WF_vars(Tick) /\ WF_vars(Expire)
 NoBusyInput == ui = "busy" => Decision = "wait"
 Affordable == ui = "confirm" => hours >= price
 Exhausted == result = "exhausted" => (~active /\ hours = 0)
@@ -45,4 +45,5 @@ Resume == (ui = "idle" /\ turn = "interrupted") => Decision = "continue"
 RetryDropped == (ui = "idle" /\ turn = "dropped") => Decision = "resend"
 TerminalProgress == (result = "running" /\ Decision \in {"complete","exhausted","stop"})
                     ~> (result # "running")
+EventuallyStops == <>(result # "running")
 =============================================================================
