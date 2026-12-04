@@ -200,6 +200,7 @@ The tiers are:
 
 - test-commit: validate staged Python, Sage, JSON and TOML syntax; test-push: validate outgoing committed changes only, with no type checker, formatter, external dependency installation, test suite, code-style scanner, or performance restriction.
   Changed .sage blobs are preparsed and syntax-compiled (never executed) using the installed Sage launcher: SAGE_BIN if set, otherwise sage on PATH. No Sage invocation is needed when no .sage blob changed.
+  If the Sage launcher fails or the syntax helper does not complete, the gate fails with a runtime diagnostic, marks the Sage blobs unexamined, and asks the operator to repair the environment or wait for its rebuild and retry. A runtime failure is not a source syntax error.
   Lean, Rust and Bun source is not subjected to a compile or type gate locally.
 
 - test-ci: run the complete project test suite and individual correctness and code-quality checks on CI; retain each result as a JSON record, individual log, and GitHub job summary.

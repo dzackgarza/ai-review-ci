@@ -57,9 +57,11 @@ def test_sage_gate_checks_candidate_not_worktree(tmp_path: Path, mode: str) -> N
     bad = check(INVALID, VALID)
     assert bad.returncode == 1, bad.stdout + bad.stderr
     assert source.name in bad.stderr
+    assert "2 file(s) checked; 1 syntax error(s)" in bad.stdout
+    assert "environment is unavailable" not in bad.stderr
     good = check(VALID, INVALID)
     assert good.returncode == 0, good.stdout + good.stderr
-    assert "2 file(s) checked" in good.stdout
+    assert "2 file(s) checked; 0 syntax error(s)" in good.stdout
 
 
 @pytest.mark.sage_boundary
@@ -91,7 +93,49 @@ def test_sage_gate_fails_if_configured_runtime_missing(tmp_path: Path) -> None:
         capture_output=True, text=True,
     )
     assert result.returncode != 0, result.stdout
-    assert "SAGE_BIN" in result.stderr
+    assert "SAGE_BIN environment is unavailable" in result.stderr
+    assert "0 file(s) checked; 0 syntax error(s); 1 file(s) not checked" in result.stdout
+
+
+@pytest.mark.parametrize("tier", ["test-commit", "test-push"])
+@pytest.mark.parametrize("launcher_status", [0, 1])
+def test_sage_gate_distinguishes_unavailable_runtime_from_source_errors(
+    tmp_path: Path, tier: str, launcher_status: int,
+) -> None:
+    git(tmp_path, "init", "-q", "-b", "main")
+    git(tmp_path, "commit", "--allow-empty", "-qm", "base")
+    base = git(tmp_path, "rev-parse", "HEAD")
+    (tmp_path / "valid.sage").write_text(VALID)
+    (tmp_path / "valid.py").write_text("value = 1\n")
+    git(tmp_path, "add", "valid.sage", "valid.py")
+    launcher = tmp_path / "unavailable-sage"
+    launcher.write_text(
+        "#!/bin/sh\n"
+        "echo 'editable Sage rebuild failed' >&2\n"
+        f"exit {launcher_status}\n"
+    )
+    launcher.chmod(0o755)
+    env = os.environ | {"SAGE_BIN": str(launcher)}
+    env.pop("AI_REVIEW_CI_PRE_PUSH_REMOTE", None)
+    refs = ""
+    if tier == "test-push":
+        git(tmp_path, "commit", "-qm", "candidate")
+        head = git(tmp_path, "rev-parse", "HEAD")
+        env["AI_REVIEW_CI_PRE_PUSH_REMOTE"] = "origin"
+        refs = f"refs/heads/main {head} refs/heads/main {base}\n"
+    result = subprocess.run(
+        ["just", "-f", str(SAGE_JUSTFILE), "-d", ".", tier],
+        cwd=tmp_path, env=env, input=refs, capture_output=True, text=True,
+    )
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "editable Sage rebuild failed" in result.stderr
+    assert "SAGE_BIN environment is unavailable" in result.stderr
+    assert "retry" in result.stderr.lower()
+    assert "red-commit" not in result.stderr
+    assert "Checked: valid.py" in result.stdout
+    assert "Checked: valid.sage" not in result.stdout
+    assert "Not checked (Sage runtime unavailable): valid.sage" in result.stdout
+    assert "1 file(s) checked; 0 syntax error(s); 1 file(s) not checked" in result.stdout
 
 
 @pytest.mark.sage_boundary
