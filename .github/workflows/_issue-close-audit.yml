@@ -1,0 +1,64 @@
+name: Issue close audit (reusable)
+on:
+  workflow_call:
+    inputs:
+      infra_ref:
+        description: 'Git ref of ai-review-ci backing the auditor'
+        required: false
+        type: string
+        default: main
+      lookback_hours:
+        description: 'How far back the scheduled sweep reconciles closed issues'
+        required: false
+        type: number
+        default: 48
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      AUDIT_REPOSITORY: ${{ github.repository }}
+      AUDIT_EVENT_ISSUE: ${{ github.event.issue.number }}
+      AUDIT_LOOKBACK_HOURS: ${{ inputs.lookback_hours }}
+      AUDIT_INFRA_REF: ${{ inputs.infra_ref }}
+    steps:
+      - name: Validate inputs
+        run: |
+          if [[ ! "$AUDIT_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+            echo "invalid repository: $AUDIT_REPOSITORY" >&2
+            exit 1
+          fi
+          if [[ -z "$AUDIT_INFRA_REF" || "$AUDIT_INFRA_REF" =~ [^A-Za-z0-9._/-] ]]; then
+            echo "invalid infra_ref: $AUDIT_INFRA_REF" >&2
+            exit 1
+          fi
+          if [[ ! "$AUDIT_LOOKBACK_HOURS" =~ ^[0-9]+$ ]]; then
+            echo "invalid lookback_hours: $AUDIT_LOOKBACK_HOURS" >&2
+            exit 1
+          fi
+      - name: Clone auditor
+        run: git clone --depth 1 --branch "$AUDIT_INFRA_REF" https://github.com/dzackgarza/ai-review-ci.git "$HOME/ai-review-ci"
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: false
+      - name: Install auditor
+        timeout-minutes: 5
+        run: |
+          uv sync --locked --project "$HOME/ai-review-ci"
+          printf '%s\n' "$HOME/ai-review-ci/.venv/bin" >> "$GITHUB_PATH"
+      - name: Reconcile closures
+        run: |
+          if [[ "$AUDIT_EVENT_ISSUE" =~ ^[0-9]+$ ]]; then
+            ai-review-ci audit-closures --repo "$AUDIT_REPOSITORY" --issue "$AUDIT_EVENT_ISSUE"
+          else
+            ai-review-ci audit-closures --repo "$AUDIT_REPOSITORY" --since-hours "$AUDIT_LOOKBACK_HOURS"
+          fi

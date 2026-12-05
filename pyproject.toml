@@ -50,6 +50,7 @@ packages = ["src/ai_review_ci"]
 [tool.hatch.build.targets.wheel.force-include]
 "scripts/check-sage-syntax.py" = "ai_review_ci/check-sage-syntax.py"
 ".github/workflows/_acceptance.yml" = "ai_review_ci/reusable_workflows/_acceptance.yml"
+".github/workflows/_issue-close-audit.yml" = "ai_review_ci/reusable_workflows/_issue-close-audit.yml"
 ".github/workflows/_opencode.yml" = "ai_review_ci/reusable_workflows/_opencode.yml"
 ".github/workflows/_qc.yml" = "ai_review_ci/reusable_workflows/_qc.yml"
 

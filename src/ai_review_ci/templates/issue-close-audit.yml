@@ -1,0 +1,16 @@
+name: Issue close audit
+on:
+  issues:
+    types: [closed]
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch: {}
+jobs:
+  audit:
+    uses: dzackgarza/ai-review-ci/.github/workflows/_issue-close-audit.yml@{{ ref }}
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    with:
+      infra_ref: '{{ ref }}'

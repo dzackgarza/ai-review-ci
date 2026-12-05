@@ -594,6 +594,21 @@ def test_reusable_workflows_pin_the_just_release(workflow: str) -> None:
     assert all(step["with"]["just-version"] == "1.59.0" for step in installers)
 
 
+def test_issue_close_audit_reusable_workflow_is_owned_here_with_a_thin_trigger() -> None:
+    reusable = yaml.safe_load((_WORKFLOWS_DIR / "_issue-close-audit.yml").read_text())
+    assert "workflow_call" in reusable[True]
+    assert reusable["jobs"]["audit"]["steps"]
+
+    template = (ROOT / "src" / "ai_review_ci" / "templates" / "issue-close-audit.yml").read_text()
+    assert "uses: dzackgarza/ai-review-ci/.github/workflows/_issue-close-audit.yml@{{ ref }}" in template
+    assert "types: [closed]" in template
+    assert "schedule:" in template
+    trigger = yaml.safe_load(template.replace("{{ ref }}", "main"))
+    (job,) = trigger["jobs"].values()
+    assert job["with"] == {"infra_ref": "main"}
+    assert "steps" not in job
+
+
 def test_opencode_agent_job_cannot_write_issues_and_only_the_handoff_job_can() -> None:
     jobs = yaml.safe_load((_WORKFLOWS_DIR / "_opencode.yml").read_text())["jobs"]
     assert jobs["work"]["permissions"] == {"contents": "write", "pull-requests": "write", "issues": "read"}

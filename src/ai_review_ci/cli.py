@@ -12,6 +12,7 @@ Subcommands:
 - check-profile    — fail if a target repo does not match its curated profile
 - check-staged-bypass — fail if staged added lines introduce validator bypasses
 - check-justfile   — fail if a target justfile violates the baseline contract
+- audit-closures   — reconcile completed issue closures against the closer's diff
 - tripwire-index — print the derived maintainer-only tripwire inventory
 - check-tripwire-index — validate tripwire/policy/remediation index integrity
 - doctor-ci       — validate repository-owned doctor checks for CI
@@ -24,6 +25,7 @@ from cyclopts import App
 from ai_review_ci.doctor import check_justfile, doctor, doctor_ci, doctor_preflight, doctor_schema, version_command
 from ai_review_ci.gates import check_profile, check_staged_bypass
 from ai_review_ci.install import install
+from ai_review_ci.issue_close_audit_gh import audit_closures
 from ai_review_ci.labels import install_labels
 from ai_review_ci.local_check import local_check
 from ai_review_ci.red_commit import red_commit
@@ -46,6 +48,7 @@ app.command(doctor_schema)
 app.command(check_profile)
 app.command(check_staged_bypass)
 app.command(check_justfile)
+app.command(audit_closures, name="audit-closures")
 app.command(tripwire_index, name="tripwire-index")
 app.command(check_tripwire_index, name="check-tripwire-index")
 
