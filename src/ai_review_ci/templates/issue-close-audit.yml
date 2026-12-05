@@ -7,10 +7,15 @@ on:
   workflow_dispatch: {}
 jobs:
   audit:
-    uses: dzackgarza/ai-review-ci/.github/workflows/_issue-close-audit.yml@{{ ref }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       issues: write
       pull-requests: read
-    with:
-      infra_ref: '{{ ref }}'
+    steps:
+      - uses: dzackgarza/ai-review-ci/actions/issue-close-audit@{{ ref }}
+        with:
+          repository: ${{ github.repository }}
+          issue: ${{ github.event.issue.number }}
+          lookback_hours: '48'
+          infra_ref: '{{ ref }}'

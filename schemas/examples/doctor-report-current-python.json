@@ -167,8 +167,9 @@
     "target_head:0000000000000000000000000000000000000000",
     "justfile_contract_sha256:df57403b94ea84091e02b599210b647f172b0e48367b3c053a1fa218b246d51a",
     "justfile:df57403b94ea84091e02b599210b647f172b0e48367b3c053a1fa218b246d51a",
-    ".github/workflows/ambient.yml:19f2ac9a26b10c99272e930e6b0b87e37fdb480c3071c3198bfb02c16729ad60",
-    ".github/workflows/development.yml:25eb2553fbeb1c95772f7992ee81d82597910bad6d67f1ac34cc8684dd1fcfbe"
+    ".github/workflows/ambient.yml:6d950bcb8d842b561f3f24a18bedd53503a794b94101bca4827b2b3dd0a79b33",
+    ".github/workflows/development.yml:25eb2553fbeb1c95772f7992ee81d82597910bad6d67f1ac34cc8684dd1fcfbe",
+    ".github/workflows/issue-close-audit.yml:aeb10b9d99086663618fba8c09d3457334d5b4ac0c55182f70d24e64fbbc84bb"
   ],
   "installation_state": "compliant",
   "global_status": "current"

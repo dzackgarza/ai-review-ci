@@ -24,7 +24,7 @@ ACCEPTANCE_SUITE = Path("tests") / "acceptance"
 ACCEPTANCE_WORKFLOW = "acceptance.yml"
 ACCEPTANCE_REUSABLE_WORKFLOW = "dzackgarza/ai-review-ci/.github/workflows/_acceptance.yml"
 REUSABLE_WORKFLOW_PREFIX = "dzackgarza/ai-review-ci/.github/workflows/"
-REUSABLE_WORKFLOWS = ("_acceptance.yml", "_issue-close-audit.yml", "_opencode.yml", "_qc.yml")
+REUSABLE_WORKFLOWS = ("_acceptance.yml", "_opencode.yml", "_qc.yml")
 QC_SUPPRESSION_FILES = (".semgrepignore", "vulture_whitelist.py", "whitelist.py", "lizard-whitelist.txt", "semgrep-exceptions.toml", "qc-excludes.toml")
 QC_FROZEN_PROVENANCE_ROOT = PurePosixPath("archives/provenance")
 MISSING_JUSTFILE_NAME = ".ai-review-ci-missing-justfile"
@@ -533,19 +533,11 @@ def _reusable_workflow_inputs(name: str, ref: str) -> dict[str, dict[str, object
     PyYAML's YAML 1.1 resolver treats an unquoted Actions 'on' key as True.
     """
     if ref == "main":
-        source_root = Path(__file__).resolve().parents[2]
-        candidates = (
-            files("ai_review_ci") / "reusable_workflows" / name,
-            files("ai_review_ci") / "templates" / name,
-            source_root / ".github" / "workflows" / name,
-            source_root / "src" / "ai_review_ci" / "templates" / name,
-        )
-        for candidate in candidates:
-            if candidate.is_file():
-                text = candidate.read_text(encoding="utf-8")
-                break
+        resource = files("ai_review_ci") / "reusable_workflows" / name
+        if resource.is_file():
+            text = resource.read_text(encoding="utf-8")
         else:
-            raise FileNotFoundError(f"ai-review-ci provides no reusable workflow {name}")
+            text = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / name).read_text(encoding="utf-8")
     else:
         result = subprocess.run(
             ["gh", "api", "--method", "GET", f"repos/dzackgarza/ai-review-ci/contents/.github/workflows/{name}",

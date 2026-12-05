@@ -1,0 +1,74 @@
+name: Issue close audit
+description: Reconcile a completed issue closure against the closer's diff.
+inputs:
+  repository:
+    description: Target repository as owner/name.
+    required: true
+  issue:
+    description: Issue number from the issues.closed event; empty on the scheduled sweep.
+    required: false
+    default: ''
+  lookback_hours:
+    description: Lookback window for the scheduled sweep.
+    required: false
+    default: '48'
+  infra_ref:
+    description: Git ref of ai-review-ci that supplies the auditor.
+    required: false
+    default: main
+runs:
+  using: composite
+  steps:
+    - name: Validate inputs
+      shell: bash
+      env:
+        AUDIT_REPOSITORY: ${{ inputs.repository }}
+        AUDIT_INFRA_REF: ${{ inputs.infra_ref }}
+        AUDIT_LOOKBACK_HOURS: ${{ inputs.lookback_hours }}
+      run: |
+        if [[ ! "$AUDIT_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+          echo "invalid repository: $AUDIT_REPOSITORY" >&2
+          exit 1
+        fi
+        if [[ -z "$AUDIT_INFRA_REF" || "$AUDIT_INFRA_REF" =~ [^A-Za-z0-9._/-] ]]; then
+          echo "invalid infra_ref: $AUDIT_INFRA_REF" >&2
+          exit 1
+        fi
+        if [[ ! "$AUDIT_LOOKBACK_HOURS" =~ ^[0-9]+$ ]]; then
+          echo "invalid lookback_hours: $AUDIT_LOOKBACK_HOURS" >&2
+          exit 1
+        fi
+    - name: Fetch auditor
+      shell: bash
+      env:
+        AUDIT_INFRA_REF: ${{ inputs.infra_ref }}
+      run: |
+        git init --quiet "$HOME/ai-review-ci"
+        git -C "$HOME/ai-review-ci" remote add origin https://github.com/dzackgarza/ai-review-ci.git
+        git -C "$HOME/ai-review-ci" fetch --depth 1 origin "$AUDIT_INFRA_REF"
+        git -C "$HOME/ai-review-ci" checkout --detach --quiet FETCH_HEAD
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.14'
+    - name: Install uv
+      uses: astral-sh/setup-uv@v6
+      with:
+        enable-cache: false
+    - name: Install auditor
+      shell: bash
+      timeout-minutes: 5
+      run: uv sync --locked --project "$HOME/ai-review-ci"
+    - name: Reconcile closures
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        AUDIT_REPOSITORY: ${{ inputs.repository }}
+        AUDIT_EVENT_ISSUE: ${{ inputs.issue }}
+        AUDIT_LOOKBACK_HOURS: ${{ inputs.lookback_hours }}
+      run: |
+        if [[ "$AUDIT_EVENT_ISSUE" =~ ^[0-9]+$ ]]; then
+          "$HOME/ai-review-ci/.venv/bin/ai-review-ci" audit-closures --repo "$AUDIT_REPOSITORY" --issue "$AUDIT_EVENT_ISSUE"
+        else
+          "$HOME/ai-review-ci/.venv/bin/ai-review-ci" audit-closures --repo "$AUDIT_REPOSITORY" --since-hours "$AUDIT_LOOKBACK_HOURS"
+        fi

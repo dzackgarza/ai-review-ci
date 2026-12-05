@@ -12,6 +12,7 @@ from ai_review_ci.install import (
     AISLOP_CONFIG,
     AMBIENT_WORKFLOW,
     DEVELOPMENT_WORKFLOW,
+    ISSUE_CLOSE_AUDIT_WORKFLOW,
     _prove_installation,
     _write_aislop_config,
     _write_scaffold,
@@ -96,12 +97,19 @@ def test_install_writes_trigger_workflows(tmp_path: pathlib.Path) -> None:
     repo = _git_repo(tmp_path)
     _write_trigger_workflows(repo, "bun")
     wf = repo / ".github" / "workflows"
-    assert sorted(p.name for p in wf.iterdir()) == sorted([DEVELOPMENT_WORKFLOW, AMBIENT_WORKFLOW])
+    assert sorted(p.name for p in wf.iterdir()) == sorted([DEVELOPMENT_WORKFLOW, AMBIENT_WORKFLOW, ISSUE_CLOSE_AUDIT_WORKFLOW])
     development = yaml.safe_load((wf / DEVELOPMENT_WORKFLOW).read_text())
     assert "push" in development[True] and "pull_request" not in development[True]
     (job,) = development["jobs"].values()
     assert job["uses"] == "dzackgarza/ai-review-ci/.github/workflows/_qc.yml@main"
     assert job["with"] == {"tier": "test-ci", "enforcement": "correctness", "profile": "bun", "infra_ref": "main"}
+    audit = yaml.safe_load((wf / ISSUE_CLOSE_AUDIT_WORKFLOW).read_text())
+    assert "closed" in audit[True]["issues"]["types"] and "schedule" in audit[True]
+    (audit_job,) = audit["jobs"].values()
+    assert audit_job["permissions"]["issues"] == "write"
+    (audit_step,) = audit_job["steps"]
+    assert audit_step["uses"] == "dzackgarza/ai-review-ci/actions/issue-close-audit@main"
+    assert set(audit_step["with"]) == {"repository", "issue", "lookback_hours", "infra_ref"}
 
 
 @pytest.mark.parametrize("profile", ["python", "bun", "bun-playwright", "bun-python", "rust", "sage"])
@@ -122,7 +130,7 @@ def test_install_writes_no_ambient_workflow_for_docs_and_configs(tmp_path: pathl
     repo = _git_repo(tmp_path)
     _write_trigger_workflows(repo, "docs-and-configs")
 
-    assert [p.name for p in (repo / ".github" / "workflows").iterdir()] == [DEVELOPMENT_WORKFLOW]
+    assert sorted(p.name for p in (repo / ".github" / "workflows").iterdir()) == [DEVELOPMENT_WORKFLOW, ISSUE_CLOSE_AUDIT_WORKFLOW]
 
 
 @pytest.mark.parametrize("profile", ["python", "bun", "bun-playwright", "bun-python", "rust", "sage"])
@@ -174,7 +182,9 @@ def test_install_writes_push_diagnostics_and_passes_doctor(tmp_path: pathlib.Pat
 
     assert result.returncode == 0, result.stdout + result.stderr
     workflows = repo / ".github" / "workflows"
-    assert sorted(p.name for p in workflows.iterdir()) == sorted([DEVELOPMENT_WORKFLOW, AMBIENT_WORKFLOW])
+    assert sorted(p.name for p in workflows.iterdir()) == sorted(
+        [DEVELOPMENT_WORKFLOW, AMBIENT_WORKFLOW, ISSUE_CLOSE_AUDIT_WORKFLOW]
+    )
     data = yaml.safe_load((workflows / "development.yml").read_text())
     assert "push" in data[True] and "pull_request" not in data[True]
     assert list(data["jobs"]) == ["qc-ci"]
@@ -594,19 +604,29 @@ def test_reusable_workflows_pin_the_just_release(workflow: str) -> None:
     assert all(step["with"]["just-version"] == "1.59.0" for step in installers)
 
 
-def test_issue_close_audit_reusable_workflow_is_owned_here_with_a_thin_trigger() -> None:
-    reusable = yaml.safe_load((ROOT / "src" / "ai_review_ci" / "templates" / "_issue-close-audit.yml").read_text())
-    assert "workflow_call" in reusable[True]
-    assert reusable["jobs"]["audit"]["steps"]
+def test_issue_close_audit_action_is_owned_here_with_a_thin_trigger() -> None:
+    action = yaml.safe_load((ROOT / "actions" / "issue-close-audit" / "action.yml").read_text())
+    assert action["runs"]["using"] == "composite"
+    assert any("audit-closures" in step.get("run", "") for step in action["runs"]["steps"])
 
     template = (ROOT / "src" / "ai_review_ci" / "templates" / "issue-close-audit.yml").read_text()
-    assert "uses: dzackgarza/ai-review-ci/.github/workflows/_issue-close-audit.yml@{{ ref }}" in template
+    assert "uses: dzackgarza/ai-review-ci/actions/issue-close-audit@{{ ref }}" in template
     assert "types: [closed]" in template
     assert "schedule:" in template
     trigger = yaml.safe_load(template.replace("{{ ref }}", "main"))
     (job,) = trigger["jobs"].values()
-    assert job["with"] == {"infra_ref": "main"}
-    assert "steps" not in job
+    (step,) = job["steps"]
+    assert step["uses"] == "dzackgarza/ai-review-ci/actions/issue-close-audit@main"
+    assert set(step["with"]) == {"repository", "issue", "lookback_hours", "infra_ref"}
+
+
+def test_issue_close_audit_trigger_template_passes_actionlint(tmp_path: pathlib.Path) -> None:
+    template = (ROOT / "src" / "ai_review_ci" / "templates" / "issue-close-audit.yml").read_text()
+    rendered = tmp_path / "issue-close-audit.yml"
+    rendered.write_text(template.replace("{{ ref }}", "main"))
+    actionlint = pathlib.Path(sys.executable).parent / "actionlint"
+    result = subprocess.run([str(actionlint), str(rendered)], text=True, capture_output=True, check=False)
+    assert result.returncode == 0, result.stdout
 
 
 def test_opencode_agent_job_cannot_write_issues_and_only_the_handoff_job_can() -> None:
