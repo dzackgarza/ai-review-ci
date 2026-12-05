@@ -765,6 +765,42 @@ def test_doctor_reports_tracked_qc_suppression_files(tmp_path: pathlib.Path) -> 
     assert [evidence.split(" ")[0] for evidence in suppression] == [".semgrepignore", "tools/vulture_whitelist.py"]
 
 
+def test_doctor_distinguishes_frozen_provenance_from_live_suppressions(tmp_path: pathlib.Path) -> None:
+    project = create_target(tmp_path, "sage")
+    archived = (
+        "archives/provenance/lattice-research/deleted-history/plans/vulture_whitelist.py",
+        "archives/provenance/lattice-research/source-main/.semgrepignore",
+    )
+    live = (
+        ".semgrepignore",
+        "tools/vulture_whitelist.py",
+        "scripts/vulture_whitelist.py",
+        "archives/whitelist.py",
+        "archives-old/.semgrepignore",
+        "archives/provenance-old/.semgrepignore",
+        "src/archives/provenance/.semgrepignore",
+    )
+    for path in (*archived, *live):
+        file = project / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("# original content\n")
+    assert run_git(project, "add", *archived).returncode == 0
+
+    status, payload = status_for(project)
+    assert status == "current", payload["findings"]
+    assert payload["findings"] == []
+
+    assert run_git(project, "add", *live).returncode == 0
+    status, payload = status_for(project)
+    assert status == "misconfigured"
+    suppression = [finding for finding in payload["findings"] if finding["surface"] == "qc_suppression"]
+    assert [finding["evidence"].split(" ")[0] for finding in suppression] == sorted(live)
+    assert all(finding["severity"] == "error" for finding in suppression)
+    for path in archived:
+        assert (project / path).read_text() == "# original content\n"
+        assert run_git(project, "ls-files", "--error-unmatch", path).returncode == 0
+
+
 def test_doctor_accepts_doc_attributes_in_a_justfile_the_comment_hook_accepts(tmp_path: pathlib.Path) -> None:
     project = create_target(tmp_path, "python")
     (project / "justfile").write_text(

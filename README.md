@@ -67,6 +67,7 @@ The doctor checks the development workflow and delegation without requiring labe
 For every ai-review-ci reusable workflow job it checks the caller's `with:` keys against the callee's `workflow_call.inputs`, reporting missing required inputs and undeclared inputs.
 For `@main` it uses the canonical workflows from the installed tool version (the source checkout for an editable install); other refs are resolved through `gh api` at the specified ref.
 An unresolvable contract is an error, not a successful check.
+The doctor also rejects tracked consumer-owned QC suppression files. Root-relative `archives/provenance/` is reserved for frozen source history: preserved copies of configuration there are evidence, not active suppression files. Other excluded scan directories do not exempt suppression files from the doctor.
 
 ## Global Git hooks
 

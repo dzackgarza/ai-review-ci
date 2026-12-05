@@ -8,7 +8,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from importlib.metadata import version
 from importlib.resources import files
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Annotated, Any, Literal
 
 import yaml
@@ -26,6 +26,7 @@ ACCEPTANCE_REUSABLE_WORKFLOW = "dzackgarza/ai-review-ci/.github/workflows/_accep
 REUSABLE_WORKFLOW_PREFIX = "dzackgarza/ai-review-ci/.github/workflows/"
 REUSABLE_WORKFLOWS = ("_acceptance.yml", "_opencode.yml", "_qc.yml")
 QC_SUPPRESSION_FILES = (".semgrepignore", "vulture_whitelist.py", "whitelist.py", "lizard-whitelist.txt", "semgrep-exceptions.toml", "qc-excludes.toml")
+QC_FROZEN_PROVENANCE_ROOT = PurePosixPath("archives/provenance")
 MISSING_JUSTFILE_NAME = ".ai-review-ci-missing-justfile"
 JUSTFILE_CONTRACT_VARIABLES = {
     "schema_version": "ai_review_ci_schema_version",
@@ -755,7 +756,7 @@ def _label_alignment_findings(observation: LabelAlignmentObservation) -> list[Do
 
 
 def _qc_suppression_findings(target: Path) -> list[DoctorFinding]:
-    """A tracked QC suppression or whitelist file is a per-repo suppression surface."""
+    """Report tracked live suppression files, not preserved source-history evidence."""
     tracked = subprocess.run(
         ["git", "-C", str(target), "ls-files", "-z", *(f"**/{name}" for name in QC_SUPPRESSION_FILES), *QC_SUPPRESSION_FILES],
         check=True,
@@ -770,6 +771,7 @@ def _qc_suppression_findings(target: Path) -> list[DoctorFinding]:
             remediation_commands=(f"trash {path}", "open an ai-review-ci issue with the dispatch evidence if a shared whitelist entry is needed"),
         )
         for path in sorted(set(tracked) - {""})
+        if not PurePosixPath(path).is_relative_to(QC_FROZEN_PROVENANCE_ROOT)
     ]
 
 
