@@ -57,6 +57,7 @@ PROJECT_CLOSER = {"__typename": "ProjectV2", "id": "PVT_kwDOABcdef", "title": "R
 def graphql_payload(
     *,
     number: int = 245,
+    title: str = "Post-close auditor",
     body: str = "",
     closer: dict[str, Any] | None = None,
     state: str = "CLOSED",
@@ -68,7 +69,7 @@ def graphql_payload(
     """Build the real GraphQL envelope, preserving the nullable closer."""
     issue: dict[str, Any] = {
         "number": number,
-        "title": "Post-close auditor",
+        "title": title,
         "state": state,
         "stateReason": state_reason,
         "body": body,
@@ -165,10 +166,11 @@ def commit_backend(
     message: str = "fix: implement the work",
     comments: tuple[IssueComment, ...] = (),
     number: int = 245,
+    title: str = "Post-close auditor",
 ) -> FakeBackend:
     sha = COMMIT_CLOSER["oid"]
     return FakeBackend(
-        {number: graphql_payload(number=number, body=body, closer=COMMIT_CLOSER)},
+        {number: graphql_payload(number=number, title=title, body=body, closer=COMMIT_CLOSER)},
         commits={sha: CommitSummary(message=message)},
         commit_files={sha: files},
         comments={number: comments},
@@ -205,6 +207,55 @@ FULL_FILES = (
             "+def audit_closures():\n"
             "+    # reconcile every closed issue against the closer diff\n"
             "+    # reopen with a ledger when coverage is partial\n"
+        ),
+    ),
+)
+
+# Real issue body and commit patch from #555 (commit b94030f).  The body has no
+# Markdown ask heading; its acceptance standard is introduced by a mid-paragraph
+# ``Acceptance:`` marker and the commit closes the issue with a code patch.
+LEAN_BODY = (
+    "The actual staged checker at 116cf0ae rejects both independently reproduced files from "
+    "dzackgarza/lean-categories#77 at line 1, their unchanged complete Apache 2.0 legal notices. "
+    "The same lexer classifies Lean `/-! ... -/` module documentation as ordinary Comment tokens, "
+    "despite Lean treating it as syntax: "
+    "https://lean-lang.org/doc/reference/latest/Source-Files-and-Modules/ and "
+    "https://github.com/leanprover/lean4/blob/master/src/Lean/Parser/Command.lean (moduleDoc). The two "
+    "affected files contain both module documentation and genuine ordinary comments; the latter must "
+    "still be rejected. Acceptance: use real staged Git repositories and the normal pre-commit "
+    "boundary; recognize the exact complete already-tracked unchanged structured legal notice, reject "
+    "additions/edits/spoofs and adjacent ordinary comments, recognize the complete lexer-confirmed "
+    "module docstring including balanced nesting without granting an exemption to ordinary comments, "
+    "preserve staged/unstaged separation and all existing negative cases. Reproduce the actual "
+    "downstream files and show that subsequent ordinary comment findings are not exempted. No "
+    "consumer-side bypass or blanket Lean exemption. Reviewer owns the repair as a prerequisite of #77."
+)
+LEAN_TITLE = "Staged comment checker rejects Lean module documentation and existing Apache legal notices"
+LEAN_MESSAGE = (
+    "fix: recognize Lean documentation syntax and unchanged Apache notices\n"
+    "\n"
+    "Closes #555. Lean module documentation is syntax rather than whitespace; the generic lexer "
+    "reports it as comments. Recognize complete balanced documentation at its actual lexer opener, "
+    "and reuse unchanged_legal_notice for the complete leading Apache notice. The real staged files "
+    "from lean-categories#77 now reject genuine ordinary comments at lines 311 and 560 instead of "
+    "their license and documentation. Original red regression now passes all ten cases."
+)
+LEAN_FILES = (
+    DiffFile(
+        path="scripts/check_staged_comments.py",
+        status="modified",
+        patch=(
+            "+LEAN_APACHE_NOTICE = re.compile(\n"
+            '+    r"\\A/-\\n"\n'
+            '+    r"Copyright \\(c\\) \\d{4} [^/\\n]+\\. All rights reserved\\.\\n"\n'
+            '+    r"Released under Apache 2\\.0 license as described in the file LICENSE\\.\\n"\n'
+            '+    r"-/(?=\\n|$)"\n'
+            "+)\n"
+            "+def lean_module_doc_end(source: str, offset: int) -> int:\n"
+            '+    """Recognize balanced Lean module documentation at a lexer-confirmed opener."""\n'
+            '+    if not source.startswith("/-!", offset):\n'
+            "+        return offset\n"
+            '+        is_lean = path.suffix == ".lean"\n'
         ),
     ),
 )
@@ -391,6 +442,96 @@ def test_absorbed_history_without_ask_sections_is_excluded_from_fallback() -> No
     asks = extract_asks(body)
 
     assert all("old_thing" not in ask.text for ask in asks)
+
+
+def test_mid_paragraph_acceptance_marker_is_the_active_ask() -> None:
+    body = (
+        "The checker reported the wrong thing and the narrative explains why.\n\n"
+        "Acceptance: preserve the leading notice and reject ordinary comments. "
+        "Plan: implement it in the checker.\n"
+    )
+
+    asks = extract_asks(body, title="Preserve the notice")
+
+    assert [ask.text for ask in asks] == ["preserve the leading notice and reject ordinary comments."]
+    assert asks[0].source == "Acceptance"
+
+
+def test_title_is_the_ask_when_no_acceptance_marker_exists() -> None:
+    body = "## Observed\n\nNarrative only.\n\n## Candidate mechanisms\n\n1. `first_cause`\n2. `second_cause`\n"
+
+    asks = extract_asks(body, title="Fix the observed failure")
+
+    assert [ask.text for ask in asks] == ["Fix the observed failure"]
+    assert asks[0].source == "title"
+
+
+def test_bot_footer_is_not_an_ask() -> None:
+    body = (
+        "## Requirements\n\n"
+        "- Implement `widget_parser`.\n\n"
+        "🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"
+    )
+
+    asks = extract_asks(body, title="Implement the widget parser")
+
+    assert [ask.text for ask in asks] == ["Implement `widget_parser`."]
+
+
+def test_narrative_body_without_ask_section_audits_the_title() -> None:
+    body = (
+        "## Observed\n\nThe widget parser rejected a valid tag.\n\n"
+        "## Candidate mechanisms\n\n1. `parse_tag`\n"
+    )
+    files = (
+        DiffFile(
+            path="src/widget/parser.py",
+            status="modified",
+            patch="+def parse_tag(source):\n+    return source\n",
+        ),
+    )
+    backend = commit_backend(
+        body=body,
+        files=files,
+        title="Fix the widget parser",
+        message="fix: parse valid widget tags",
+    )
+
+    outcome = audit_one(backend, REPOSITORY, 245)
+
+    assert outcome.action == "comment", outcome.reason
+    assert "all 1 ask(s) covered" in outcome.reason
+
+
+def test_unanchored_ask_with_unrelated_diff_reopens() -> None:
+    body = "## Acceptance\n\n- Support the widget renderer and the gadget parser.\n"
+    files = (
+        DiffFile(
+            path="README.md",
+            status="modified",
+            patch="+This paragraph only mentions support in passing.\n",
+        ),
+    )
+    backend = commit_backend(body=body, files=files)
+
+    outcome = audit_one(backend, REPOSITORY, 245)
+
+    assert outcome.action == "reopen", outcome.reason
+    assert backend.reopened == [245]
+    ledger = backend.posted[0][1]
+    assert "| partial |" in ledger
+
+
+def test_observed_lean_closure_is_confirmed_not_reopened() -> None:
+    backend = commit_backend(body=LEAN_BODY, files=LEAN_FILES, message=LEAN_MESSAGE, title=LEAN_TITLE)
+
+    outcome = audit_one(backend, REPOSITORY, 245)
+
+    assert outcome.action == "comment", outcome.reason
+    assert backend.reopened == []
+    confirmation = backend.posted[0][1]
+    assert "coverage confirmed" in confirmation
+    assert "| done |" in confirmation
 
 
 def test_repeated_confirmation_run_is_idempotent() -> None:
