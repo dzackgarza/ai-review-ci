@@ -408,7 +408,7 @@ def audit_one(backend: AuditBackend, repository: str, number: int, *, dry_run: b
     excluded = exclusion_reason(issue)
     if excluded is not None:
         return AuditOutcome(issue=number, action="skip", reason=excluded)
-    asks = extract_asks(issue.body)
+    asks = extract_asks(issue.body, issue.title)
     if not asks:
         return AuditOutcome(issue=number, action="skip", reason="no verbatim asks; trivial closure")
     provenance, files, message = resolve_evidence(backend, repository, issue, event)

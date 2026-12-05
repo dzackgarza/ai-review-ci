@@ -53,6 +53,33 @@ _REQUIREMENT_MARKERS = (
     "what to do",
     "criteria",
 )
+_SECTION_LABELS = (
+    r"Acceptance(?: [Cc]riteria)?|Required outcome|Definition of done|Done when|Success criteria|"
+    r"Requirement|Requirements|Required|Fix|Scope|Implementation|Task|Tasks|Deliverable|Deliverables|"
+    r"What to do|Plan|Checklist|Problem|Observed|Cause|Impact|Evidence|Proof|Repro|Reproduction|"
+    r"Related|Background|Context|Summary|Design|Expected [Bb]ehavior|Actual [Bb]ehavior|Note|Notes"
+)
+_INLINE_SECTION_RE = re.compile(
+    r"^\s*(?:\*\*)?(?P<label>" + _SECTION_LABELS + r")(?:\*\*)?:\s*(?P<rest>.*\S)?\s*$",
+    re.IGNORECASE,
+)
+_INLINE_ACCEPTANCE_RE = re.compile(
+    r"(?<![A-Za-z0-9_])(?P<label>"
+    r"Acceptance(?: criteria)?|Required outcome|Definition of done|Done when|Success criteria|Requirements?"
+    r")\s*:\s*",
+    re.IGNORECASE,
+)
+# A following inline section label ends the acceptance text on the same line.
+_NEXT_SECTION_RE = re.compile(
+    r"(?<![A-Za-z0-9_])(?:\*\*)?(?:" + _SECTION_LABELS + r")(?:\*\*)?\s*:\s*",
+    re.IGNORECASE,
+)
+# Trailers and bot footers are provenance, not asks, even inside a requirements
+# section.
+_NOISE_RE = re.compile(
+    r"^\s*(?:🤖|<!--|(?:co-authored-by|signed-off-by|reviewed-by|generated with)\b)",
+    re.IGNORECASE,
+)
 
 _STOP_WORDS = frozenset(
     {
@@ -231,8 +258,10 @@ def _append_continuation(items: list[tuple[str, str]], line: str) -> None:
 def _collect_items(lines: list[str]) -> list[tuple[str, str]]:
     """Collect bullet, numbered, and paragraph asks with their section source.
 
-    Absorbed blocks are appended history from issues that are already closed,
-    so everything from an ``## Absorbed`` heading onward is excluded.
+    Sections may be Markdown headings or inline labels such as ``Acceptance:``
+    on their own line, or a mid-paragraph ``Acceptance:`` marker.  Absorbed
+    blocks are appended history from issues that are already closed, so
+    everything from an ``## Absorbed`` heading onward is excluded.
     """
     items: list[tuple[str, str]] = []
     section_source = "body"
@@ -247,6 +276,20 @@ def _collect_items(lines: list[str]) -> list[tuple[str, str]]:
                 items.append((section_source, text))
         paragraph.clear()
 
+    def start_section(label: str, rest: str) -> None:
+        nonlocal section_source, section_kind
+        flush_paragraph()
+        section_source = label.strip()
+        section_kind = _section_kind(section_source)
+        if section_kind is not None and rest.strip():
+            paragraph.append(rest.strip())
+
+    def trim_rest(rest: str) -> str:
+        following = _NEXT_SECTION_RE.search(rest)
+        if following is not None:
+            rest = rest[: following.start()].rstrip()
+        return rest
+
     for raw_line in lines:
         line = raw_line.rstrip()
         if _FENCE_RE.match(line):
@@ -254,6 +297,9 @@ def _collect_items(lines: list[str]) -> list[tuple[str, str]]:
             flush_paragraph()
             continue
         if in_fence:
+            continue
+        if _NOISE_RE.match(line):
+            flush_paragraph()
             continue
         heading = _HEADING_RE.match(line)
         if heading is not None:
@@ -272,6 +318,17 @@ def _collect_items(lines: list[str]) -> list[tuple[str, str]]:
             if section_kind is not None:
                 items.append((section_source, bullet.group(2).strip()))
             continue
+        inline = _INLINE_SECTION_RE.match(line)
+        if inline is not None:
+            start_section(inline.group("label"), trim_rest(inline.group("rest") or ""))
+            continue
+        marker = _INLINE_ACCEPTANCE_RE.search(line)
+        if marker is not None:
+            prefix = line[: marker.start()].strip()
+            if prefix and section_kind is not None:
+                paragraph.append(prefix)
+            start_section(marker.group("label"), trim_rest(line[marker.end() :]))
+            continue
         if line.startswith((" ", "\t")) and items and not paragraph:
             _append_continuation(items, line)
             continue
@@ -282,40 +339,17 @@ def _collect_items(lines: list[str]) -> list[tuple[str, str]]:
     return items
 
 
-def _fallback_items(lines: list[str]) -> list[tuple[str, str]]:
-    """Use explicit lists anywhere, then body paragraphs, when no section exists."""
-    items: list[tuple[str, str]] = []
-    in_fence = False
-    for raw_line in lines:
-        line = raw_line.rstrip()
-        if _FENCE_RE.match(line):
-            in_fence = not in_fence
-            continue
-        if in_fence:
-            continue
-        heading = _HEADING_RE.match(line)
-        if heading is not None and _ABSORBED_RE.match(heading.group(2).strip()):
-            break
-        bullet = _BULLET_RE.match(line) or _NUMBERED_RE.match(line)
-        if bullet is not None:
-            items.append(("body", bullet.group(2).strip()))
-    if items:
-        return items
-    paragraphs: list[str] = []
-    current: list[str] = []
-    for raw_line in lines:
-        line = raw_line.rstrip()
-        heading = _HEADING_RE.match(line)
-        if heading is not None and _ABSORBED_RE.match(heading.group(2).strip()):
-            break
-        if line.strip():
-            current.append(line.strip())
-        elif current:
-            paragraphs.append(" ".join(current))
-            current = []
-    if current:
-        paragraphs.append(" ".join(current))
-    return [("body", text) for text in paragraphs if len(_WORD_RE.findall(text)) >= 3]
+def _fallback_items(title: str) -> list[tuple[str, str]]:
+    """Use the issue title when the body declares no ask section.
+
+    Problem, evidence, and candidate-mechanism narratives are not asks.  Using
+    their lists as the acceptance standard made the auditor reopen closures
+    that the closer's diff had actually satisfied.
+    """
+    text = title.strip()
+    if text and len(_WORD_RE.findall(text)) >= 2:
+        return [("title", text)]
+    return []
 
 
 def _deduplicate(items: list[tuple[str, str]]) -> list[tuple[str, str]]:
@@ -330,18 +364,18 @@ def _deduplicate(items: list[tuple[str, str]]) -> list[tuple[str, str]]:
     return unique
 
 
-def extract_asks(body: str) -> tuple[Ask, ...]:
+def extract_asks(body: str, title: str = "") -> tuple[Ask, ...]:
     """Extract the issue's verbatim asks from requirements and acceptance sections.
 
     Absorbed blocks (``## Absorbed: ...``) are appended history from issues that
     are already closed, so they are excluded from the active acceptance
-    standard.  An issue with no explicit ask sections still gets one
-    paragraph-level ask so a terse work unit is not silently treated as trivial.
+    standard.  When the body declares no ask section, the issue title is the
+    ask; a body with no content at all is trivial and yields no asks.
     """
     lines = body.splitlines()
     items = _collect_items(lines)
-    if not items:
-        items = _fallback_items(lines)
+    if not items and body.strip():
+        items = _fallback_items(title)
     asks: list[Ask] = []
     for index, (source, text) in enumerate(_deduplicate(items), start=1):
         asks.append(Ask(ask_id=f"A{index}", text=text, source=source))
@@ -390,6 +424,14 @@ def _classification(ask: Ask, corpus: str, files: tuple[DiffFile, ...]) -> Cover
 
     A binary file has no textual patch to reconcile, so its path is still used
     as real evidence that the closer touched the expected asset.
+
+    Anchored asks (backticked code, paths, identifiers) are precise: every
+    anchor must appear in the closer for ``done``.  Prose asks cannot repeat
+    their acceptance vocabulary verbatim in code, so a long acceptance
+    paragraph is covered when the closer shares at least three of its
+    distinctive words and at least a fifth of them.  Requiring more reopened
+    real closures whose acceptance prose names evidence the diff cannot spell
+    (for example "use real staged Git repositories").
     """
     if not files:
         return Coverage(ask=ask, classification="unverified", evidence=("no attributable closer diff",))
@@ -413,7 +455,9 @@ def _classification(ask: Ask, corpus: str, files: tuple[DiffFile, ...]) -> Cover
     ratio = len(matched_words) / len(words) if words else 0.0
     if len(matched_words) >= 2 and ratio >= 0.6:
         return Coverage(ask=ask, classification="done", evidence=evidence)
-    if len(matched_words) >= 1 and ratio >= 0.25:
+    if len(matched_words) >= 3 and ratio >= 0.2:
+        return Coverage(ask=ask, classification="done", evidence=evidence)
+    if len(matched_words) >= 1:
         return Coverage(ask=ask, classification="partial", evidence=evidence)
     return Coverage(ask=ask, classification="untouched", evidence=evidence)
 
