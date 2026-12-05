@@ -36,6 +36,24 @@ def test_lexical_diff_gate_blocks_added_suppression_and_ignores_context() -> Non
     assert gates.lexical_diff_findings(diff) == ["src/app.py:2: no-coverage-pragma: POLICY.NO_QC_SILENCING"]
 
 
+def test_lexical_diff_gate_keeps_text_findings_beside_non_utf8_binary_payload() -> None:
+    coverage_marker = "# pragma: no cov" + "er"
+    payload = (
+        b"diff --git a/assets/font.woff b/assets/font.woff\n"
+        b"index 1111111..2222222 100644\n"
+        b"Binary files a/assets/font.woff and b/assets/font.woff differ\n"
+        b"diff --git a/src/app.py b/src/app.py\n"
+        b"--- a/src/app.py\n"
+        b"+++ b/src/app.py\n"
+        b"@@ -0,0 +1,1 @@\n"
+        + f"+pass  {coverage_marker}\n".encode()
+        + b"\xe0\xff\xfe vendored binary bytes\n"
+    )
+    diff = payload.decode("utf-8", errors="surrogateescape")
+
+    assert gates.lexical_diff_findings(diff) == ["src/app.py:1: no-coverage-pragma: POLICY.NO_QC_SILENCING"]
+
+
 def test_bypass_diff_rules_block_only_added_bypass_markers() -> None:
     coverage_marker = "# pragma: no cov" + "er"
     diff = f"""diff --git a/src/app.py b/src/app.py

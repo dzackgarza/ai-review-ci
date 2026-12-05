@@ -600,6 +600,55 @@ def test_comment_reference_is_independently_attributable_evidence() -> None:
     assert "single independently attributable reference" in confirmation
 
 
+def test_null_closer_comment_reference_uses_the_same_per_ask_standard() -> None:
+    body = "## Requirements\n\n- Implement `audit_closures` and `missing_widget`.\n"
+    comments = (
+        IssueComment(
+            created_at="2026-12-03T10:00:00Z",
+            body="Implemented in https://github.com/dzackgarza/ai-review-ci/pull/552",
+        ),
+    )
+    files = (
+        DiffFile(
+            path="src/ai_review_ci/issue_close_audit.py",
+            status="modified",
+            patch="+def audit_closures():\n+    ...\n",
+        ),
+    )
+    backend = FakeBackend(
+        {245: graphql_payload(body=body, closer=None)},
+        pull_requests={552: PullRequestSummary(title=PR_CLOSER["title"], merged_at=PR_CLOSER["mergedAt"])},
+        pull_request_files={552: files},
+        comments={245: comments},
+    )
+
+    outcome = audit_one(backend, REPOSITORY, 245)
+
+    assert outcome.action == "reopen"
+    assert backend.reopened == [245]
+    ledger = backend.posted[0][1]
+    assert "single independently attributable reference" in ledger
+    assert "| partial |" in ledger
+
+
+def test_ambiguous_comment_references_leave_every_ask_unverified() -> None:
+    body = "## Requirements\n\n- Implement `audit_closures`.\n"
+    comments = (
+        IssueComment(created_at="2026-12-03T10:00:00Z", body="See https://github.com/dzackgarza/ai-review-ci/pull/1"),
+        IssueComment(created_at="2026-12-03T11:00:00Z", body="Or https://github.com/dzackgarza/ai-review-ci/pull/2"),
+    )
+    backend = FakeBackend({245: graphql_payload(body=body, closer=None)}, comments={245: comments})
+
+    outcome = audit_one(backend, REPOSITORY, 245)
+
+    assert outcome.action == "reopen"
+    ledger = backend.posted[0][1]
+    assert "`ClosedEvent.closer` is null" in ledger
+    assert "| unverified |" in ledger
+    assert "pull/1" not in ledger
+    assert "pull/2" not in ledger
+
+
 def test_ambiguous_comment_references_are_not_guessed() -> None:
     comments = (
         IssueComment(created_at="2026-12-03T10:00:00Z", body="See https://github.com/dzackgarza/ai-review-ci/pull/1"),
