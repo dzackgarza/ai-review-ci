@@ -73,6 +73,30 @@ LEAN_APACHE_NOTICE = re.compile(
 )
 
 
+TYPESCRIPT_CVM_NOTICE = re.compile(
+    r"\A/\*\*\n"
+    r" \* @ignore\n"
+    r" \* BEGIN HEADER\n"
+    r" \*\n"
+    r" \* Contains: [^\n]+\n"
+    r" \* CVM-Role: [^\n]+\n"
+    r" \* Maintainer: [^\n]+\n"
+    r" \* License: GNU GPL v3\n"
+    r" \*\n"
+    r" \* Description: [^\n]+\n"
+    r"(?: \* {13,}[^\n]+\n)*"
+    r" \*\n"
+    r" \* END HEADER\n"
+    r" \*/(?=\n|$)"
+)
+
+
+def typescript_cvm_notice(source: str) -> range:
+    """Locate a complete leading CVM GPL license notice."""
+    notice = TYPESCRIPT_CVM_NOTICE.match(source)
+    return range(*notice.span()) if notice else range(0)
+
+
 def lean_apache_notice(source: str) -> range:
     """Locate the complete leading Lean Apache license notice."""
     notice = LEAN_APACHE_NOTICE.match(source)
@@ -341,6 +365,7 @@ def main() -> int:
         is_haskell = isinstance(lexer, HaskellLexer)
         is_python_source = isinstance(lexer, PythonLexer) and path.suffix == ".py"
         is_lean = path.suffix == ".lean"
+        is_typescript = path.suffix == ".ts"
         legal_notice = range(0)
         if is_haskell:
             legal_notice = unchanged_legal_notice(source, old_mode, old_blob, haskell_module_notice)
@@ -348,6 +373,8 @@ def main() -> int:
             legal_notice = unchanged_legal_notice(source, old_mode, old_blob, python_gpl_notice)
         elif is_lean:
             legal_notice = unchanged_legal_notice(source, old_mode, old_blob, lean_apache_notice)
+        elif is_typescript:
+            legal_notice = unchanged_legal_notice(source, old_mode, old_blob, typescript_cvm_notice)
         haskell_exempt_until = 0
         metadata_started = False
         tokens = lean_tokens(source) if is_lean else lexer.get_tokens_unprocessed(source)
@@ -361,6 +388,8 @@ def main() -> int:
                     haskell_exempt_until = haskell_pragma_end(source, offset)
                 if offset < haskell_exempt_until and offset + len(value) <= haskell_exempt_until:
                     continue
+            if is_typescript and legal_notice and token in Comment.Multiline and offset == legal_notice.start and offset + len(value) == legal_notice.stop:
+                continue
             if (is_python_source or is_lean) and offset in legal_notice and offset + len(value) <= legal_notice.stop:
                 continue
             if offset == metadata.start:
