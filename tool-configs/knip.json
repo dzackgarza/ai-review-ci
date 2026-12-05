@@ -126,6 +126,7 @@
     "pandoc",
     "pgrep",
     "just",
+    "uvx",
     "kitty",
     "notify-send",
     "Xvfb",
