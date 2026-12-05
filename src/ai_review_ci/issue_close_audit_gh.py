@@ -18,6 +18,7 @@ from typing import Any, Literal, Protocol
 from pydantic import BaseModel, ConfigDict
 
 from ai_review_ci.issue_close_audit import (
+    MARKER_PREFIX,
     AuditOutcome,
     ClosureEvent,
     DiffFile,
@@ -332,6 +333,8 @@ def comment_reference(comments: tuple[IssueComment, ...], repository: str, close
     """
     references: set[tuple[str, str, str]] = set()
     for comment in comments:
+        if MARKER_PREFIX in comment.body:
+            continue
         if closed_at and comment.created_at and comment.created_at > closed_at:
             continue
         references.update(_reference_provenance(comment.body, repository))
@@ -355,7 +358,7 @@ def resolve_evidence(
             commit_summary = backend.commit(repository, provenance.identifier)
             files = backend.commit_files(repository, provenance.identifier)
         except SourceNotFound:
-            return Provenance(kind="none", repository=repository, detail="closing commit no longer resolves"), (), ""
+            return provenance.model_copy(update={"kind": "none", "detail": "closing commit no longer resolves"}), (), ""
         return (
             provenance.model_copy(update={"repository": repository, "detail": first_line(commit_summary.message)}),
             files,
@@ -365,10 +368,10 @@ def resolve_evidence(
         try:
             pr_summary = backend.pull_request(provenance.repository or repository, int(provenance.identifier))
             if pr_summary.merged_at is None:
-                return Provenance(kind="none", repository=repository, detail="pull request was not merged"), (), ""
+                return provenance.model_copy(update={"kind": "none", "detail": "pull request was not merged"}), (), ""
             files = backend.pull_request_files(provenance.repository or repository, int(provenance.identifier))
         except SourceNotFound:
-            return Provenance(kind="none", repository=repository, detail="closing pull request no longer resolves"), (), ""
+            return provenance.model_copy(update={"kind": "none", "detail": "closing pull request no longer resolves"}), (), ""
         return (
             provenance.model_copy(update={"detail": pr_summary.title}),
             files,
@@ -381,7 +384,7 @@ def resolve_evidence(
         if reference.kind == "pull_request":
             pr_summary = backend.pull_request(repository, int(reference.identifier))
             if pr_summary.merged_at is None:
-                return Provenance(kind="none", repository=repository, detail="comment-referenced pull request was not merged"), (), ""
+                return reference.model_copy(update={"kind": "none", "detail": "comment-referenced pull request was not merged"}), (), ""
             return (
                 reference.model_copy(update={"detail": f"{pr_summary.title} (referenced by issue comment)"}),
                 backend.pull_request_files(repository, int(reference.identifier)),
@@ -394,7 +397,7 @@ def resolve_evidence(
             commit_summary.message,
         )
     except SourceNotFound:
-        return Provenance(kind="none", repository=repository, detail="comment reference no longer resolves"), (), ""
+        return reference.model_copy(update={"kind": "none", "detail": "comment reference no longer resolves"}), (), ""
 
 
 def audit_one(backend: AuditBackend, repository: str, number: int, *, dry_run: bool = False) -> AuditOutcome:

@@ -504,6 +504,13 @@ def _provenance_line(event: ClosureEvent) -> str:
     elif provenance.kind == "pull_request":
         line = f"Closed as completed by pull request #{provenance.identifier} ({provenance.url})."
     else:
+        if provenance.url:
+            source = "pull request" if "/pull/" in provenance.url else "commit"
+            return (
+                f"The implementation source named for this closure ({source} {provenance.identifier}, "
+                f"{provenance.url}) did not yield an attributable diff ({provenance.detail}). The auditor did "
+                "not invent a diff and recorded every ask as unverified."
+            )
         non_code = f" or a non-code closer ({provenance.detail})" if provenance.detail else ""
         return (
             f"The `issues.closed` event at {event.created_at or 'an unknown time'} by @{event.actor or 'unknown'} "

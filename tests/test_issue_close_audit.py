@@ -345,6 +345,8 @@ def test_missing_closing_commit_is_unverified_and_does_not_crash() -> None:
     assert outcome.action == "reopen"
     ledger = backend.posted[0][1]
     assert "closing commit no longer resolves" in ledger
+    assert "implementation source named for this closure (commit" in ledger
+    assert "`ClosedEvent.closer` is null" not in ledger
     assert "| unverified |" in ledger
 
 
@@ -357,6 +359,24 @@ def test_missing_closing_pull_request_is_unverified_and_does_not_crash() -> None
     assert outcome.action == "reopen"
     ledger = backend.posted[0][1]
     assert "closing pull request no longer resolves" in ledger
+    assert "implementation source named for this closure (pull request 552" in ledger
+    assert "`ClosedEvent.closer` is null" not in ledger
+    assert "| unverified |" in ledger
+
+
+def test_unmerged_closing_pull_request_is_unverified_and_named() -> None:
+    body = "## Requirements\n\n- Implement `reconcile_closer`.\n"
+    backend = FakeBackend(
+        {245: graphql_payload(body=body, closer=PR_CLOSER)},
+        pull_requests={PR_CLOSER["number"]: PullRequestSummary(title=PR_CLOSER["title"], merged_at=None)},
+    )
+
+    outcome = audit_one(backend, REPOSITORY, 245)
+
+    assert outcome.action == "reopen"
+    ledger = backend.posted[0][1]
+    assert "pull request was not merged" in ledger
+    assert "implementation source named for this closure (pull request 552" in ledger
     assert "| unverified |" in ledger
 
 
@@ -600,6 +620,16 @@ def test_comment_reference_after_closure_is_ignored() -> None:
     )
 
     assert comment_reference(comments, REPOSITORY, CLOSED_AT) is None
+
+
+def test_auditor_own_ledger_is_not_evidence_for_a_null_closure() -> None:
+    marker = audit_marker("reopen", f"commit:{COMMIT_CLOSER['oid']}")
+    ledger = f"{marker}\n## Post-close closure audit: reopened\n\nClosed as completed by commit `{COMMIT_CLOSER['oid']}` ({COMMIT_CLOSER['url']})."
+    comments = (IssueComment(created_at="2026-12-03T10:00:00Z", body=ledger),)
+
+    reference = comment_reference(comments, REPOSITORY, CLOSED_AT)
+
+    assert reference is None
 
 
 def test_binary_patch_bytes_do_not_crash() -> None:
