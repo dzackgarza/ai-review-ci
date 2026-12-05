@@ -369,11 +369,16 @@ def extract_asks(body: str, title: str = "") -> tuple[Ask, ...]:
 
     Absorbed blocks (``## Absorbed: ...``) are appended history from issues that
     are already closed, so they are excluded from the active acceptance
-    standard.  When the body declares no ask section, the issue title is the
-    ask; a body with no content at all is trivial and yields no asks.
+    standard.  When the issue declares acceptance criteria, those criteria are
+    the asks; design sketches and requirement notes are context.  When the body
+    declares no ask section, the issue title is the ask; a body with no content
+    at all is trivial and yields no asks.
     """
     lines = body.splitlines()
     items = _collect_items(lines)
+    acceptance = [item for item in items if _section_kind(item[0]) == "acceptance"]
+    if acceptance:
+        items = acceptance
     if not items and body.strip():
         items = _fallback_items(title)
     asks: list[Ask] = []

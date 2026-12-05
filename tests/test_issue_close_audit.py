@@ -466,6 +466,24 @@ def test_title_is_the_ask_when_no_acceptance_marker_exists() -> None:
     assert asks[0].source == "title"
 
 
+def test_acceptance_criteria_take_precedence_over_design_sketch() -> None:
+    body = (
+        "## Fix (design sketch — needs scoping)\n\n"
+        "Fetch the closer and reconcile the diff.\n\n"
+        "## Acceptance criteria (initial)\n\n"
+        "- Every closure gets a comment or a reopen ledger.\n"
+        "- Not-planned and duplicate closures are untouched.\n"
+    )
+
+    asks = extract_asks(body, title="Post-close auditor")
+
+    assert [ask.text for ask in asks] == [
+        "Every closure gets a comment or a reopen ledger.",
+        "Not-planned and duplicate closures are untouched.",
+    ]
+    assert {ask.source for ask in asks} == {"Acceptance criteria (initial)"}
+
+
 def test_bot_footer_is_not_an_ask() -> None:
     body = (
         "## Requirements\n\n"
