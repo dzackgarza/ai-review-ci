@@ -263,7 +263,7 @@ def test_sage_mypy_excludes_imported_archive_diagnostics(tmp_path: Path, mixed: 
         "value: int = historical() + active() + archived_value\n"
     )
     if mixed:
-        (tmp_path / "extra.sage").write_text("other: int = 1\n")
+        (tmp_path / "extra.sage").write_text("other: int = 1r\n")
     git(tmp_path, "init", "-q")
     git(tmp_path, "add", ".")
     git(tmp_path, "commit", "-qm", "fixture")
@@ -287,7 +287,7 @@ def test_sage_mypy_excludes_imported_archive_diagnostics(tmp_path: Path, mixed: 
     )
     git(tmp_path, "add", "caller.py")
     if mixed:
-        (tmp_path / "extra.sage").write_text("other: int = 2\n")
+        (tmp_path / "extra.sage").write_text("other: int = 2r\n")
         git(tmp_path, "add", "extra.sage")
     active.write_text('def active() -> int:\n    return "active debt"\n')
     broken = subprocess.run(
