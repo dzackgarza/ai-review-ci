@@ -203,11 +203,7 @@ FULL_FILES = (
     DiffFile(
         path="src/ai_review_ci/issue_close_audit.py",
         status="added",
-        patch=(
-            "+def audit_closures():\n"
-            "+    # reconcile every closed issue against the closer diff\n"
-            "+    # reopen with a ledger when coverage is partial\n"
-        ),
+        patch=("+def audit_closures():\n+    # reconcile every closed issue against the closer diff\n+    # reopen with a ledger when coverage is partial\n"),
     ),
 )
 
@@ -422,14 +418,7 @@ def test_issue_without_asks_is_trivial_and_skipped() -> None:
 
 
 def test_absorbed_history_is_not_part_of_the_acceptance_standard() -> None:
-    body = (
-        "## Acceptance criteria\n\n"
-        "- Ship `audit_closures`.\n"
-        "\n"
-        "## Absorbed: unrelated work (#1)\n\n"
-        "## Acceptance Criteria\n\n"
-        "- Implement `unrelated_history_gate`.\n"
-    )
+    body = "## Acceptance criteria\n\n- Ship `audit_closures`.\n\n## Absorbed: unrelated work (#1)\n\n## Acceptance Criteria\n\n- Implement `unrelated_history_gate`.\n"
 
     asks = extract_asks(body)
 
@@ -485,11 +474,7 @@ def test_acceptance_criteria_take_precedence_over_design_sketch() -> None:
 
 
 def test_bot_footer_is_not_an_ask() -> None:
-    body = (
-        "## Requirements\n\n"
-        "- Implement `widget_parser`.\n\n"
-        "🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"
-    )
+    body = "## Requirements\n\n- Implement `widget_parser`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"
 
     asks = extract_asks(body, title="Implement the widget parser")
 
@@ -497,10 +482,7 @@ def test_bot_footer_is_not_an_ask() -> None:
 
 
 def test_narrative_body_without_ask_section_audits_the_title() -> None:
-    body = (
-        "## Observed\n\nThe widget parser rejected a valid tag.\n\n"
-        "## Candidate mechanisms\n\n1. `parse_tag`\n"
-    )
+    body = "## Observed\n\nThe widget parser rejected a valid tag.\n\n## Candidate mechanisms\n\n1. `parse_tag`\n"
     files = (
         DiffFile(
             path="src/widget/parser.py",

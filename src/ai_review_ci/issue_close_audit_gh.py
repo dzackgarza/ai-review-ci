@@ -286,9 +286,7 @@ class GhBackend:
 
     def recently_closed(self, since: str) -> tuple[int, ...]:
         numbers: list[int] = []
-        for item in self._pages(
-            f"repos/{self.repository}/issues?state=closed&sort=updated&direction=desc&since={since}&per_page=100"
-        ):
+        for item in self._pages(f"repos/{self.repository}/issues?state=closed&sort=updated&direction=desc&since={since}&per_page=100"):
             value = _dict(item)
             if "pull_request" in value:
                 continue

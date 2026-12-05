@@ -34,9 +34,7 @@ _NUMBERED_RE = re.compile(r"^(\s*)\d+[.)]\s+(.*\S)\s*$")
 _FENCE_RE = re.compile(r"^\s*(```|~~~)")
 _WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9_-]{3,}")
 _BACKTICK_RE = re.compile(r"`([^`]+)`")
-_PATH_RE = re.compile(
-    r"(?<![\w/.-])((?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.(?:py|ts|tsx|js|jsx|mjs|cjs|md|mdx|json|ya?ml|toml|ini|cfg|just|sh|rs|sage|lean|lock))"
-)
+_PATH_RE = re.compile(r"(?<![\w/.-])((?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.(?:py|ts|tsx|js|jsx|mjs|cjs|md|mdx|json|ya?ml|toml|ini|cfg|just|sh|rs|sage|lean|lock))")
 _IDENTIFIER_RE = re.compile(r"\b[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+\b|\b[a-z]+[A-Z][A-Za-z0-9]*\b")
 
 _ABSORBED_RE = re.compile(r"^absorbed\b", re.IGNORECASE)
@@ -515,8 +513,7 @@ def _provenance_line(event: ClosureEvent) -> str:
         )
     if "referenced by issue comment" in provenance.detail:
         line += (
-            " The closure event carried no commit or pull-request closer; this source was the single "
-            "independently attributable reference in the issue's pre-closure comments."
+            " The closure event carried no commit or pull-request closer; this source was the single independently attributable reference in the issue's pre-closure comments."
         )
     return line
 
