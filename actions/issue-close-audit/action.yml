@@ -43,6 +43,7 @@ runs:
       env:
         AUDIT_INFRA_REF: ${{ inputs.infra_ref }}
       run: |
+        rm -rf "$HOME/ai-review-ci"
         git init --quiet "$HOME/ai-review-ci"
         git -C "$HOME/ai-review-ci" remote add origin https://github.com/dzackgarza/ai-review-ci.git
         git -C "$HOME/ai-review-ci" fetch --depth 1 origin "$AUDIT_INFRA_REF"
@@ -57,7 +58,6 @@ runs:
         enable-cache: false
     - name: Install auditor
       shell: bash
-      timeout-minutes: 5
       run: uv sync --locked --project "$HOME/ai-review-ci"
     - name: Reconcile closures
       shell: bash

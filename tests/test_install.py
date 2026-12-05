@@ -607,6 +607,13 @@ def test_reusable_workflows_pin_the_just_release(workflow: str) -> None:
 def test_issue_close_audit_action_is_owned_here_with_a_thin_trigger() -> None:
     action = yaml.safe_load((ROOT / "actions" / "issue-close-audit" / "action.yml").read_text())
     assert action["runs"]["using"] == "composite"
+    allowed = {"name", "id", "if", "uses", "run", "shell", "with", "env", "continue-on-error", "working-directory"}
+    for composite_step in action["runs"]["steps"]:
+        assert set(composite_step) <= allowed
+        if "run" in composite_step:
+            assert composite_step["shell"] == "bash"
+        else:
+            assert "uses" in composite_step
     assert any("audit-closures" in step.get("run", "") for step in action["runs"]["steps"])
 
     template = (ROOT / "src" / "ai_review_ci" / "templates" / "issue-close-audit.yml").read_text()
