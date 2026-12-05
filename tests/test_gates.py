@@ -45,9 +45,7 @@ def test_lexical_diff_gate_keeps_text_findings_beside_non_utf8_binary_payload() 
         b"diff --git a/src/app.py b/src/app.py\n"
         b"--- a/src/app.py\n"
         b"+++ b/src/app.py\n"
-        b"@@ -0,0 +1,1 @@\n"
-        + f"+pass  {coverage_marker}\n".encode()
-        + b"\xe0\xff\xfe vendored binary bytes\n"
+        b"@@ -0,0 +1,1 @@\n" + f"+pass  {coverage_marker}\n".encode() + b"\xe0\xff\xfe vendored binary bytes\n"
     )
     diff = payload.decode("utf-8", errors="surrogateescape")
 
