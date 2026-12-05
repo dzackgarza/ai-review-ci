@@ -595,7 +595,7 @@ def test_reusable_workflows_pin_the_just_release(workflow: str) -> None:
 
 
 def test_issue_close_audit_reusable_workflow_is_owned_here_with_a_thin_trigger() -> None:
-    reusable = yaml.safe_load((_WORKFLOWS_DIR / "_issue-close-audit.yml").read_text())
+    reusable = yaml.safe_load((ROOT / "src" / "ai_review_ci" / "templates" / "_issue-close-audit.yml").read_text())
     assert "workflow_call" in reusable[True]
     assert reusable["jobs"]["audit"]["steps"]
 

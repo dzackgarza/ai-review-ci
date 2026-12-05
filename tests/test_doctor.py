@@ -481,13 +481,17 @@ def test_doctor_reports_a_trigger_calling_a_reusable_workflow_ai_review_ci_does_
 
 def test_doctor_knows_every_reusable_workflow_ai_review_ci_provides() -> None:
     workflows = {path.name: yaml.safe_load(path.read_text()) for path in (ROOT / ".github" / "workflows").glob("*.yml")}
+    staged = {
+        path.name: yaml.safe_load(path.read_text())
+        for path in (ROOT / "src" / "ai_review_ci" / "templates").glob("_*.yml")
+    }
 
     def declares_workflow_call(data: dict[str, Any]) -> bool:
         # PyYAML's YAML 1.1 resolver maps an unquoted Actions `on` key to True.
         event = data["on"] if "on" in data else data[True]
         return isinstance(event, dict) and "workflow_call" in event
 
-    provided = {name for name, data in workflows.items() if declares_workflow_call(data)}
+    provided = {name for name, data in {**workflows, **staged}.items() if declares_workflow_call(data)}
 
     assert set(REUSABLE_WORKFLOWS) == provided
 

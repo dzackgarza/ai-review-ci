@@ -533,11 +533,19 @@ def _reusable_workflow_inputs(name: str, ref: str) -> dict[str, dict[str, object
     PyYAML's YAML 1.1 resolver treats an unquoted Actions 'on' key as True.
     """
     if ref == "main":
-        resource = files("ai_review_ci") / "reusable_workflows" / name
-        if resource.is_file():
-            text = resource.read_text(encoding="utf-8")
+        source_root = Path(__file__).resolve().parents[2]
+        candidates = (
+            files("ai_review_ci") / "reusable_workflows" / name,
+            files("ai_review_ci") / "templates" / name,
+            source_root / ".github" / "workflows" / name,
+            source_root / "src" / "ai_review_ci" / "templates" / name,
+        )
+        for candidate in candidates:
+            if candidate.is_file():
+                text = candidate.read_text(encoding="utf-8")
+                break
         else:
-            text = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / name).read_text(encoding="utf-8")
+            raise FileNotFoundError(f"ai-review-ci provides no reusable workflow {name}")
     else:
         result = subprocess.run(
             ["gh", "api", "--method", "GET", f"repos/dzackgarza/ai-review-ci/contents/.github/workflows/{name}",
