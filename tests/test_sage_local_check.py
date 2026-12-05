@@ -250,13 +250,17 @@ def test_sage_mypy_excludes_imported_archive_diagnostics(tmp_path: Path, mixed: 
     historical = archive / "historical.py"
     archive_source = 'def historical() -> int:\n    return "archive debt"\n'
     historical.write_text(archive_source)
+    historical_stub = archive / "interface.pyi"
+    stub_source = 'archived_value: int = "archive stub debt"\n'
+    historical_stub.write_text(stub_source)
     active = tmp_path / "active.py"
     active.write_text("def active() -> int:\n    return 1\n")
     caller = tmp_path / "caller.py"
     caller.write_text(
         "from computations.archives.historical import historical\n"
+        "from computations.archives.interface import archived_value\n"
         "from active import active\n"
-        "value: int = historical() + active()\n"
+        "value: int = historical() + active() + archived_value\n"
     )
     if mixed:
         (tmp_path / "extra.sage").write_text("other: int = 1\n")
@@ -276,18 +280,29 @@ def test_sage_mypy_excludes_imported_archive_diagnostics(tmp_path: Path, mixed: 
     assert clean.returncode == 0, output
     assert "Success: no issues found" in output
     assert historical.read_text() == archive_source
+    assert historical_stub.read_text() == stub_source
 
-    caller.write_text(caller.read_text() + "wrong: str = historical()\n")
+    caller.write_text(
+        caller.read_text() + "wrong: str = historical()\nwrong_stub: str = archived_value\n"
+    )
+    git(tmp_path, "add", "caller.py")
+    if mixed:
+        (tmp_path / "extra.sage").write_text("other: int = 2\n")
+        git(tmp_path, "add", "extra.sage")
     active.write_text('def active() -> int:\n    return "active debt"\n')
     broken = subprocess.run(
-        command, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=300,
+        command, cwd=tmp_path, env=env | {"QC_TIER": "development"},
+        capture_output=True, text=True, timeout=300,
     )
     output = broken.stdout + broken.stderr
     assert broken.returncode != 0, output
     assert "active.py:2: error: Incompatible return value type" in output
-    assert "caller.py:4: error: Incompatible types in assignment" in output
+    assert "caller.py:5: error: Incompatible types in assignment" in output
+    assert "caller.py:6: error: Incompatible types in assignment" in output
     assert "historical.py:" not in output
+    assert "interface.pyi:" not in output
     assert historical.read_text() == archive_source
+    assert historical_stub.read_text() == stub_source
 
 
 @pytest.mark.sage_boundary
