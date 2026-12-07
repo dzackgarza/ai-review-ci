@@ -219,7 +219,9 @@ jobs:
       - name: Fetch repository policy metadata
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh api --method GET "repos/$GITHUB_REPOSITORY/topics" > "$RUNNER_TEMP/ai-review-ci-repository-topics.json"
+        run: |
+          gh api --method GET "repos/$GITHUB_REPOSITORY/topics" > "$RUNNER_TEMP/ai-review-ci-repository-topics.json"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100" --jq '.[] | select(has("pull_request") | not) | [.number,.state] | @tsv' > "$RUNNER_TEMP/ai-review-ci-issue-states.tsv"
       - name: Run QC tier
         run: |
           printf 'export DIRENV_CONFIGURED_CORRECTLY=1\n' > "$HOME/.envrc"
