@@ -2,67 +2,73 @@
 
 ## Intended result
 
-Returned PR feedback is handled by one progressively disclosed, thread-local state machine.
-Every substantive finding is independently dispositioned against exact policy or sourced
-facts, remediated from a first-principles specification when necessary, answered on its
-originating GitHub surface, and resolved only after committed proof.
+Every completed, non-trivial issue closure in a wired repository is reconciled against the
+closer's actual diff. The issue's verbatim acceptance asks are classified per ask, and the
+closure either gets a coverage-confirming comment or is reopened with a deterministic
+done/partial/untouched ledger. The closer can be a keyword-closing commit, a merged pull
+request, or a closure with no `ClosedEvent.closer` (for example `gh issue close`,
+project-driven closure, or a cross-machine closure).
 
 ## Scope
 
-- Included: the canonical pr-feedback-triage skill tree; collection and resumable state;
-  thread-reply evidence gates; policy/style remediation routing; integration, AGENTS,
-  template, and reviewer routes; style-guide path normalization required by the official
-  skill validator.
-- Excluded: the downstream installed-skill changes, which are claimed by
-  [dzackgarza/ai#40](https://github.com/dzackgarza/ai/pull/40).
+- Included: the `audit-closures` command, its pure decision surface, the GitHub GraphQL/diff
+  boundary, the central composite action, the thin installed trigger, and regression tests
+  over real GitHub shapes.
+- Excluded: downstream repository checkouts. Downstream repos carry only the installed
+  trigger and delegate the auditor to this repository.
 
 ## GitHub tracking
 
-- Target work unit: Closes #268.
+- Target work unit: Closes #245.
 - Milestone: Review delivery state machine.
-- Linked downstream PR: [dzackgarza/ai#40](https://github.com/dzackgarza/ai/pull/40).
+- Absorbed contracts: #239, #270, #286 (their review/annotation, thread-resolution, and
+  deterministic-diff surfaces were retired upstream; the live non-UTF-8 diff boundary is
+  covered by this branch's regression test).
 
 ## Claim map
 
-- [x] **One progressive state machine**
-  - The entrypoint routes collection, disposition, investigation, pending-item resume,
-    remediation, thread reply/resolution, and convergence to one-level cards.
-  - Git integration, AGENTS guidance, templates, and review guidance route to the skill
-    instead of restating it.
-- [x] **Thread-local auditable disposition**
-  - Policy-governed findings require exact POLICY codes; factual or contract-only
-    findings require explicit sourced basis.
-  - Accepted and modified findings require committed remediation and owned-boundary proof.
-  - Rejected, duplicate, outdated, and minor-debt dispositions require their own evidence.
-  - Top-level ledgers and tracked review logs are not accepted as thread evidence.
-- [x] **Resumable collection and convergence**
-  - Stable identities cover formal reviews, inline threads, top-level comments, check
-    annotations, linked issues, and update-in-place bot comments.
-  - NEW, RE-RAISED, OPEN-PENDING, and CLOSED remain distinct collection states.
-  - Zero unresolved inline threads alone cannot satisfy whole-PR convergence.
-- [x] **Downstream installation**
-  - The linked draft PR removes the authoritative duplicate, installs this skill by
-    symlink, and keeps only a thin A/B/C harness adapter.
+- [x] **Reconcile every completed closure per ask**
+  - `extract_asks` prefers explicit acceptance criteria, falls back to requirements, and
+    ignores absorbed history and bot footers.
+  - `classify_asks` marks each ask `done`, `partial`, `untouched`, or `unverified` against
+    the closer's commit message, paths, and patches.
+  - All asks covered -> coverage-confirming comment. Any ask not covered -> deterministic
+    ledger plus reopen.
+- [x] **Handle the null / non-code closer without inventing a diff**
+  - `ClosedEvent.closer` is parsed as nullable; `Commit`, `PullRequest`, and `ProjectV2`
+    shapes are discriminated.
+  - A null/non-code closer uses exactly one independently attributable commit or pull-request
+    reference found in the issue's pre-closure comments.
+  - With no unambiguous reference, every ask is recorded `unverified` and the issue is
+    reopened with the reason stated in the ledger. No fabricated commit or PR is reported.
+- [x] **Exclude non-action closures and stay idempotent**
+  - `NOT_PLANNED` and `DUPLICATE` state reasons and duplicate/not-planned labels are skipped.
+  - A closure identity already audited as comment/reopen is not re-emitted; a reopen that
+    did not stick is retried without a duplicate ledger.
+- [x] **Own the workflow configuration centrally**
+  - `actions/issue-close-audit/action.yml` is a composite action in this repository.
+  - `install` writes only the thin downstream trigger (`issues.closed`, hourly sweep, and
+    manual dispatch) that passes repository, event issue, lookback, and ref.
+- [x] **Keep the live diff boundary binary-safe**
+  - The staged-diff gate processes non-UTF-8 vendored bytes without a decode crash when text
+    findings are present in the same payload.
 
 ## Evidence
 
-- Focused gate, installer, and current-AGENTS checks: 7 passed.
-- Issue workflow checks: 6 passed.
-- Mypy: no issues in 51 source files.
-- Canonical skill validation and skill-link checks pass.
-- Live review collector after thread-local replies: 45 CLOSED, zero worklist items,
-  inline_threads_converged true.
-- Downstream post-dependency assembly: 179 installed skills accepted; Lychee reports
-  zero WikiLink errors.
-- All 45 upstream inline review threads carry canonical thread-local replies; the seven
-  previously open threads were resolved only after those replies.
+- `tests/test_issue_close_audit.py`, `tests/test_install.py`, `tests/test_doctor.py`, and
+  `tests/test_gates.py`: 142 passed, 1 deselected.
+- Live GraphQL parse against `dzackgarza/ai-review-ci`:
+  `#296` null closer -> `none`; `#555` commit `b94030f`; `#551` merged PR #552.
+- Live dry-run decisions:
+  `#296 reopen` (no attributable diff), `#555 comment` (all asks covered),
+  `#551 comment` (all asks covered).
+- The full suite's only unrelated failure is the pre-existing missing `scripts/group-exec`
+  in `tests/test_group_exec.py`.
 
 ## Policy alignment
 
 - POLICY.NO_ADMIN_COMPLETION
 - POLICY.NO_QC_SILENCING
-- POLICY.GLOBAL_QC_AUTHORITY
 - POLICY.NO_PARTIAL_SUCCESS
 
-No local override, fallback, ledger-only evidence route, or weakened proof path is
-introduced.
+No local suppression surface, fallback success route, or weakened proof path is introduced.
