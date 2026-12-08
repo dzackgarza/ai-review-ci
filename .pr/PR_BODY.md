@@ -21,9 +21,15 @@ project-driven closure, or a cross-machine closure).
 
 - Target work unit: Closes #245.
 - Milestone: Review delivery state machine.
-- Absorbed contracts: #239, #270, #286 (their review/annotation, thread-resolution, and
-  deterministic-diff surfaces were retired upstream; the live non-UTF-8 diff boundary is
-  covered by this branch's regression test).
+- Absorbed contracts: #239, #270, #286. Their named surfaces no longer exist on `main`, so
+  there is no live code path for this branch to change:
+  - #239 (`ai-review/general` stale annotations): the general review channel was deleted in
+    #382 (`37c8bd8`), and no workflow on `main` emits `ai-review/general` check runs.
+  - #270 (`thread-resolution` ledger): the gate was deleted in `14cbab4`.
+  - #286 (`check-deterministic-diff` binary crash): the checker was retired in `3560714`.
+    The live staged-diff boundary decodes with `errors="surrogateescape"`
+    (`src/ai_review_ci/gates.py`), and this branch's regression test proves text findings in
+    the same payload still reach validation beside non-UTF-8 vendored bytes.
 
 ## Claim map
 
