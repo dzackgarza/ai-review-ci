@@ -93,8 +93,14 @@ findings. This revision addresses each with an executable regression.
 
 ## Evidence
 
-- Focused regression suite: `tests/test_issue_close_audit.py`, `tests/test_install.py`,
-  `tests/test_doctor.py`, `tests/test_gates.py` -> **168 passed, 1 deselected**.
+- Focused regression suite at `56e3da8`: `tests/test_issue_close_audit.py`,
+  `tests/test_install.py`, `tests/test_doctor.py`, `tests/test_gates.py` ->
+  **168 passed, 1 deselected**.
+- Repository correctness syntax gate at `56e3da8`:
+  `DIFF_COVER_BASE=origin/main just -f justfiles/python.just -d . _python-syntax` -> exit 0 over
+  the 8 changed Python files. The remaining ruff lint/format findings in those files are
+  `debt`, not `correctness`, under `scripts/ci-triage.py`; they are retained as nonblocking
+  diagnostics rather than edited inside this implementation.
 - Full local suite: **860 passed, 23 failed, 33 deselected**. None of the 23 touch this branch's
   diff: missing `scripts/group-exec`; GitHub rate limiting in `tests/test_qc_xfail_issues.py`;
   Docker/Sage-container tests in this runner; semgrep network exceptions; and
