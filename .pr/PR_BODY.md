@@ -30,6 +30,10 @@ project-driven closure, or a cross-machine closure).
     The live staged-diff boundary decodes with `errors="surrogateescape"`
     (`src/ai_review_ci/gates.py`), and this branch's regression test proves text findings in
     the same payload still reach validation beside non-UTF-8 vendored bytes.
+  - Checked on the merged tree: `git grep -n` for `ai-review/general`,
+    `check-review-threads`, `thread-resolution`, and `check-deterministic-diff` outside
+    `archives/` returns no live code reference, so these absorbed surfaces have no
+    downstream behavior left to change.
 
 ## Claim map
 
