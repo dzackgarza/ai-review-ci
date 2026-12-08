@@ -729,7 +729,7 @@ def test_intake_only_workflow_cannot_authorize_commit(hook_source_repo: pathlib.
     subprocess.run(["git", "add", "justfile"], cwd=repo, env=git_test_env(), check=True)
     result = _run_pre_commit(hook_source_repo, repo)
     assert result.returncode != 0, result.stdout + result.stderr
-    assert "intake" in result.stderr.lower()
+    assert "native Spec Kit workflow stage" in result.stderr
 
 
 def test_push_uses_actual_fork_destination(hook_source_repo: pathlib.Path, tmp_path: pathlib.Path) -> None:

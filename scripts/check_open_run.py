@@ -24,6 +24,17 @@ def git(*args: str) -> str:
 
 
 def main() -> int:
+    native = Path.home() / "ai/spec-kit/workflows/git-stage.py"
+    protected = "github.com" in git("remote", "-v") and "dzackgarza/chat-on-steroids" in git("remote", "-v")
+    configured = subprocess.run(["git", "config", "--get", "--bool", "speckit.nativeGit"], capture_output=True, text=True).stdout.strip() == "true"
+    if len(sys.argv) > 1:
+        if sys.argv[1] != "check-push" or len(sys.argv) != 4:
+            return 1
+        if protected or configured or "dzackgarza/chat-on-steroids" in sys.argv[2] or os.environ.get("SPECKIT_GIT_RUN"):
+            return subprocess.call([sys.executable, str(native), "guard-push", *sys.argv[2:]])
+        return 0
+    if protected or configured or os.environ.get("SPECKIT_GIT_RUN"):
+        return subprocess.call([sys.executable, str(native), "guard-commit"])
     if os.environ.get("SPECKIT_TRIVIAL") == "1":
         return 0
     root = Path(git("rev-parse", "--show-toplevel").strip())
