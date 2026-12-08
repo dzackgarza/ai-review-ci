@@ -41,7 +41,8 @@ project-driven closure, or a cross-machine closure).
 
 - [x] **Reconcile every completed closure per ask**
   - `extract_asks` prefers explicit acceptance criteria, falls back to requirements, and
-    ignores absorbed history and bot footers.
+    ignores absorbed history and bot footers. A prose paragraph in a section that
+    enumerates its asks as a list is scope or ownership context, not an extra ask.
   - `classify_asks` marks each ask `done`, `partial`, `untouched`, or `unverified` against
     the closer's commit message, paths, and patches.
   - All asks covered -> coverage-confirming comment. Any ask not covered -> deterministic
@@ -68,7 +69,7 @@ project-driven closure, or a cross-machine closure).
 ## Evidence
 
 - `tests/test_issue_close_audit.py`, `tests/test_install.py`, `tests/test_doctor.py`, and
-  `tests/test_gates.py`: 144 passed, 1 deselected.
+  `tests/test_gates.py`: 146 passed, 1 deselected.
 - The real staged-diff boundary (`check_staged_bypass`) is exercised with a fake git
   payload containing a vendored non-UTF-8 binary file and a text suppression finding in
   the same diff: the boundary decodes without a crash and still reports
@@ -82,6 +83,11 @@ project-driven closure, or a cross-machine closure).
   skip` (still open). A null closer with exactly one commit URL in a pre-closure
   comment is also covered by the suite and reconciled through the same per-ask
   standard.
+- A 168-hour sweep over this repository's real closures returned 16 decisions without a
+  crash. The sweep exposed one false reopen (#563): its acceptance list is followed by a
+  scope note, which was counted as a fifth ask. The note is now excluded from the ask
+  set, and the same live sweep reports `#563 comment` (all 4 asks covered) with every
+  other decision unchanged.
 - Local full suite: 842 passed, 15 failed. None of the 15 touch this branch's diff:
   missing `scripts/group-exec` (pre-existing), Docker/Sage-container tests in this runner,
   and `tests/test_tripwire_index.py`, which fails identically on `origin/main`

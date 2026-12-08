@@ -248,9 +248,9 @@ def _section_kind(title: str) -> str | None:
     return None
 
 
-def _append_continuation(items: list[tuple[str, str]], line: str) -> None:
-    source, text = items[-1]
-    items[-1] = (source, f"{text} {line.strip()}")
+def _append_continuation(entries: list[tuple[str, str, bool]], line: str) -> None:
+    source, text, is_paragraph = entries[-1]
+    entries[-1] = (source, f"{text} {line.strip()}", is_paragraph)
 
 
 def _collect_items(lines: list[str]) -> list[tuple[str, str]]:
@@ -260,8 +260,12 @@ def _collect_items(lines: list[str]) -> list[tuple[str, str]]:
     on their own line, or a mid-paragraph ``Acceptance:`` marker.  Absorbed
     blocks are appended history from issues that are already closed, so
     everything from an ``## Absorbed`` heading onward is excluded.
+
+    When a section enumerates its asks as a list, a prose paragraph in that
+    same section is context (scope or ownership notes), not an additional ask.
+    A section written only as prose still contributes its paragraph asks.
     """
-    items: list[tuple[str, str]] = []
+    entries: list[tuple[str, str, bool]] = []
     section_source = "body"
     section_kind: str | None = None
     in_fence = False
@@ -271,7 +275,7 @@ def _collect_items(lines: list[str]) -> list[tuple[str, str]]:
         if paragraph and section_kind is not None:
             text = " ".join(paragraph).strip()
             if len(_WORD_RE.findall(text)) >= 2:
-                items.append((section_source, text))
+                entries.append((section_source, text, True))
         paragraph.clear()
 
     def start_section(label: str, rest: str) -> None:
@@ -314,7 +318,7 @@ def _collect_items(lines: list[str]) -> list[tuple[str, str]]:
         if bullet is not None:
             flush_paragraph()
             if section_kind is not None:
-                items.append((section_source, bullet.group(2).strip()))
+                entries.append((section_source, bullet.group(2).strip(), False))
             continue
         inline = _INLINE_SECTION_RE.match(line)
         if inline is not None:
@@ -327,14 +331,15 @@ def _collect_items(lines: list[str]) -> list[tuple[str, str]]:
                 paragraph.append(prefix)
             start_section(marker.group("label"), trim_rest(line[marker.end() :]))
             continue
-        if line.startswith((" ", "\t")) and items and not paragraph:
-            _append_continuation(items, line)
+        if line.startswith((" ", "\t")) and entries and not paragraph:
+            _append_continuation(entries, line)
             continue
         if section_kind is not None:
             paragraph.append(line.strip())
 
     flush_paragraph()
-    return items
+    enumerated = {source for source, _, is_paragraph in entries if not is_paragraph}
+    return [(source, text) for source, text, is_paragraph in entries if not (is_paragraph and source in enumerated)]
 
 
 def _fallback_items(title: str) -> list[tuple[str, str]]:

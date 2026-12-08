@@ -501,6 +501,31 @@ def test_bot_footer_is_not_an_ask() -> None:
     assert [ask.text for ask in asks] == ["Implement `widget_parser`."]
 
 
+def test_trailing_scope_note_in_a_bulleted_acceptance_section_is_not_an_ask() -> None:
+    body = (
+        "## Acceptance\n\n"
+        "- Reuse the scoped authenticated metadata step to acquire all caller issue states.\n"
+        "- Verify normal hosted QC and exact-head publication; rerun the blocked diagnostic.\n"
+        "\n"
+        "Reviewer-owned repair under hourly PR review; do not claim as a new implementation-worker issue.\n"
+    )
+
+    asks = extract_asks(body)
+
+    assert [ask.text for ask in asks] == [
+        "Reuse the scoped authenticated metadata step to acquire all caller issue states.",
+        "Verify normal hosted QC and exact-head publication; rerun the blocked diagnostic.",
+    ]
+
+
+def test_prose_only_acceptance_section_keeps_its_paragraph_ask() -> None:
+    body = "## Acceptance\n\nBoth generated-config invariant tests pass on main, and regenerating produces no diff.\n"
+
+    asks = extract_asks(body)
+
+    assert [ask.text for ask in asks] == ["Both generated-config invariant tests pass on main, and regenerating produces no diff."]
+
+
 def test_narrative_body_without_ask_section_audits_the_title() -> None:
     body = "## Observed\n\nThe widget parser rejected a valid tag.\n\n## Candidate mechanisms\n\n1. `parse_tag`\n"
     files = (
