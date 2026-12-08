@@ -67,9 +67,14 @@ project-driven closure, or a cross-machine closure).
   `#296` null closer -> `none`; `#555` commit `b94030f`; `#551` merged PR #552.
 - Live dry-run decisions:
   `#296 reopen` (no attributable diff), `#555 comment` (all asks covered),
-  `#551 comment` (all asks covered).
-- The full suite's only unrelated failure is the pre-existing missing `scripts/group-exec`
-  in `tests/test_group_exec.py`.
+  `#551 comment` (all asks covered), `#239/#270/#286 skip` (`DUPLICATE`).
+- Local full suite: 842 passed, 15 failed. None of the 15 touch this branch's diff:
+  missing `scripts/group-exec` (pre-existing), Docker/Sage-container tests in this runner,
+  and `tests/test_tripwire_index.py`, which fails identically on `origin/main`
+  (`rule py-no-any-type message must equal its policy_code` in the unmodified
+  `tool-configs/semgrep.yml`).
+- Ruff check/format are debt-tier CI checks; the touched test files carry pre-existing
+  unformatted lines from `main`. The new auditor modules are ruff-clean.
 
 ## Policy alignment
 
