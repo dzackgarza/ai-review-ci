@@ -56,8 +56,11 @@ project-driven closure, or a cross-machine closure).
     reopened with the reason stated in the ledger. No fabricated commit or PR is reported.
 - [x] **Exclude non-action closures and stay idempotent**
   - `NOT_PLANNED` and `DUPLICATE` state reasons and duplicate/not-planned labels are skipped.
-  - A closure identity already audited as comment/reopen is not re-emitted; a reopen that
-    did not stick is retried without a duplicate ledger.
+  - A closure event (closer plus `ClosedEvent.createdAt`) already audited as comment or
+    reopen is not re-emitted; a reopen that did not stick for that same event is retried
+    without a duplicate ledger. A later closure of the issue, even by the same commit or
+    pull request, is a new closure event and receives its own ledger, so every closure is
+    recorded instead of being mistaken for a stalled retry.
 - [x] **Own the workflow configuration centrally**
   - `actions/issue-close-audit/action.yml` is a composite action in this repository.
   - `install` writes only the thin downstream trigger (`issues.closed`, hourly sweep, and
@@ -69,7 +72,7 @@ project-driven closure, or a cross-machine closure).
 ## Evidence
 
 - `tests/test_issue_close_audit.py`, `tests/test_install.py`, `tests/test_doctor.py`, and
-  `tests/test_gates.py`: 146 passed, 1 deselected.
+  `tests/test_gates.py`: 148 passed, 1 deselected.
 - The real staged-diff boundary (`check_staged_bypass`) is exercised with a fake git
   payload containing a vendored non-UTF-8 binary file and a text suppression finding in
   the same diff: the boundary decodes without a crash and still reports
@@ -83,6 +86,9 @@ project-driven closure, or a cross-machine closure).
   skip` (still open). A null closer with exactly one commit URL in a pre-closure
   comment is also covered by the suite and reconciled through the same per-ask
   standard.
+- The closure key now includes the `ClosedEvent` timestamp. Regression tests prove both
+  sides: a stalled reopen for the same event retries without a second ledger, and a second
+  closure by the same closer is audited with a fresh ledger.
 - A 168-hour sweep over this repository's real closures returned 16 decisions without a
   crash. The sweep exposed one false reopen (#563): its acceptance list is followed by a
   scope note, which was counted as a fifth ask. The note is now excluded from the ask

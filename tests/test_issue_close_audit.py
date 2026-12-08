@@ -293,7 +293,7 @@ def test_pull_request_closer_full_coverage_posts_confirmation() -> None:
     assert backend.reopened == []
     (number, body) = backend.posted[0]
     assert number == 245
-    assert audit_marker("comment", "pull_request:552") in body
+    assert audit_marker("comment", f"pull_request:552:{CLOSED_AT}") in body
     assert "coverage confirmed" in body
     assert "All 3 extracted ask(s) are covered" in body
 
@@ -314,7 +314,7 @@ def test_commit_closer_partial_coverage_reopens_with_ledger() -> None:
     assert outcome.action == "reopen"
     assert backend.reopened == [245]
     ledger = backend.posted[0][1]
-    assert audit_marker("reopen", f"commit:{COMMIT_CLOSER['oid']}") in ledger
+    assert audit_marker("reopen", f"commit:{COMMIT_CLOSER['oid']}:{CLOSED_AT}") in ledger
     assert "| A1:" in ledger
     assert "| partial |" in ledger
     assert "**Result:** 1 partial." in ledger
@@ -773,3 +773,31 @@ def test_plan_retries_a_reopen_that_did_not_stick() -> None:
     assert plan.action == "reopen"
     assert plan.body == ""
     assert plan.marker == audit_marker("reopen", closure_key(event))
+
+
+def test_stalled_reopen_for_the_same_closure_is_retried_without_a_second_ledger() -> None:
+    body = "## Requirements\n\n- Implement `missing_widget`.\n"
+    key = f"commit:{COMMIT_CLOSER['oid']}:{CLOSED_AT}"
+    comments = (IssueComment(created_at="2026-12-05T00:00:00Z", body=audit_marker("reopen", key)),)
+    backend = commit_backend(body=body, files=FULL_FILES, comments=comments)
+
+    outcome = audit_one(backend, REPOSITORY, 245)
+
+    assert outcome.action == "reopen"
+    assert outcome.reason == "previous reopen did not stick; retry reopen"
+    assert backend.posted == []
+    assert backend.reopened == [245]
+
+
+def test_second_closure_by_the_same_closer_is_audited_with_a_fresh_ledger() -> None:
+    body = "## Requirements\n\n- Implement `missing_widget`.\n"
+    older = audit_marker("reopen", f"commit:{COMMIT_CLOSER['oid']}:2026-12-01T00:00:00Z")
+    comments = (IssueComment(created_at="2026-12-01T00:00:00Z", body=older),)
+    backend = commit_backend(body=body, files=FULL_FILES, comments=comments)
+
+    outcome = audit_one(backend, REPOSITORY, 245)
+
+    assert outcome.action == "reopen"
+    assert outcome.reason == "one or more asks are not covered by the closer's diff"
+    assert len(backend.posted) == 1
+    assert audit_marker("reopen", f"commit:{COMMIT_CLOSER['oid']}:{CLOSED_AT}") in backend.posted[0][1]

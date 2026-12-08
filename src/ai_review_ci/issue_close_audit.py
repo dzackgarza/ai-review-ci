@@ -533,10 +533,12 @@ def _provenance_line(event: ClosureEvent) -> str:
 def closure_key(event: ClosureEvent) -> str:
     provenance = event.provenance
     if provenance.kind == "commit":
-        return f"commit:{provenance.identifier}"
-    if provenance.kind == "pull_request":
-        return f"pull_request:{provenance.identifier}"
-    return f"none:{event.created_at}"
+        identity = f"commit:{provenance.identifier}"
+    elif provenance.kind == "pull_request":
+        identity = f"pull_request:{provenance.identifier}"
+    else:
+        identity = "none"
+    return f"{identity}:{event.created_at}"
 
 
 def audit_marker(action: Literal["comment", "reopen"], key: str) -> str:
@@ -610,9 +612,11 @@ def plan_audit(
 ) -> AuditPlan:
     """Decide the single remediation for this closure.
 
-    ``prior`` is the action marker already posted for this closure identity.
+    ``prior`` is the action marker already posted for this closure event.
     A reopen marker on a still-closed issue means a previous reopen did not
     stick, so the reopen is retried rather than replaced by a duplicate ledger.
+    A later closure of the same issue by the same closer is a different closure
+    event and is audited again, so every closure gets its own record.
     """
     key = closure_key(event)
     if prior is not None:
