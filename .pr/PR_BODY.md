@@ -94,7 +94,7 @@ project-driven closure, or a cross-machine closure).
   scope note, which was counted as a fifth ask. The note is now excluded from the ask
   set, and the same live sweep reports `#563 comment` (all 4 asks covered) with every
   other decision unchanged.
-- Local full suite: 842 passed, 15 failed. None of the 15 touch this branch's diff:
+- Local full suite: 848 passed, 15 failed, 33 deselected. None of the 15 touch this branch's diff:
   missing `scripts/group-exec` (pre-existing), Docker/Sage-container tests in this runner,
   and `tests/test_tripwire_index.py`, which fails identically on `origin/main`
   (`rule py-no-any-type message must equal its policy_code` in the unmodified
