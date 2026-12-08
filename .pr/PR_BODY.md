@@ -41,10 +41,12 @@ findings. This revision addresses each with an executable regression.
 
 - **AIRC-245-E02 (CRITICAL) — false semantic coverage.**
   `classify_asks` now judges the *direction* of the added change, not token overlap. `done`
-  requires every anchor on an added non-comment line and no opposite-direction signal; a
-  behavioural ask with no anchor requires an added executable test whose assertion exercises the
-  ask. Regression: `validate_token` asked to reject expired tokens while the diff returns `True`
-  is `unverified` and reopens; mention-only comments and deleted implementations never confirm.
+  requires every anchor on an added non-comment line (or a changed path) and no
+  opposite-direction signal; a behavioural ask with no anchor requires an added executable test
+  whose assertion exercises the ask. Regression: `validate_token` asked to reject expired tokens
+  while the diff returns `True` is `unverified` and reopens; mention-only comments and deleted
+  implementations never confirm, and a multi-anchor ask whose second anchor appears only in a
+  comment stays `partial`.
 - **AIRC-245-F01 (HIGH) — unattributable provenance.**
   A comment reference is evidence only when the author is trusted (closer, owner/member/
   collaborator, or the automation identity), the comment was written and last edited before the
@@ -93,9 +95,9 @@ findings. This revision addresses each with an executable regression.
 
 ## Evidence
 
-- Focused regression suite at `56e3da8`: `tests/test_issue_close_audit.py`,
+- Focused regression suite at this commit: `tests/test_issue_close_audit.py`,
   `tests/test_install.py`, `tests/test_doctor.py`, `tests/test_gates.py` ->
-  **168 passed, 1 deselected**.
+  **169 passed, 1 deselected**.
 - Repository correctness syntax gate at `56e3da8`:
   `DIFF_COVER_BASE=origin/main just -f justfiles/python.just -d . _python-syntax` -> exit 0 over
   the 8 changed Python files. The remaining ruff lint/format findings in those files are

@@ -710,8 +710,11 @@ def _classification(ask: Ask, evidence: DiffEvidence) -> Coverage:
                     evidence=(f"diff evidence incomplete: {evidence.detail}",),
                 )
             return Coverage(ask=ask, classification="untouched", evidence=evidence_files)
-        proven_anchors = tuple(anchor for anchor in matched_anchors if anchor in searchable)
-        if not proven_anchors:
+        proven_anchors = tuple(anchor for anchor in matched_anchors if _anchor_matches(anchor, searchable, paths))
+        if len(proven_anchors) != len(matched_anchors):
+            # An anchor that appears only in a comment (or only in removed
+            # context) is a mention, not implementation.  Every anchor the ask
+            # names must be proven by added code or a changed path.
             return Coverage(ask=ask, classification="partial", evidence=evidence_files)
         if _direction_contradicts(ask_direction, evidence_direction):
             return Coverage(

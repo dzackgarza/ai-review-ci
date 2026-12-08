@@ -457,6 +457,25 @@ def test_mention_only_in_a_comment_is_not_coverage() -> None:
     assert "| partial |" in backend.posted[0][1]
 
 
+def test_one_anchor_mentioned_only_in_a_comment_blocks_confirmation() -> None:
+    body = "## Requirements\n\n- Implement `alpha_widget` and `beta_widget`.\n"
+    files = (
+        DiffFile(
+            path="src/widgets.py",
+            status="modified",
+            patch="+def alpha_widget():\n+    return 1\n+# beta_widget is implemented elsewhere\n",
+        ),
+    )
+    backend = commit_backend(body=body, files=files)
+
+    outcome = audit_one(backend, REPOSITORY, 245)
+
+    assert outcome.action == "reopen", outcome.reason
+    ledger = backend.posted[0][1]
+    assert "| done |" not in ledger
+    assert "| partial |" in ledger
+
+
 def test_deleted_implementation_is_not_coverage() -> None:
     body = "## Requirements\n\n- Implement `audit_closures`.\n"
     files = (
