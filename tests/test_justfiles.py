@@ -1188,7 +1188,13 @@ def test_knip_tracks_e2e_dependencies_and_system_just_binary(tmp_path: pathlib.P
         )
         + "\n"
     )
-    (e2e_dir / "document-open.spec.ts").write_text('import { boundary } from "e2e-boundary";\nvoid boundary;\n')
+    (e2e_dir / "document-open.spec.ts").write_text(
+        'import { boundary } from "e2e-boundary";\n'
+        'import { spawnSync } from "node:child_process";\n'
+        'void boundary;\n'
+        'spawnSync("uvx", ["--version"]);\n'
+        'spawnSync("unknown-runtime-boundary", []);\n'
+    )
 
     result = run_just(ROOT / "justfiles" / "bun.just", project, "_knip")
 
@@ -1196,8 +1202,10 @@ def test_knip_tracks_e2e_dependencies_and_system_just_binary(tmp_path: pathlib.P
     assert result.returncode != 0, output
     assert "unused-boundary" in output
     assert "e2e-boundary" not in output
-    assert "Unlisted binaries" not in output
-    assert "just" not in output
+    assert "Unlisted binaries" in output
+    assert "unknown-runtime-boundary" in output
+    assert not re.search(r"(?m)^\s*uvx\s+", output), output
+    assert not re.search(r"(?m)^\s*just\s+", output), output
 
 
 def test_knip_ignores_exact_assembled_pdfjs_module_only(tmp_path: pathlib.Path) -> None:

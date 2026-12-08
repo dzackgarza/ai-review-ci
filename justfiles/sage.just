@@ -654,6 +654,11 @@ _sage-mypy:
 	sage_python="$(just --justfile {{justfile()}} -d . _sage-python)"
 	export PATH="$(dirname "$sage_python"):$PATH"
 	export MYPYPATH="{{infra}}/typings${MYPYPATH:+:$MYPYPATH}"
+	exclude_dirs_output="$(uv run {{artifacts}}/scripts/read_qc_excludes.py {{configs}}/qc-excludes.toml)"
+	exclude_dirs=()
+	if [ -n "$exclude_dirs_output" ]; then
+		mapfile -t exclude_dirs <<<"$exclude_dirs_output"
+	fi
 	if [ "${#sage_files[@]}" -gt 0 ]; then
 		sage_preparse_dir="$(mktemp -d "${TMPDIR:-/tmp}/qc-mypy-sage.XXXXXX")"
 		trap 'if [ -e "$sage_preparse_dir" ]; then rm -rf -- "$sage_preparse_dir"; fi' EXIT
@@ -690,15 +695,11 @@ _sage-mypy:
 			is_test_file "$python_file" || continue
 			sed -i '1i # mypy: ignore-errors' "$sage_preparse_dir/$python_file"
 		done < <(git ls-files -z -- '*.py')
-		exclude_dirs_output="$(uv run {{artifacts}}/scripts/read_qc_excludes.py {{configs}}/qc-excludes.toml)"
-		exclude_dirs=()
-		if [ -n "$exclude_dirs_output" ]; then
-			mapfile -t exclude_dirs <<<"$exclude_dirs_output"
-		fi
 		for dir in "${exclude_dirs[@]}"; do
 			while IFS= read -r -d '' excluded_file; do
-				sed -i '1i # mypy: ignore-errors' "$excluded_file"
-			done < <(find "$sage_preparse_dir" -path "*/$dir/*" -name '*.py' -print0)
+				[ -f "$sage_preparse_dir/$excluded_file" ] || continue
+				sed -i '$a # mypy: ignore-errors' "$sage_preparse_dir/$excluded_file"
+			done < <(cd "$sage_preparse_dir" && find . -path "*/$dir/*" \( -type f -o -type l \) \( -name '*.py' -o -name '*.pyi' \) -print0)
 		done
 	fi
 	if [ "${#mypy_targets[@]}" -eq 0 ]; then
@@ -718,6 +719,7 @@ _sage-mypy:
 	fi
 	mypy_run_dir="."
 	mypy_flags=()
+	original_pythonpath="${PYTHONPATH:-}"
 	if [ -n "${sage_preparse_dir:-}" ]; then
 		mypy_run_dir="$sage_preparse_dir"
 		mypy_flags+=(--explicit-package-bases --cache-dir=/dev/null)
@@ -761,6 +763,28 @@ _sage-mypy:
 	run_in_sage uv pip install --quiet --python "$mypy_env/bin/python" mypy \
 		"sage-mypy-category-plugin @ git+https://github.com/dzackgarza/sagemath-mypy-plugin@main" \
 		"${typing_requirements[@]}"
+	if [ -n "${sage_preparse_dir:-}" ]; then
+		python_discovery="$mypy_env/python-discovery"
+		printf '#!/usr/bin/env bash\nexport PYTHONPATH=%q\nexec %q "$@"\n' "$original_pythonpath" "$mypy_env/bin/python" > "$python_discovery"
+		chmod +x "$python_discovery"
+		mypy_flags+=(--python-executable "$python_discovery")
+	fi
+	if [ -z "${sage_preparse_dir:-}" ] && [ "${#exclude_dirs[@]}" -gt 0 ]; then
+		excluded_pathspecs=()
+		for dir in "${exclude_dirs[@]}"; do
+			excluded_pathspecs+=(":(glob)**/$dir/**/*.py" ":(glob)**/$dir/**/*.pyi")
+		done
+		git ls-files -z --deduplicate --cached --others --exclude-standard -- "${excluded_pathspecs[@]}" > "$mypy_env/excluded-sources"
+		while IFS= read -r -d '' excluded_file; do
+			[ -f "$excluded_file" ] || continue
+			shadow="$mypy_env/shadow-${#mypy_flags[@]}"
+			{ cat -- "$excluded_file"; printf '\n# mypy: ignore-errors\n'; } > "$shadow"
+			mypy_flags+=(--shadow-file "$excluded_file" "$shadow")
+		done < "$mypy_env/excluded-sources"
+		if [ "${#mypy_flags[@]}" -gt 0 ]; then
+			mypy_flags+=(--cache-dir=/dev/null)
+		fi
+	fi
 	if (cd "$mypy_run_dir" && run_in_sage "$mypy_env/bin/python" -m mypy \
 		--config-file "$effective_config" \
 		"${mypy_flags[@]}" \
