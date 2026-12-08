@@ -717,3 +717,32 @@ def test_pre_commit_needs_no_run_for_an_edit_of_the_workflow_definitions(hook_so
     assert definitions_only.returncode == 0, definitions_only.stdout + definitions_only.stderr
     assert "downstream-ran" in definitions_only.stdout
     assert with_another_file.returncode == 1, with_another_file.stdout + with_another_file.stderr
+
+
+def test_intake_only_workflow_cannot_authorize_commit(hook_source_repo: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    repo = _init_repo(tmp_path / "intake-only", "test-commit", "@true", remote="https://github.com/dzackgarza/chat-on-steroids.git")
+    workflow = pathlib.Path.home() / "ai/spec-kit/workflows/owner-sdd.yml"
+    native = subprocess.run(["specify", "workflow", "run", str(workflow), "--input", "work_unit=intake-only regression", "--json"],
+                            cwd=repo, env=git_test_env(), text=True, capture_output=True, check=True)
+    state = json.loads(native.stdout)
+    assert state["gate"]["step_id"] == "intake"
+    subprocess.run(["git", "add", "justfile"], cwd=repo, env=git_test_env(), check=True)
+    result = _run_pre_commit(hook_source_repo, repo)
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "intake" in result.stderr.lower()
+
+
+def test_push_uses_actual_fork_destination(hook_source_repo: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    destination = tmp_path / "dzackgarza" / "remote.git"
+    destination.parent.mkdir()
+    subprocess.run(["git", "init", "--bare", "-q", str(destination)], env=git_test_env(), check=True)
+    repo = _init_repo(tmp_path / "fork", "test-push", "@exit 1", remote="https://github.com/upstream/example.git")
+    env = git_test_env()
+    subprocess.run(["git", "remote", "add", "fork", str(destination)], cwd=repo, env=env, check=True)
+    subprocess.run(["git", "add", "justfile"], cwd=repo, env=env, check=True)
+    subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "core.hooksPath=/dev/null", "commit", "-qm", "candidate"], cwd=repo, env=env, check=True)
+    subprocess.run(["git", "config", "core.hooksPath", str(hook_source_repo / "repo-hooks")], cwd=repo, env=env, check=True)
+    result = subprocess.run(["git", "push", "fork", "HEAD:refs/heads/main"], cwd=repo, env=env, text=True, capture_output=True, check=False)
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "test-push" in result.stderr
+    assert subprocess.run(["git", "--git-dir", str(destination), "show-ref", "--verify", "--quiet", "refs/heads/main"], env=env).returncode != 0
