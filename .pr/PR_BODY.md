@@ -108,10 +108,12 @@ findings. This revision addresses each with an executable regression.
   Docker/Sage-container tests in this runner; semgrep network exceptions; and
   `tests/test_tripwire_index.py`, which fails identically on `origin/main` (`rule py-no-any-type
   message must equal its policy_code` in the unmodified `tool-configs/semgrep.yml`).
-- Live scheduled-backstop sweep at `ee23c85`
+- Live scheduled-backstop sweep at `cda25b6`
   (`audit-closures --repo dzackgarza/ai-review-ci --since-hours 168 --dry-run`): 15 closure
   events enumerated, exit 0, 8 coverage comments (`#367 #437 #438 #439 #441 #551 #557 #559`) and
-  7 reopens (`#365 #435 #548 #550 #553 #555 #563`), no crash or truncated corpus.
+  7 reopens (`#365 #435 #548 #550 #553 #555 #563`), no crash or truncated corpus. The same
+  decisions hold after the every-anchor requirement, so the stricter check introduces no false
+  reopen on the live corpus.
 - Live read-only dry runs against `dzackgarza/ai-review-ci` with the stricter standard:
   `#551 comment` (all asks covered); `#296`, `#555`, `#563` reopen (no deterministic
   added-line/test evidence for their prose asks). The stricter result is intentional: lexical
