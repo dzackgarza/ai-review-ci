@@ -8,6 +8,10 @@ inputs:
     description: Issue number from the issues.closed event; empty on the scheduled sweep.
     required: false
     default: ''
+  closed_at:
+    description: Closure timestamp from the issues.closed event, binding the audit to that closure.
+    required: false
+    default: ''
   lookback_hours:
     description: Lookback window for the scheduled sweep.
     required: false
@@ -25,6 +29,7 @@ runs:
         AUDIT_REPOSITORY: ${{ inputs.repository }}
         AUDIT_INFRA_REF: ${{ inputs.infra_ref }}
         AUDIT_LOOKBACK_HOURS: ${{ inputs.lookback_hours }}
+        AUDIT_CLOSED_AT: ${{ inputs.closed_at }}
       run: |
         if [[ ! "$AUDIT_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
           echo "invalid repository: $AUDIT_REPOSITORY" >&2
@@ -36,6 +41,10 @@ runs:
         fi
         if [[ ! "$AUDIT_LOOKBACK_HOURS" =~ ^[0-9]+$ ]]; then
           echo "invalid lookback_hours: $AUDIT_LOOKBACK_HOURS" >&2
+          exit 1
+        fi
+        if [[ -n "$AUDIT_CLOSED_AT" && ! "$AUDIT_CLOSED_AT" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]; then
+          echo "invalid closed_at: $AUDIT_CLOSED_AT" >&2
           exit 1
         fi
     - name: Fetch auditor
@@ -65,10 +74,11 @@ runs:
         GH_TOKEN: ${{ github.token }}
         AUDIT_REPOSITORY: ${{ inputs.repository }}
         AUDIT_EVENT_ISSUE: ${{ inputs.issue }}
+        AUDIT_CLOSED_AT: ${{ inputs.closed_at }}
         AUDIT_LOOKBACK_HOURS: ${{ inputs.lookback_hours }}
       run: |
         if [[ "$AUDIT_EVENT_ISSUE" =~ ^[0-9]+$ ]]; then
-          "$HOME/ai-review-ci/.venv/bin/ai-review-ci" audit-closures --repo "$AUDIT_REPOSITORY" --issue "$AUDIT_EVENT_ISSUE"
+          "$HOME/ai-review-ci/.venv/bin/ai-review-ci" audit-closures --repo "$AUDIT_REPOSITORY" --issue "$AUDIT_EVENT_ISSUE" --closed-at "$AUDIT_CLOSED_AT"
         else
           "$HOME/ai-review-ci/.venv/bin/ai-review-ci" audit-closures --repo "$AUDIT_REPOSITORY" --since-hours "$AUDIT_LOOKBACK_HOURS"
         fi

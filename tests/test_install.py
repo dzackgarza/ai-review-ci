@@ -109,7 +109,7 @@ def test_install_writes_trigger_workflows(tmp_path: pathlib.Path) -> None:
     assert audit_job["permissions"]["issues"] == "write"
     (audit_step,) = audit_job["steps"]
     assert audit_step["uses"] == "dzackgarza/ai-review-ci/actions/issue-close-audit@main"
-    assert set(audit_step["with"]) == {"repository", "issue", "lookback_hours", "infra_ref"}
+    assert set(audit_step["with"]) == {"repository", "issue", "closed_at", "lookback_hours", "infra_ref"}
 
 
 @pytest.mark.parametrize("profile", ["python", "bun", "bun-playwright", "bun-python", "rust", "sage"])
@@ -627,7 +627,7 @@ def test_issue_close_audit_action_is_owned_here_with_a_thin_trigger() -> None:
     (job,) = trigger["jobs"].values()
     (step,) = job["steps"]
     assert step["uses"] == "dzackgarza/ai-review-ci/actions/issue-close-audit@main"
-    assert set(step["with"]) == {"repository", "issue", "lookback_hours", "infra_ref"}
+    assert set(step["with"]) == {"repository", "issue", "closed_at", "lookback_hours", "infra_ref"}
 
 
 def test_issue_close_audit_trigger_template_passes_actionlint(tmp_path: pathlib.Path) -> None:

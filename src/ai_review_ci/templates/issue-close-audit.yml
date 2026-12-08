@@ -17,5 +17,6 @@ jobs:
         with:
           repository: ${{ github.repository }}
           issue: ${{ github.event.issue.number }}
+          closed_at: ${{ github.event.issue.closed_at }}
           lookback_hours: '48'
           infra_ref: '{{ ref }}'

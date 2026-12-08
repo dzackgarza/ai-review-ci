@@ -169,7 +169,7 @@
     "justfile:df57403b94ea84091e02b599210b647f172b0e48367b3c053a1fa218b246d51a",
     ".github/workflows/ambient.yml:6d950bcb8d842b561f3f24a18bedd53503a794b94101bca4827b2b3dd0a79b33",
     ".github/workflows/development.yml:25eb2553fbeb1c95772f7992ee81d82597910bad6d67f1ac34cc8684dd1fcfbe",
-    ".github/workflows/issue-close-audit.yml:aeb10b9d99086663618fba8c09d3457334d5b4ac0c55182f70d24e64fbbc84bb"
+    ".github/workflows/issue-close-audit.yml:5723fdd6b1e5b34640f8865b86d7764e422871b61ceac23859ef77486434a676"
   ],
   "installation_state": "compliant",
   "global_status": "current"
