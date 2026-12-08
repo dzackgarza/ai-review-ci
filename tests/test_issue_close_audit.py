@@ -600,6 +600,29 @@ def test_comment_reference_is_independently_attributable_evidence() -> None:
     assert "single independently attributable reference" in confirmation
 
 
+def test_comment_reference_accepts_a_commit_url() -> None:
+    body = "## Requirements\n\n- Implement `audit_closures` in `issue_close_audit.py`.\n"
+    sha = COMMIT_CLOSER["oid"]
+    comments = (
+        IssueComment(
+            created_at="2026-12-03T10:00:00Z",
+            body=f"Implemented in https://github.com/dzackgarza/ai-review-ci/commit/{sha}",
+        ),
+    )
+    backend = FakeBackend(
+        {245: graphql_payload(body=body, closer=None)},
+        commits={sha: CommitSummary(message="fix: implement audit closures")},
+        commit_files={sha: FULL_FILES},
+        comments={245: comments},
+    )
+
+    outcome = audit_one(backend, REPOSITORY, 245)
+
+    assert outcome.action == "comment"
+    assert backend.reopened == []
+    assert "single independently attributable reference" in backend.posted[0][1]
+
+
 def test_null_closer_comment_reference_uses_the_same_per_ask_standard() -> None:
     body = "## Requirements\n\n- Implement `audit_closures` and `missing_widget`.\n"
     comments = (

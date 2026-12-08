@@ -30,9 +30,11 @@ project-driven closure, or a cross-machine closure).
     The live staged-diff boundary decodes with `errors="surrogateescape"`
     (`src/ai_review_ci/gates.py`), and this branch's regression test proves text findings in
     the same payload still reach validation beside non-UTF-8 vendored bytes.
-  - Checked on the merged tree: `git grep -n` for `ai-review/general`,
-    `check-review-threads`, `thread-resolution`, and `check-deterministic-diff` outside
-    `archives/` returns no live code reference, so these absorbed surfaces have no
+  - Checked on the merged tree: `git grep -n` finds no live implementation reference to
+    `ai-review/general`, `check-review-threads`, `thread-resolution`, or
+    `check-deterministic-diff` outside `archives/`. The only remaining
+    `thread-resolution` matches are prose links under `skills/pr-feedback-triage/`, and
+    `ai-review/general` appears only in this PR body. These absorbed surfaces have no
     downstream behavior left to change.
 
 ## Claim map
@@ -66,12 +68,20 @@ project-driven closure, or a cross-machine closure).
 ## Evidence
 
 - `tests/test_issue_close_audit.py`, `tests/test_install.py`, `tests/test_doctor.py`, and
-  `tests/test_gates.py`: 142 passed, 1 deselected.
+  `tests/test_gates.py`: 144 passed, 1 deselected.
+- The real staged-diff boundary (`check_staged_bypass`) is exercised with a fake git
+  payload containing a vendored non-UTF-8 binary file and a text suppression finding in
+  the same diff: the boundary decodes without a crash and still reports
+  `src/app.py:1: no-coverage-pragma: POLICY.NO_QC_SILENCING`.
 - Live GraphQL parse against `dzackgarza/ai-review-ci`:
   `#296` null closer -> `none`; `#555` commit `b94030f`; `#551` merged PR #552.
-- Live dry-run decisions:
+- Live dry-run decisions (`ai-review-ci audit-closures --repo dzackgarza/ai-review-ci
+  --issue N --dry-run`):
   `#296 reopen` (no attributable diff), `#555 comment` (all asks covered),
-  `#551 comment` (all asks covered), `#239/#270/#286 skip` (`DUPLICATE`).
+  `#551 comment` (all asks covered), `#239/#270/#286 skip` (`DUPLICATE`), and `#245
+  skip` (still open). A null closer with exactly one commit URL in a pre-closure
+  comment is also covered by the suite and reconciled through the same per-ask
+  standard.
 - Local full suite: 842 passed, 15 failed. None of the 15 touch this branch's diff:
   missing `scripts/group-exec` (pre-existing), Docker/Sage-container tests in this runner,
   and `tests/test_tripwire_index.py`, which fails identically on `origin/main`
