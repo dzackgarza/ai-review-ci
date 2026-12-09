@@ -20,6 +20,8 @@ collect every surface
   -> collect again
 ```
 
+After a stop, and before a second writer starts in the checkout, follow [resumable loops](https://github.com/dzackgarza/ai/blob/main/opencode/skills/procedure-enforcement/references/resumable-loops.md).
+
 Close the entire current window.
 A disposition recorded internally while its required thread reply or remediation remains open is not progress toward convergence.
 
