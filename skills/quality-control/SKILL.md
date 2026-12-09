@@ -137,8 +137,8 @@ A verified proof gets an issue trailer and the actual command/result, then uses
 ordinary `git commit` with hooks active. Proof-time mutations stay in the
 temporary worktree. HEAD and the staged tree must still match the verified
 candidate. Full logs and native reports stay under Git metadata.
-Land the green fix next. With no owning issue, use an ordinary red checkpoint;
-do not invent an issue or bypass hooks.
+Land the green fix next. In a Spec Kit run, the workflow makes the red commit at
+`red_verified` and the agent does not. Do not invent an issue or bypass hooks.
 
 ## Wire a project
 
