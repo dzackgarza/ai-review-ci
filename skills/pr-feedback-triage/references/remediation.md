@@ -63,6 +63,8 @@ C receives only:
 
 C must not receive exact reviewer wording, suggested patch text, B's rejected remediation, thread status, A's preferred fix, or “just address this comment” framing.
 
+C does not commit, reply, or resolve; role A does.
+
 ## Required C output
 
 - changed files;

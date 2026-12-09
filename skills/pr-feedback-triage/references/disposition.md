@@ -1,7 +1,7 @@
 # Disposition Returned PR Feedback
 
 Role B judges each finding independently.
-B may see a batch, but returns one record per stable finding ID and never proposes a patch, refactor, or remediation shape.
+B may see a batch, but returns one record per stable finding ID and never proposes a patch, refactor, or remediation shape, and never mutates GitHub.
 
 ## Separate the decisions
 
