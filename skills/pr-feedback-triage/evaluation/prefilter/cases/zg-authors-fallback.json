@@ -1,0 +1,30 @@
+{
+  "id": "zg-authors-fallback",
+  "set": "independent",
+  "repository": "dzackgarza/zotero-gui",
+  "pr": 7,
+  "commit": "fd73988a7ec50562e53cbf5cd0ec8743e6218386",
+  "finding": {
+    "stableId": "ct:4c15195c9b07088727a7",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/zotero-gui/pull/7#discussion_r3448288328",
+    "exactText": "![high](https://www.gstatic.com/codereviewagent/high-priority.svg)\n\nOpen Library edition records may not always contain an `authors` array (e.g., for anonymous works, edited volumes, or records with incomplete metadata). The current implementation strictly asserts that `edition.authors` is a non-empty array, which will cause the entire ISBN resolution process to crash for any book without a listed author.\n\nWe should gracefully handle the absence of authors by returning an empty array.\n\n```javascript\nexport function editionAuthorKeys(edition) {\n  if (!edition.authors || !Array.isArray(edition.authors)) {\n    return [];\n  }\n  return edition.authors\n    .filter(author => author && typeof author.key === 'string' && author.key.length > 0)\n    .map(author => author.key);\n}\n```",
+    "author": "gemini-code-assist[bot]",
+    "path": "resolver-plugins/isbn-lib.mjs",
+    "line": 56,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "url": "https://github.com/dzackgarza/zotero-gui/pull/7#discussion_r3448291904"
+  },
+  "labels": {
+    "disposition": [
+      "Rejected"
+    ],
+    "claim": null,
+    "fix": null
+  },
+  "governingRule": "POLICY.FAIL_OPEN",
+  "ground": "The owner reply rejects the finding: a cited work without an author is not a case to tolerate."
+}

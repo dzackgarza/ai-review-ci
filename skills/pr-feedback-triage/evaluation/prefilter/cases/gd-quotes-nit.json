@@ -1,0 +1,30 @@
+{
+  "id": "gd-quotes-nit",
+  "set": "independent",
+  "repository": "dzackgarza/github-dashboard",
+  "pr": 13,
+  "commit": "eead75303fda32e8fd8fc2b4b696346c436349f2",
+  "finding": {
+    "stableId": "ct:819182852ea24a520a8f",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/github-dashboard/pull/13#discussion_r3462549652",
+    "exactText": "![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\n\nInconsistent quotation marks are used here. The rest of the document consistently uses curly quotes (“ and ”), but \"full subset,\" uses straight double quotes. Standardizing this to curly quotes improves document consistency.\n\n```suggestion\nKeep its quantifiers intact: “all,” “complete,” “full subset,” “zero remaining,” and\n```",
+    "author": "gemini-code-assist[bot]",
+    "path": "AGENTS.md",
+    "line": 31,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "url": "https://github.com/dzackgarza/github-dashboard/pull/13#discussion_r3465811375"
+  },
+  "labels": {
+    "disposition": [
+      "Rejected"
+    ],
+    "claim": null,
+    "fix": null
+  },
+  "governingRule": "disposition.md Gate 1 (style preference)",
+  "ground": "The owner reply rejects the finding as a linting nit."
+}

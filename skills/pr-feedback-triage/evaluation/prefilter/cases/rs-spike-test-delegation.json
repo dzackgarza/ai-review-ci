@@ -1,0 +1,32 @@
+{
+  "id": "rs-spike-test-delegation",
+  "set": "independent",
+  "repository": "dzackgarza/research",
+  "pr": 278,
+  "commit": "277cde7dcd12efcf7c96c0598e968e16edb43892",
+  "finding": {
+    "stableId": "ct:fc887b2563b9f99cbd88",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/research/pull/278#discussion_r3624746588",
+    "exactText": "**<sub><sub>![P2 Badge](https://img.shields.io/badge/P2-yellow?style=flat)</sub></sub>  Delegate the spike test target to global QC**\n\nWhen the root pre-commit fan-out reaches this new spike, this `test` target runs only the local pytest fast path, so the repo's ruff/strict-mypy commit gate for spike code is skipped. The new-spike contract says the `test` recipe should delegate to the global Sage QC; keep this as a separate fast recipe if needed.\n\nAGENTS.md reference: [AGENTS.md:L153-L169](https://github.com/dzackgarza/research/blob/277cde7dcd12efcf7c96c0598e968e16edb43892/AGENTS.md#L153-L169)\n\nUseful? React with 👍 / 👎.",
+    "author": "chatgpt-codex-connector[bot]",
+    "path": "computations/experiments/sage_category_tree_stubs/justfile",
+    "line": 9,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "url": "https://github.com/dzackgarza/research/pull/278#discussion_r3624992712"
+  },
+  "labels": {
+    "disposition": [
+      "Accepted as written",
+      "Accepted with modified remediation",
+      "Investigate before action"
+    ],
+    "claim": "true",
+    "fix": null
+  },
+  "governingRule": "repository AGENTS.md spike contract",
+  "ground": "The owner reply calls the finding correct and asks for investigation of the upstream configuration."
+}

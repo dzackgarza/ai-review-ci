@@ -1,0 +1,30 @@
+{
+  "id": "am-starter-config-cache",
+  "set": "independent",
+  "repository": "dzackgarza/agent-memory",
+  "pr": 82,
+  "commit": "27a081c7fd38d626a9a930716b6a303a02dcf244",
+  "finding": {
+    "stableId": "ct:8123f9c7c7dcf5a20619",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/agent-memory/pull/82#discussion_r3523859180",
+    "exactText": "![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\n\nThe `starter_config()` function reads and parses the `global.toml` file from disk/resources on every single invocation. During a single search operation (like `search_memories`), this function is called multiple times, causing redundant I/O and parsing overhead. Since the starter configuration is static and read-only, we should cache the parsed configuration (e.g., using a function attribute cache) to avoid this performance bottleneck.\n\n```suggestion\ndef starter_config() -> StarterConfig:\n    if not hasattr(starter_config, \"_cache\"):\n        payload = tomllib.loads(resources.files(\"agent_memory.defaults\").joinpath(\"global.toml\").read_text(encoding=\"utf-8\"))\n        default_vault = payload[\"default_vault\"]\n        search_max_results = payload[\"search_max_results\"]\n        search_max_tokens = payload[\"search_max_tokens\"]\n        assert isinstance(default_vault, str), \"starter config default_vault must be a string\"\n        assert isinstance(search_max_results, int), \"starter config search_max_results must be an integer\"\n        assert isinstance(search_max_tokens, int), \"starter config search_max_tokens must be an integer\"\n        assert search_max_results > 0, \"starter config search_max_results must be positive\"\n        assert search_max_tokens > 0, \"starter config search_max_tokens must be positive\"\n        starter_config._cache = StarterConfig(\n            default_vault=normalize_vault_path(Path(default_vault)),\n            search_max_results=search_max_results,\n            search_max_tokens=search_max_tokens,\n        )\n    return starter_config._cache\n```",
+    "author": "gemini-code-assist[bot]",
+    "path": "src/agent_memory/operations.py",
+    "line": 338,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "url": "https://github.com/dzackgarza/agent-memory/pull/82#discussion_r3523882855"
+  },
+  "labels": {
+    "disposition": [
+      "Rejected"
+    ],
+    "claim": null,
+    "fix": null
+  },
+  "governingRule": "disposition.md Gate 2 row 1",
+  "ground": "The owner reply rejects the finding."
+}

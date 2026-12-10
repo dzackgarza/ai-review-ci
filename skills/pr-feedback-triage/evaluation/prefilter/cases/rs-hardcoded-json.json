@@ -1,0 +1,31 @@
+{
+  "id": "rs-hardcoded-json",
+  "set": "independent",
+  "repository": "dzackgarza/research",
+  "pr": 278,
+  "commit": "277cde7dcd12efcf7c96c0598e968e16edb43892",
+  "finding": {
+    "stableId": "ct:c1aa808a8b1dbe60d6a7",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/research/pull/278#discussion_r3624737389",
+    "exactText": "![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\n\nThe `correspondenceJson` definition contains a very long, single-line JSON string. This makes the code difficult to read, modify, and review. It's also inefficient as the string has to be parsed by the Lean compiler.\n\nA better approach would be to load this JSON from the `correspondence.json` file at compile time using `include_str`. This would keep the data separate from the code and improve maintainability.\n\n```\ndef correspondenceJson : String :=\n  include_str \"correspondence.json\"\n```",
+    "author": "gemini-code-assist[bot]",
+    "path": "computations/experiments/lean_category_dsl_spike/NormalizedCategoryGraph/Realization/Sage/Correspondence.lean",
+    "line": 20,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "url": "https://github.com/dzackgarza/research/pull/278#discussion_r3624978888"
+  },
+  "labels": {
+    "disposition": [
+      "Accepted as written",
+      "Accepted with modified remediation"
+    ],
+    "claim": "true",
+    "fix": null
+  },
+  "governingRule": "POLICY.NO_HIDDEN_CONFIG",
+  "ground": "The owner reply calls the finding correct: data is not to be hard-coded."
+}

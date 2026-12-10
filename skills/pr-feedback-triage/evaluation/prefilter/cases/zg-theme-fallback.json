@@ -1,0 +1,31 @@
+{
+  "id": "zg-theme-fallback",
+  "set": "independent",
+  "repository": "dzackgarza/zotero-gui",
+  "pr": 7,
+  "commit": "fd73988a7ec50562e53cbf5cd0ec8743e6218386",
+  "finding": {
+    "stableId": "ct:91b140b1650e8b16d04c",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/zotero-gui/pull/7#discussion_r3448288332",
+    "exactText": "![high](https://www.gstatic.com/codereviewagent/high-priority.svg)\n\nIf `localStorage` contains an invalid or corrupted theme preference, `AppThemeSchema.parse` will throw a ZodError and crash the application on startup. Using `safeParse` with a fallback to `DEFAULT_APP_THEME` prevents startup crashes.\n\n```suggestion\nfunction readStoredTheme(): AppTheme {\n  const storedTheme = localStorage.getItem(THEME_STORAGE_KEY);\n  if (storedTheme === null) {\n    return DEFAULT_APP_THEME;\n  }\n  const parsed = AppThemeSchema.safeParse(storedTheme);\n  return parsed.success ? parsed.data : DEFAULT_APP_THEME;\n}\n```",
+    "author": "gemini-code-assist[bot]",
+    "path": "src/useThemePreference.ts",
+    "line": 44,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "url": "https://github.com/dzackgarza/zotero-gui/pull/7#discussion_r3448303101"
+  },
+  "labels": {
+    "disposition": [
+      "Rejected",
+      "Accepted with modified remediation"
+    ],
+    "claim": null,
+    "fix": "policy-misaligned"
+  },
+  "governingRule": "POLICY.FAIL_OPEN",
+  "ground": "The owner reply judges the proposed fallback wrong; it does not judge the claim, so Rejected and Accepted with modified remediation are admissible and Accepted as written is not."
+}
