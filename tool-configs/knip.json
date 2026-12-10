@@ -20,7 +20,8 @@
     "tests/**/*.spec.{js,ts,tsx}",
     "tests/**/__tests__/**/*.{js,ts,tsx}",
     "src/**/*.vue",
-    "standalone/**/*.{ts,vue}"
+    "standalone/**/*.{ts,vue}",
+    "content/_islands/*/main.{js,ts}"
   ],
   "project": [
     "src/**/*.ts",
@@ -44,7 +45,8 @@
     "tests/**/*.{js,ts,tsx}",
     "src/**/*.vue",
     "standalone/**/*.{ts,vue}",
-    "vendor/**/*.{ts,tsx}"
+    "vendor/**/*.{ts,tsx}",
+    "content/_islands/**/*.{js,ts,svelte}"
   ],
   "ignore": [
     "**/env.d.ts",
