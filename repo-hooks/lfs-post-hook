@@ -1,6 +1,8 @@
 #!/usr/bin/env sh
 set -e
-. "$(dirname -- "$(readlink -f "$0")")/lfs-hooks.sh"
+qc_hook_repo="$(cd -- "$(dirname -- "$(readlink -f "$0")")/.." && pwd -P)"
+. "$qc_hook_repo/repo-hooks/lfs-hooks.sh"
+python3 "$qc_hook_repo/scripts/check_stale_worktrees.py"
 
 if lfs_hooks_enabled; then
     exec git lfs "${0##*/}" "$@"

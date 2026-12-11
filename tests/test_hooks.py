@@ -65,6 +65,7 @@ def hook_source_repo(tmp_path: pathlib.Path) -> pathlib.Path:
     shutil.copy(ROOT / "scripts" / "check-sage-syntax.py", repo / "scripts" / "check-sage-syntax.py")
     shutil.copy(ROOT / "scripts" / "hook-timing.py", repo / "scripts" / "hook-timing.py")
     shutil.copy(ROOT / "scripts" / "check_open_run.py", repo / "scripts" / "check_open_run.py")
+    shutil.copy(ROOT / "scripts" / "check_stale_worktrees.py", repo / "scripts" / "check_stale_worktrees.py")
     shutil.copy(ROOT / "scripts" / "check_staged_comments.py", repo / "scripts" / "check_staged_comments.py")
     shutil.copy(ROOT / "pyproject.toml", repo / "pyproject.toml")
     shutil.copy(ROOT / "uv.lock", repo / "uv.lock")

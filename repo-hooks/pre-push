@@ -20,6 +20,7 @@ run_qc() {
     trap 'rm -f -- "$refs"' EXIT
     cat > "$refs"
     qc_push_url="${2:-}"
+    python3 "$qc_hook_repo/scripts/check_stale_worktrees.py" </dev/null
     python3 "$qc_hook_repo/scripts/check_open_run.py" check-push "$qc_push_url" "$refs"
     if lfs_hooks_enabled; then
         run_qc "$@"
