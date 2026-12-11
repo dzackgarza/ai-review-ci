@@ -11,6 +11,11 @@ ai_review_ci_default_branch := "main"
 default:
     @just --list
 
+[doc("Build the Rust project and prune stale Cargo target artifacts.")]
+[private]
+build *args:
+    @just -d . -f ~/ai-review-ci/justfiles/rust.just _rust-build {{args}}
+
 [doc("Run commit-tier Rust QC through the central implementation.")]
 [private]
 test-commit:

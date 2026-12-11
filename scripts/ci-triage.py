@@ -99,6 +99,7 @@ LEAN = (
     check("lean-static-rules", "debt", "lean", "lean-semgrep"),
 )
 SHARED = (
+    check("rust-build-cleanup", "correctness", "shared", "_check-rust-build-cleanup"),
     check("semgrep", "debt", "shared", "_semgrep"),
     check("shared-ast-rules", "debt", "shared", "_ast-grep"),
     check("vibecheck", "debt", "shared", "_vibecheck"),
@@ -166,9 +167,6 @@ def compare_results(current: dict, previous: dict | None) -> dict:
 
 
 
-# Recognize common compiler/linter locations and pytest's stable test IDs.
-# Tools with unrecognized output retain a check-level failure, never an empty
-# result that falsely looks like no problems.
 LOCATED = re.compile(
     r"^(?P<path>[^\s:]+\.(?:py|pyi|sage|lean|rs|ts|tsx|js|jsx|toml|json|ya?ml|md))"
     r":(?P<line>[0-9]+)(?::[0-9]+)?:\s*(?P<message>.+)$"
@@ -196,8 +194,6 @@ def extract_findings(spec: Check, logfile: Path, exit_code: int) -> list[dict]:
                 location = match["path"]
                 number = int(match["line"])
                 message = match["message"]
-            # Code/check/message discriminate independent findings. Preserve
-            # line numbers separately; adding lines does not reset the burndown.
             code = re.search(r"\[([a-z][a-z0-9-]+)\]$", message)
             rule = code.group(1) if code else ""
             normalized = " ".join(message.split())[:500]
@@ -257,9 +253,6 @@ def run(
         print(f"[{spec.category}] {spec.id}", flush=True)
         with logfile.open("w", encoding="utf-8") as stream:
             try:
-                # Individual diagnostic recipes must never inherit the
-                # interactive/direct-repair mode. Their failure is retained in
-                # this collector rather than becoming a worker instruction.
                 env = {**os.environ, "AI_REVIEW_CI_FAILURE_MODE": "triage"}
                 exit_code = subprocess.run(
                     command, env=env, stdout=stream,

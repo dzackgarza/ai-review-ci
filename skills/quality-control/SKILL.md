@@ -170,6 +170,10 @@ entrypoint for other prepared test environments.
 
 Shared tool versions, invocation, scanner rules and configuration belong here.
 Do not reimplement global QC in each consumer or add per-repository suppressions.
+Any repository containing a `Cargo.toml` must invoke `ai-review-ci rust-sweep --target .`
+(or `just -f ~/ai-review-ci/justfiles/rust.just -d . _rust-sweep` / `_rust-build`) from every
+Rust build recipe; `doctor`, `doctor-preflight`, `check-justfile`, and CI's `rust-build-cleanup`
+check fail if any Rust build recipe omits it.
 Language-specific checks stay in the appropriate profile; shared checks must not
 require unrelated languages. A required tool, test set or report being absent is
 an actual failed check, not a reason to return success.
