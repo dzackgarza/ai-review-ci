@@ -1,0 +1,31 @@
+{
+  "id": "rs-repr-equality",
+  "set": "independent",
+  "repository": "dzackgarza/research",
+  "pr": 278,
+  "commit": "277cde7dcd12efcf7c96c0598e968e16edb43892",
+  "finding": {
+    "stableId": "ct:95432d9884487079e866",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/research/pull/278#discussion_r3624737374",
+    "exactText": "![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\n\nThe function `categoryExprEq` compares normalized category expressions by converting them to strings via `repr`. This is generally not a robust way to check for equality, as the `repr` output is not guaranteed to be canonical and can change with different Lean versions or even small code changes. This could lead to subtle correctness issues.\n\nA more robust approach would be to implement a recursive equality function for `CategoryExpr` or derive `DecidableEq` by providing an instance for `Array` (which would require a custom `DecidableEq` instance for `CategoryExpr` itself). This would be more correct and maintainable.",
+    "author": "gemini-code-assist[bot]",
+    "path": "computations/experiments/lean_category_dsl_spike/NormalizedCategoryGraph/Core/StructuralMap.lean",
+    "line": 49,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "url": "https://github.com/dzackgarza/research/pull/278#discussion_r3624975604"
+  },
+  "labels": {
+    "disposition": [
+      "Accepted as written",
+      "Accepted with modified remediation"
+    ],
+    "claim": "true",
+    "fix": null
+  },
+  "governingRule": "factual correctness",
+  "ground": "The owner reply calls the finding correct and says it must be fixed."
+}

@@ -1,0 +1,30 @@
+{
+  "id": "zg-strip-html-entities",
+  "set": "independent",
+  "repository": "dzackgarza/zotero-gui",
+  "pr": 7,
+  "commit": "fd73988a7ec50562e53cbf5cd0ec8743e6218386",
+  "finding": {
+    "stableId": "ct:a7cdd4eee203e86161dc",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/zotero-gui/pull/7#discussion_r3448288333",
+    "exactText": "![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\n\nThe `stripHtml` function currently only strips HTML tags but does not decode common HTML entities (such as `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&#39;`). This results in notes containing raw HTML entities being displayed in the UI. Decoding these common entities improves readability.\n\n```typescript\nfunction stripHtml(html: string): string {\n  return html\n    .replace(/<[^>]*>/g, ' ')\n    .replace(/&amp;/g, '&')\n    .replace(/&lt;/g, '<')\n    .replace(/&gt;/g, '>')\n    .replace(/&quot;/g, '\"')\n    .replace(/&#39;/g, \"'\")\n    .replace(/\\s+/g, ' ')\n    .trim();\n}\n```",
+    "author": "gemini-code-assist[bot]",
+    "path": "src/server/zoteroRepository.ts",
+    "line": 147,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "url": "https://github.com/dzackgarza/zotero-gui/pull/7#discussion_r3448302735"
+  },
+  "labels": {
+    "disposition": [
+      "Rejected"
+    ],
+    "claim": null,
+    "fix": "policy-misaligned"
+  },
+  "governingRule": "POLICY.NO_BESPOKE_REINVENTION",
+  "ground": "The owner reply rejects the finding because its proposed fix adds more slop."
+}

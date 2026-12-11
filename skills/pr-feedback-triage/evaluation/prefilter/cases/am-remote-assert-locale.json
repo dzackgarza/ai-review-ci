@@ -1,0 +1,30 @@
+{
+  "id": "am-remote-assert-locale",
+  "set": "independent",
+  "repository": "dzackgarza/agent-memory",
+  "pr": 82,
+  "commit": "27a081c7fd38d626a9a930716b6a303a02dcf244",
+  "finding": {
+    "stableId": "ct:96bcf329f9a9a2e2568c",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/agent-memory/pull/82#discussion_r3523859178",
+    "exactText": "![high](https://www.gstatic.com/codereviewagent/high-priority.svg)\n\nAsserting on specific English error messages like `\"No such remote\"` is fragile and will fail on systems with non-English locales (e.g., French or German) where Git outputs localized error messages. Additionally, checking for a specific exit code `2` can be fragile across different Git versions. Since we already verified that the directory is a valid Git repository, any failure to retrieve the `origin` remote URL can be safely treated as no remote configured. We should remove this assertion entirely to ensure robustness and internationalization support.\n\n```suggestion\ndef git_remote_or_empty(git_root: Path) -> str:\n    result = subprocess.run([\"git\", \"remote\", \"get-url\", \"origin\"], cwd=git_root, check=False, text=True, capture_output=True)\n    if result.returncode == 0:\n        remote = result.stdout.strip()\n        assert remote, \"git origin remote must be nonempty when configured\"\n        return remote\n    return \"\"\n```",
+    "author": "gemini-code-assist[bot]",
+    "path": "src/agent_memory/operations.py",
+    "line": 2296,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "url": "https://github.com/dzackgarza/agent-memory/pull/82#discussion_r3523883341"
+  },
+  "labels": {
+    "disposition": [
+      "Rejected"
+    ],
+    "claim": null,
+    "fix": null
+  },
+  "governingRule": "disposition.md Gate 2 row 6 (enterprise concerns)",
+  "ground": "The owner reply rejects the finding as enterprise-level concerns."
+}

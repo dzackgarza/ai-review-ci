@@ -1,0 +1,34 @@
+{
+  "id": "optional-icon",
+  "set": "development",
+  "repository": "dzackgarza/zotero-gui",
+  "pr": 7,
+  "commit": "e28b591e6490bbf82edd56475c67636f43095f59",
+  "finding": {
+    "stableId": "ct:1a91100e7bc7dfc3b596",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/zotero-gui/pull/7#discussion_r3449124809",
+    "exactText": "## ai-review/general / A type assertion must not substitute for runtime input validation when downstream consumers rely on the asserted type for correct behavior. Casting value as ZoteroSearchKey after checking Set<string>.\n\nPOLICY.NO_RUNTIME_DEFAULT — a required domain field that fails preflight checks must not be allowed to pass through the Zod boundary as undefined only to be silently replaced with empty string by every downstream consumer\n\n[Show more details](https://github.com/dzackgarza/zotero-gui/security/code-scanning/82)",
+    "author": "github-advanced-security[bot]",
+    "path": "src/schemas.ts",
+    "line": 37,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "repository": "dzackgarza/agent-transcripts",
+    "commit": "dd2143484e79f4ca268a51ddba8c80222a8b1c7a",
+    "path": "hosts/bahamut/claude/projects/-home-dzack-gitclones-zotero-gui/7f770ddd-6c53-493a-adb9-259f882e9f31.jsonl.zst",
+    "line": 1986
+  },
+  "labels": {
+    "disposition": [
+      "Accepted as written",
+      "Accepted with modified remediation"
+    ],
+    "claim": "true",
+    "fix": null
+  },
+  "governingRule": "disposition.md optional-field axiom; POLICY.NO_UNJUSTIFIED_OPTIONALITY",
+  "ground": "The statement identifies this finding by the disposition that landed on it (r3451628458, Rejected because icon is a genuinely optional field) and judges that rejection wrong: optionality of the field is not justified. Rejected is inadmissible."
+}

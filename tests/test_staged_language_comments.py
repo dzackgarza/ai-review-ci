@@ -591,3 +591,87 @@ def test_lean_unchanged_apache_notice_and_ordinary_commit(tmp_path: Path) -> Non
     assert "Legacy.lean:7: remove code comment" in rejected.stderr
     assert "Spoof.lean:1: remove code comment" in rejected.stderr
     assert "New.lean:1: remove code comment" in rejected.stderr
+
+
+def test_typescript_unchanged_cvm_notice_and_ordinary_commit(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[1]
+    checker = root / "scripts/check_staged_comments.py"
+
+    def git(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["git", "-c", "user.name=fixture", "-c", "user.email=fixture@example.org", *args],
+            cwd=tmp_path, capture_output=True, text=True,
+        )
+
+    notice = (
+        "/**\n"
+        " * @ignore\n"
+        " * BEGIN HEADER\n"
+        " *\n"
+        " * Contains: workspace references against closed files and unsaved text\n"
+        " * CVM-Role: Test\n"
+        " * Maintainer: D. Zack Garza\n"
+        " * License: GNU GPL v3\n"
+        " *\n"
+        " * Description: The references of the workspace come from the files on disk\n"
+        " *              and from the text of each open document, saved or not.\n"
+        " *\n"
+        " * END HEADER\n"
+        " */\n"
+    )
+    assert git("init", "-q").returncode == 0
+    assert git("config", "core.hooksPath", "/dev/null").returncode == 0
+    source = notice + "const count = 1;\n"
+    path = tmp_path / "reference.spec.ts"
+    legacy = tmp_path / "legacy.ts"
+    spoof = tmp_path / "spoof.ts"
+    malformed = tmp_path / "malformed.ts"
+    displaced = tmp_path / "displaced.ts"
+    path.write_text(source)
+    legacy.write_text(source + "// inherited ordinary comment\n")
+    spoof.write_text(source.replace("License: GNU GPL v3", "License: ordinary prose"))
+    malformed.write_text(source.replace("Contains:", "Contains: */"))
+    displaced.write_text("\n" + source)
+    assert git("add", "reference.spec.ts", "legacy.ts", "spoof.ts", "malformed.ts", "displaced.ts").returncode == 0
+    baseline = git("commit", "-qm", "upstream fixture")
+    assert baseline.returncode == 0, baseline.stderr
+    (tmp_path / "justfile").write_text(
+        f'test-commit:\n    @just -f "{root / "justfiles/bun.just"}" -d . test-commit\n'
+    )
+    assert git("config", "core.hooksPath", str(root / "repo-hooks")).returncode == 0
+    write_open_run(tmp_path)
+
+    repaired = source.replace("= 1", "= 2")
+    path.write_text(repaired)
+    assert git("add", "reference.spec.ts").returncode == 0
+    path.write_text(repaired + "// unstaged ordinary comment\n")
+    checked = subprocess.run([sys.executable, checker], cwd=tmp_path, capture_output=True, text=True)
+    assert checked.returncode == 0, checked.stderr
+    accepted = git("commit", "-qm", "repair code without changing license")
+    assert accepted.returncode == 0, accepted.stdout + accepted.stderr
+    assert git("show", "HEAD:reference.spec.ts").stdout == repaired
+
+    assert git("add", "reference.spec.ts").returncode == 0
+    rejected = git("commit", "-qm", "add ordinary comment")
+    assert rejected.returncode != 0
+    assert "reference.spec.ts:16: remove code comment" in rejected.stderr
+    path.write_text(repaired.replace("Maintainer: D. Zack Garza", "Maintainer: Someone Else"))
+    assert git("add", "reference.spec.ts").returncode == 0
+    changed = subprocess.run([sys.executable, checker], cwd=tmp_path, capture_output=True, text=True)
+    assert changed.returncode == 1
+    assert "reference.spec.ts:1: remove code comment" in changed.stderr
+
+    path.write_text(repaired)
+    legacy.write_text(repaired + "// inherited ordinary comment\n")
+    spoof.write_text(repaired.replace("License: GNU GPL v3", "License: ordinary prose"))
+    malformed.write_text(repaired.replace("Contains:", "Contains: */"))
+    displaced.write_text("\n" + repaired)
+    (tmp_path / "new.ts").write_text(repaired)
+    assert git("add", "reference.spec.ts", "legacy.ts", "spoof.ts", "malformed.ts", "displaced.ts", "new.ts").returncode == 0
+    rejected = subprocess.run([sys.executable, checker], cwd=tmp_path, capture_output=True, text=True)
+    assert rejected.returncode == 1
+    assert "legacy.ts:16: remove code comment" in rejected.stderr
+    assert "spoof.ts:1: remove code comment" in rejected.stderr
+    assert "new.ts:1: remove code comment" in rejected.stderr
+    assert "malformed.ts:1: remove code comment" in rejected.stderr
+    assert "displaced.ts:2: remove code comment" in rejected.stderr
