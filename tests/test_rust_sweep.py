@@ -217,6 +217,26 @@ def test_doctor_accepts_rust_build_recipes_with_central_cleanup_and_script_deleg
     report = doctor_report(project)
     assert report.global_status == "current"
 
+
+def test_doctor_preflight_allows_rust_sweep_delegation_in_bun_test_ci(tmp_path: pathlib.Path) -> None:
+    project = tmp_path / "bun-tauri-ci"
+    project.mkdir()
+    _init_git_repo(project)
+    (project / "package.json").write_text(json.dumps({"scripts": {}}) + "\n", encoding="utf-8")
+    (project / "bun.lock").write_text("", encoding="utf-8")
+    (project / "src-tauri").mkdir()
+    (project / "src-tauri" / "Cargo.toml").write_text('[package]\nname = "app"\nversion = "0.1.0"\n', encoding="utf-8")
+    scaffold = (ROOT / "scaffolds" / "bun" / "justfile").read_text(encoding="utf-8")
+    updated = scaffold.replace(
+        "test-ci:\n    @just -d . -f ~/ai-review-ci/justfiles/bun.just test-ci",
+        "test-prepare:\n    cargo build --manifest-path src-tauri/Cargo.toml\n    @just -f ~/ai-review-ci/justfiles/rust.just -d . _rust-sweep\n\n[private]\ntest-ci: test-prepare\n    @just -d . -f ~/ai-review-ci/justfiles/bun.just test-ci",
+    )
+    (project / "justfile").write_text(updated, encoding="utf-8")
+    _write_trigger_workflows(project, "bun")
+
+    doctor_preflight(project)
+    assert doctor_report(project).global_status == "current"
+
     shared_check = subprocess.run(
         ["just", "-f", str(SHARED_JUST), "-d", str(project), "_check-rust-build-cleanup"],
         text=True,
