@@ -1,5 +1,7 @@
 # ai-review-ci
 
+[Architecture map](ARCHITECTURE.md) — implemented subsystems, source references, diagrams and machine-readable model.
+
 `ai-review-ci` owns deterministic quality control for the repositories it governs.
 It supplies fast local syntax checks and separate CI diagnostics.
 Development CI blocks on correctness failures and retains quality-debt failures as nonblocking evidence.
