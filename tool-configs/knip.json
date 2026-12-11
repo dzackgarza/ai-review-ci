@@ -19,6 +19,7 @@
     "tests/**/*.test.{js,ts,tsx}",
     "tests/**/*.spec.{js,ts,tsx}",
     "tests/**/__tests__/**/*.{js,ts,tsx}",
+    "tests/**/*.test-d.ts",
     "src/**/*.vue",
     "standalone/**/*.{ts,vue}"
   ],
@@ -42,6 +43,7 @@
     "extension/**/*.{js,ts,tsx}",
     "extension/**/*.css",
     "tests/**/*.{js,ts,tsx}",
+    "src/**/*.svelte",
     "src/**/*.vue",
     "standalone/**/*.{ts,vue}",
     "vendor/**/*.{ts,tsx}"

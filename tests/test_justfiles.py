@@ -229,13 +229,8 @@ def python_mypy_workspace_fixture(tmp_path: pathlib.Path, member_pattern: str) -
     member = project / "native" / "homotopy-python"
     (project / "src" / "fixture_app").mkdir(parents=True)
     (member / "src" / "sage_categories_homotopy").mkdir(parents=True)
-    (project / "src" / "fixture_app" / "__init__.py").write_text(
-        "from sage_categories_homotopy import answer\n\n"
-        "def value() -> int:\n    return answer()\n"
-    )
-    (member / "src" / "sage_categories_homotopy" / "__init__.py").write_text(
-        "def answer() -> int:\n    return 1\n"
-    )
+    (project / "src" / "fixture_app" / "__init__.py").write_text("from sage_categories_homotopy import answer\n\ndef value() -> int:\n    return answer()\n")
+    (member / "src" / "sage_categories_homotopy" / "__init__.py").write_text("def answer() -> int:\n    return 1\n")
     (member / "src" / "sage_categories_homotopy" / "py.typed").write_text("")
     (member / "pyproject.toml").write_text(
         "[project]\n"
@@ -256,7 +251,7 @@ def python_mypy_workspace_fixture(tmp_path: pathlib.Path, member_pattern: str) -
         "[dependency-groups]\n"
         'dev = ["sage-categories-homotopy"]\n\n'
         "[tool.uv.sources]\n"
-        'sage-categories-homotopy = { workspace = true }\n\n'
+        "sage-categories-homotopy = { workspace = true }\n\n"
         "[tool.uv.workspace]\n"
         f'members = ["{member_pattern}"]\n\n'
         "[build-system]\n"
@@ -269,10 +264,7 @@ def python_mypy_workspace_fixture(tmp_path: pathlib.Path, member_pattern: str) -
     assert run_git(project, "add", ".").returncode == 0
     commit_without_hooks(project, "baseline")
     source = project / "src" / "fixture_app" / "__init__.py"
-    source.write_text(
-        "from sage_categories_homotopy import answer\n\n"
-        "def value() -> int:\n    return answer() + 1\n"
-    )
+    source.write_text("from sage_categories_homotopy import answer\n\ndef value() -> int:\n    return answer() + 1\n")
     assert run_git(project, "add", str(source.relative_to(project))).returncode == 0
     return project
 
@@ -297,9 +289,7 @@ def test_python_mypy_honors_target_uv_workspace(tmp_path: pathlib.Path, member_p
 def test_mypy_resolution_failure_is_not_reported_as_type_errors(tmp_path: pathlib.Path) -> None:
     project = tmp_path / "broken-mypy-project"
     (project / "src" / "broken_fixture").mkdir(parents=True)
-    (project / "src" / "broken_fixture" / "__init__.py").write_text(
-        "def value() -> int:\n    return 1\n"
-    )
+    (project / "src" / "broken_fixture" / "__init__.py").write_text("def value() -> int:\n    return 1\n")
     (project / "pyproject.toml").write_text(
         "[project]\n"
         'name = "broken-mypy-project"\n'
@@ -418,9 +408,9 @@ def test_lean_no_sorry_ignores_comments_and_strings_but_not_terms(tmp_path: path
     project.mkdir()
     (project / "Words.lean").write_text(
         "/-- Fails on a proof with `sorry`. /- nested sorry -/ -/\n"
-        "def check : IO Unit := throw (IO.userError \"proved with `sorry` \\\" sorry\")\n"
+        'def check : IO Unit := throw (IO.userError "proved with `sorry` \\" sorry")\n'
         "def quote : Char := '\"'  -- sorry\n"
-        "def raw : String := r#\"sorry \" sorry\"#\n"
+        'def raw : String := r#"sorry " sorry"#\n'
         "def sorry' : Nat := 0\n"
     )
 
@@ -438,7 +428,9 @@ def test_lean_no_sorry_ignores_comments_and_strings_but_not_terms(tmp_path: path
 @pytest.mark.parametrize("recipe", ["lean-no-sorry", "lean-qc"])
 @pytest.mark.parametrize("proof", ["trivial", "sorry"])
 def test_lean_no_sorry_fails_when_rg_cannot_run(
-    tmp_path: pathlib.Path, recipe: str, proof: str,
+    tmp_path: pathlib.Path,
+    recipe: str,
+    proof: str,
 ) -> None:
     """Both public routes require ripgrep even outside the hosted workflow (#361)."""
     project = tmp_path / "lean-project"
@@ -1164,6 +1156,49 @@ def test_knip_follows_dependency_imported_through_test_helper(tmp_path: pathlib.
     assert "forge-boundary" not in output
 
 
+def test_knip_tracks_svelte_dependencies_and_typecheck_entries(tmp_path: pathlib.Path) -> None:
+    project = tmp_path / "bun-project"
+    node_modules = project / "node_modules"
+    for dependency in ("component-boundary", "type-boundary", "unused-boundary"):
+        package_dir = node_modules / dependency
+        package_dir.mkdir(parents=True)
+        (package_dir / "package.json").write_text(json.dumps({"name": dependency, "version": "1.0.0", "type": "module"}) + "\n")
+        (package_dir / "index.js").write_text("export const boundary = true;\n")
+    (node_modules / "type-boundary" / "index.d.ts").write_text("export type Boundary = { readonly valid: true };\n")
+    (node_modules / "svelte").mkdir(parents=True)
+    (node_modules / "svelte" / "package.json").write_text(json.dumps({"name": "svelte", "version": "1.0.0", "type": "module"}) + "\n")
+    (project / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "knip-svelte-graph-fixture",
+                "version": "1.0.0",
+                "dependencies": {"svelte": "1.0.0"},
+                "devDependencies": {
+                    "component-boundary": "1.0.0",
+                    "type-boundary": "1.0.0",
+                    "unused-boundary": "1.0.0",
+                },
+            }
+        )
+        + "\n"
+    )
+    (project / "src").mkdir()
+    (project / "src" / "index.ts").write_text('import App from "./App.svelte";\nvoid App;\n')
+    (project / "src" / "App.svelte").write_text('<script lang="ts">\nimport { boundary } from "component-boundary";\n</script>\n\n<p>{boundary}</p>\n')
+    (project / "svelte.config.js").write_text("export default {};\n")
+    (project / "tests" / "types").mkdir(parents=True)
+    (project / "tests" / "types" / "api.test-d.ts").write_text('import type { Boundary } from "type-boundary";\n\ntype Assertion = Boundary;\n')
+
+    result = run_just(ROOT / "justfiles" / "bun.just", project, "_knip")
+
+    output = result.stdout + result.stderr
+    assert result.returncode != 0, output
+    assert "unused-boundary" in output
+    assert "component-boundary" not in output
+    assert "type-boundary" not in output
+    assert "tests/types/api.test-d.ts" not in output
+
+
 def test_knip_tracks_e2e_dependencies_and_system_just_binary(tmp_path: pathlib.Path) -> None:
     project = tmp_path / "bun-project"
     e2e_dir = project / "e2e"
@@ -1322,11 +1357,7 @@ def test_common_normalization_preserves_structured_test_fixtures(
         "sample.yaml": b"items: [1,2]\n",
         "sample.yml": b"items: [1,2]\n",
     }
-    protected = {
-        f"{directory}/{name}": content
-        for directory in ("tests", "test", "pkg with space/tests/deep", "pkg/test/deep")
-        for name, content in inputs.items()
-    }
+    protected = {f"{directory}/{name}": content for directory in ("tests", "test", "pkg with space/tests/deep", "pkg/test/deep") for name, content in inputs.items()}
     ordinary = {
         "contest/sample.md": (inputs["sample.md"], b"# Title\n\n- item\n"),
         "tests-extra/sample.json": (inputs["sample.json"], b'{ "b": 2, "a": 1 }\n'),
@@ -1429,9 +1460,7 @@ def test_structured_text_formatter_preserves_temporary_commit_index(tmp_path: pa
     assert observed.is_file()
     assert mine.read_bytes() == b"# Mine\n\n- mine item\n"
     assert sibling.read_bytes() == sibling_bytes
-    candidate = subprocess.run(
-        ["git", "show", ":mine.md"], cwd=project, env=env, text=True, capture_output=True, check=True
-    )
+    candidate = subprocess.run(["git", "show", ":mine.md"], cwd=project, env=env, text=True, capture_output=True, check=True)
     assert candidate.stdout == "# Mine\n\n- mine item\n"
     assert run_git(project, "ls-files", "--stage").stdout == shared_before
 
@@ -2053,7 +2082,8 @@ def test_semgrep_ignores_generated_yarn_and_labextension_output(
 
 @pytest.mark.parametrize("recipe", ["_semgrep-autofix", "_semgrep"])
 def test_semgrep_preserves_owned_ignore_symlink(
-    tmp_path: pathlib.Path, recipe: str,
+    tmp_path: pathlib.Path,
+    recipe: str,
 ) -> None:
     project = tmp_path / "project"
     tests = project / "tests"
@@ -2089,7 +2119,8 @@ def test_semgrep_preserves_owned_ignore_symlink(
 
 @pytest.mark.parametrize("recipe", ["_semgrep-autofix", "_semgrep"])
 def test_semgrep_preserves_tracked_ignore_and_fails_loud_on_backup_failure(
-    tmp_path: pathlib.Path, recipe: str,
+    tmp_path: pathlib.Path,
+    recipe: str,
 ) -> None:
     """#225 Defect 1: the _semgrep gate overwrites .semgrepignore to force the
     QC exclude set, backing up any pre-existing file for restore-on-exit. A
@@ -2113,8 +2144,7 @@ def test_semgrep_preserves_tracked_ignore_and_fails_loud_on_backup_failure(
     real_mktemp = shutil.which("mktemp")
     assert real_mktemp is not None
     mktemp_shim.write_text(
-        '#!/usr/bin/env bash\nif [ "$#" -eq 1 ] && [ "$1" = "-d" ]; then exit 1; fi\n'
-        f'exec {shlex.quote(real_mktemp)} "$@"\n',
+        f'#!/usr/bin/env bash\nif [ "$#" -eq 1 ] && [ "$1" = "-d" ]; then exit 1; fi\nexec {shlex.quote(real_mktemp)} "$@"\n',
     )
     mktemp_shim.chmod(0o755)
     env = os.environ | {"PATH": f"{shim_dir}:{os.environ['PATH']}"}
@@ -2503,15 +2533,11 @@ def test_aislop_resolves_python_import_ownership(tmp_path: pathlib.Path, mode: s
     manifest = project / "pyproject.toml"
 
     def write_manifest(dependencies: list[str]) -> None:
-        manifest.write_text(
-            '[project]\nname = "consumer"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n'
-            f"dependencies = {json.dumps(dependencies)}\n"
-        )
+        manifest.write_text(f'[project]\nname = "consumer"\nversion = "0.1.0"\nrequires-python = ">=3.14"\ndependencies = {json.dumps(dependencies)}\n')
 
     write_manifest(declared)
     (project / "consumer.py").write_text(
-        "from optparse import Values\nfrom qc_fixture_import import VALUE\n\n"
-        "def result() -> tuple[Values, int]:\n    return Values(), VALUE\n"
+        "from optparse import Values\nfrom qc_fixture_import import VALUE\n\ndef result() -> tuple[Values, int]:\n    return Values(), VALUE\n"
     )
     env = os.environ | {"QC_TIER": "ambient", "DIFF_COVER_BASE": ""}
     if mode == "locked":
@@ -2839,7 +2865,6 @@ def test_python_scaffold_bare_push_does_not_require_tests_or_preflight(
     assert "Python project must have tests" not in output
 
 
-
 def test_eslint_flat_config_imports_with_declared_tool_config_deps(
     tmp_path: pathlib.Path,
 ) -> None:
@@ -2877,7 +2902,8 @@ def test_eslint_flat_config_imports_with_declared_tool_config_deps(
 
 @pytest.mark.parametrize("generated_dir", [".webpack/main", "src/generated"])
 def test_eslint_ignores_generated_typescript_but_reports_authored_violation(
-    tmp_path: pathlib.Path, generated_dir: str,
+    tmp_path: pathlib.Path,
+    generated_dir: str,
 ) -> None:
     tool_config = tmp_path / "tool-configs"
     project = tmp_path / "downstream"
@@ -3292,11 +3318,7 @@ def test_bun_lizard_local_and_ci_gate_the_same_complexity_regressions(
     upstream.mkdir()
     init_git_repo(upstream)
     assert run_git(upstream, "branch", "-M", "trunk").returncode == 0
-    complex_function = (
-        "export function existing(value: number): number {\n"
-        + "".join(f"  if (value === {i}) return {i};\n" for i in range(9))
-        + "  return -1;\n}\n"
-    )
+    complex_function = "export function existing(value: number): number {\n" + "".join(f"  if (value === {i}) return {i};\n" for i in range(9)) + "  return -1;\n}\n"
     (upstream / "legacy.ts").write_text(complex_function)
     assert run_git(upstream, "add", ".").returncode == 0
     commit_without_hooks(upstream, "legacy complexity")
@@ -3360,11 +3382,7 @@ def test_bun_lizard_comparison_uses_common_ancestor_and_requires_a_base(
     assert "DIFF_COVER_BASE does not resolve" in invalid.stderr
     assert run_git(project, "branch", "-M", "main").returncode == 0
     assert run_git(project, "switch", "-c", "feature").returncode == 0
-    complex_function = (
-        "export function f(value: number): number {\n"
-        + "".join(f"  if (value === {i}) return {i};\n" for i in range(9))
-        + "  return -1;\n}\n"
-    )
+    complex_function = "export function f(value: number): number {\n" + "".join(f"  if (value === {i}) return {i};\n" for i in range(9)) + "  return -1;\n}\n"
     source.write_text(complex_function)
     assert run_git(project, "add", ".").returncode == 0
     commit_without_hooks(project, "feature introduces warning")
@@ -3801,7 +3819,7 @@ def test_bun_python_ci_runs_the_cross_language_stack_once() -> None:
     ci = recipe_body((ROOT / "justfiles" / "bun-python.just").read_text(), "test-ci")
     assert 'ci-triage.py" bun-python' in ci
     collector = (ROOT / "scripts" / "ci-triage.py").read_text()
-    assert 'return PYTHON + BUN + SHARED' in collector
+    assert "return PYTHON + BUN + SHARED" in collector
     assert collector.count('check("python-tests"') == 1
     assert collector.count('check("bun-tests-and-coverage"') == 1
 
@@ -4365,8 +4383,7 @@ def test_deptry_checks_sageparse_distribution_ownership(tmp_path: pathlib.Path, 
     package.mkdir(parents=True)
     dependencies = ["tree-sitter-sage @ git+https://github.com/dzackgarza/tree-sitter-sage"] if declared else []
     (project / "pyproject.toml").write_text(
-        '[project]\nname = "compiler-consumer"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n'
-        f"dependencies = {json.dumps(dependencies)}\n"
+        f'[project]\nname = "compiler-consumer"\nversion = "0.1.0"\nrequires-python = ">=3.14"\ndependencies = {json.dumps(dependencies)}\n'
     )
     (package / "__init__.py").write_text("from sageparse import lower\nfrom sageparse.extensions.research import EXTENSION\n")
     result = run_just(ROOT / "justfiles" / "python.just", project, "_deptry")
@@ -4383,10 +4400,7 @@ def test_deptry_tracks_pytest_public_and_internal_modules(tmp_path: pathlib.Path
     project = tmp_path / "pytest-consumer"
     project.mkdir()
     dependencies = ["pytest"] if declared else []
-    (project / "pyproject.toml").write_text(
-        '[project]\nname = "pytest-consumer"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n'
-        f"dependencies = {json.dumps(dependencies)}\n"
-    )
+    (project / "pyproject.toml").write_text(f'[project]\nname = "pytest-consumer"\nversion = "0.1.0"\nrequires-python = ">=3.14"\ndependencies = {json.dumps(dependencies)}\n')
     (project / "collector.py").write_text("import pytest\nfrom _pytest.assertion.rewrite import rewrite_asserts\n")
     result = run_just(ROOT / "justfiles" / "python.just", project, "_deptry")
     output = result.stdout + result.stderr
@@ -4403,10 +4417,7 @@ def test_deptry_tracks_shipped_sage_collector_dependencies(tmp_path: pathlib.Pat
     plugins = project / "tool-artifacts" / "pytest_plugins"
     shutil.copytree(ROOT / "tool-artifacts" / "pytest_plugins", plugins, ignore=shutil.ignore_patterns("__pycache__"))
     dependencies = ["pytest"] if declared else []
-    (project / "pyproject.toml").write_text(
-        '[project]\nname = "collector-owner"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n'
-        f"dependencies = {json.dumps(dependencies)}\n"
-    )
+    (project / "pyproject.toml").write_text(f'[project]\nname = "collector-owner"\nversion = "0.1.0"\nrequires-python = ">=3.14"\ndependencies = {json.dumps(dependencies)}\n')
     result = run_just(ROOT / "justfiles" / "python.just", project, "_deptry")
     output = result.stdout + result.stderr
     if declared:
@@ -5220,7 +5231,6 @@ def test_rust_normalization_formats_a_workspace_and_its_members(
         assert formatted == "pub fn value() -> u8 {\n    42\n}\n"
 
 
-
 SCAFFOLD_DELEGATES = {
     "python": ("python.just",),
     "rust": ("rust.just",),
@@ -5300,8 +5310,6 @@ def test_scaffold_does_not_export_working_directory_routing_hint(language: str) 
     >= 1.46 that env var alone breaks bare `just` argument parsing (#17)."""
     scaffold = (ROOT / "scaffolds" / language / "justfile").read_text()
     assert "JUST_WORKING_DIRECTORY" not in scaffold
-
-
 
 
 def test_docs_and_configs_qc_routes_formatting_and_link_validation(tmp_path: pathlib.Path) -> None:
@@ -5536,10 +5544,7 @@ def test_global_stub_library_resolves_from_a_downstream_project(tmp_path: pathli
 def test_shared_pycodestyle_stubs_check_report_boundary(tmp_path: pathlib.Path) -> None:
     project = tmp_path / "style-consumer"
     project.mkdir()
-    (project / "pyproject.toml").write_text(
-        '[project]\nname = "style-consumer"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n'
-        'dependencies = ["pycodestyle==2.15.0"]\n'
-    )
+    (project / "pyproject.toml").write_text('[project]\nname = "style-consumer"\nversion = "0.1.0"\nrequires-python = ">=3.14"\ndependencies = ["pycodestyle==2.15.0"]\n')
     source = project / "style_consumer.py"
     valid = """from collections.abc import Callable
 from optparse import Values
@@ -5588,14 +5593,12 @@ def test_biome_recipes_pin_the_config_schema_version(tmp_path: pathlib.Path) -> 
     config = json.loads((ROOT / "tool-configs" / "biome.json").read_text())
     version = config["$schema"].split("/")[-2]
     result = subprocess.run(
-        ["just", "--justfile", str(ROOT / "justfiles" / "bun.just"), "-d", str(tmp_path),
-         "--dry-run", "_biome", "_normalize"],
-        text=True, capture_output=True, check=True,
+        ["just", "--justfile", str(ROOT / "justfiles" / "bun.just"), "-d", str(tmp_path), "--dry-run", "_biome", "_normalize"],
+        text=True,
+        capture_output=True,
+        check=True,
     )
-    commands = [
-        line for line in (result.stdout + result.stderr).splitlines()
-        if "with-central-biome-config.sh" in line and "biome check" in line
-    ]
+    commands = [line for line in (result.stdout + result.stderr).splitlines() if "with-central-biome-config.sh" in line and "biome check" in line]
     assert len(commands) == 2, commands
     for command in commands:
         assert f"bun x --package @biomejs/biome@{version} biome check" in command, command
@@ -5605,9 +5608,7 @@ def test_biome_applies_central_parser_options_to_project_files(tmp_path: pathlib
     project = tmp_path / "biome-project"
     (project / "src").mkdir(parents=True)
     subprocess.run(["git", "init", "-q", str(project)], check=True)
-    (project / "src" / "app.css").write_text(
-        '@import "tailwindcss";\n\n@theme {\n  --color-ink: #111;\n}\n\n.a {\n  @apply flex;\n}\n'
-    )
+    (project / "src" / "app.css").write_text('@import "tailwindcss";\n\n@theme {\n  --color-ink: #111;\n}\n\n.a {\n  @apply flex;\n}\n')
 
     result = run_just(ROOT / "justfiles" / "bun.just", project, "_biome")
 
@@ -5644,10 +5645,22 @@ def test_biome_preserves_structured_text_and_fixture_inputs(tmp_path: pathlib.Pa
         config = ROOT / "tool-configs" / "biome.json"
         version = json.loads(config.read_text())["$schema"].split("/")[-2]
         result = subprocess.run(
-            [str(ROOT / "tool-artifacts" / "scripts" / "with-central-biome-config.sh"),
-             str(config), "bun", "x", "--package", f"@biomejs/biome@{version}",
-             "biome", "check", "--write", "."],
-            cwd=project, text=True, capture_output=True, check=False,
+            [
+                str(ROOT / "tool-artifacts" / "scripts" / "with-central-biome-config.sh"),
+                str(config),
+                "bun",
+                "x",
+                "--package",
+                f"@biomejs/biome@{version}",
+                "biome",
+                "check",
+                "--write",
+                ".",
+            ],
+            cwd=project,
+            text=True,
+            capture_output=True,
+            check=False,
         )
     else:
         result = run_just(ROOT / "justfiles" / "bun.just", project, "_biome")
@@ -5660,25 +5673,40 @@ def test_biome_preserves_structured_text_and_fixture_inputs(tmp_path: pathlib.Pa
 
 
 @pytest.mark.parametrize("include_authored", [False, True])
-def test_bun_normalize_preserves_generator_output(
-    tmp_path: pathlib.Path, include_authored: bool
-) -> None:
+def test_bun_normalize_preserves_generator_output(tmp_path: pathlib.Path, include_authored: bool) -> None:
     project = tmp_path / "bun-project"
     generated = project / "src" / "generated" / "openapi.ts"
     generated.parent.mkdir(parents=True)
     init_git_repo(project)
     spec = project / "openapi.json"
-    spec.write_text(json.dumps({
-        "openapi": "3.1.0",
-        "info": {"title": "Fixture", "version": "1.0.0"},
-        "paths": {"/version": {"get": {"responses": {"200": {
-            "description": "OK",
-            "content": {"application/json": {"schema": {"type": "string"}}},
-        }}}}},
-    }))
+    spec.write_text(
+        json.dumps(
+            {
+                "openapi": "3.1.0",
+                "info": {"title": "Fixture", "version": "1.0.0"},
+                "paths": {
+                    "/version": {
+                        "get": {
+                            "responses": {
+                                "200": {
+                                    "description": "OK",
+                                    "content": {"application/json": {"schema": {"type": "string"}}},
+                                }
+                            }
+                        }
+                    }
+                },
+            }
+        )
+    )
     generator = [
-        "bun", "x", "--package", "openapi-typescript@7.13.0",
-        "openapi-typescript", str(spec), "--default-non-nullable=false",
+        "bun",
+        "x",
+        "--package",
+        "openapi-typescript@7.13.0",
+        "openapi-typescript",
+        str(spec),
+        "--default-non-nullable=false",
     ]
     before = subprocess.check_output(generator, cwd=project)
     generated.write_bytes(before)
@@ -5707,9 +5735,7 @@ def test_bun_normalize_preserves_generator_output(
 
 
 @pytest.mark.parametrize("directory", [".claude/worktrees", ".worktrees"])
-def test_biome_checks_current_worktree_but_excludes_nested_worktrees(
-    tmp_path: pathlib.Path, directory: str
-) -> None:
+def test_biome_checks_current_worktree_but_excludes_nested_worktrees(tmp_path: pathlib.Path, directory: str) -> None:
     project = tmp_path / "project"
     project.mkdir()
     init_git_repo(project)
@@ -5739,10 +5765,23 @@ def test_biome_checks_current_worktree_but_excludes_nested_worktrees(
     config = ROOT / "tool-configs" / "biome.json"
     version = json.loads(config.read_text())["$schema"].split("/")[-2]
     normalized = subprocess.run(
-        [str(ROOT / "tool-artifacts" / "scripts" / "with-central-biome-config.sh"),
-         str(config), "bun", "x", "--package", f"@biomejs/biome@{version}",
-         "biome", "check", "--write", "--unsafe", "app.ts"],
-        cwd=worktree, text=True, capture_output=True, check=False,
+        [
+            str(ROOT / "tool-artifacts" / "scripts" / "with-central-biome-config.sh"),
+            str(config),
+            "bun",
+            "x",
+            "--package",
+            f"@biomejs/biome@{version}",
+            "biome",
+            "check",
+            "--write",
+            "--unsafe",
+            "app.ts",
+        ],
+        cwd=worktree,
+        text=True,
+        capture_output=True,
+        check=False,
     )
     assert normalized.returncode == 0, normalized.stdout + normalized.stderr
     assert (worktree / "app.ts").read_text() == formatted
