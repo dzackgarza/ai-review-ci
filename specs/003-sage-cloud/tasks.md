@@ -49,3 +49,9 @@ Paths: scripts/sage-docker, specs/003-sage-cloud/tasks.md
 Paths: SAGE-CONTAINER.md, specs/003-sage-cloud/spec.md, specs/003-sage-cloud/tasks.md
 
 - [x] T008 Apply audit F1–F3. Use the shared release in the workstation example, verify Lean against the image record and restore the full host computations to acceptance.
+
+### Unit 9: T009
+
+Paths: scripts/sage-docker, specs/003-sage-cloud/tasks.md
+
+- [x] T009 Use the selected image's Julia environments and bridge manifest while retaining the host depot and local checkout files. Verify Oscar, Hecke and the Sage Julia bridge on the host (FR5, audit F3).

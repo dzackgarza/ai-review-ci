@@ -80,9 +80,12 @@ if [[ "$mode" == sage-docker-update ]]; then
         printf 'Commit local Sage changes before updating %s\n' "$tree" >&2
         exit 1
     fi
+    metadata="$state/environments/${image##*@sha256:}"
+    bridge=/repos/sage-julia-bridge/src/sage_julia_bridge/julia_env
     run_options=(--user "$(id -u):$(id -g)" --env "HOME=$state/home" --env "PATH=$container_path"
         --env "JULIA_DEPOT_PATH=$julia_depot" --env PYTHONNOUSERSITE=1
-        -v "$host_home:$host_home" -v /tmp:/tmp -v "$repos:/repos" -v "$depot:/julia")
+        -v "$host_home:$host_home" -v /tmp:/tmp -v "$repos:/repos" -v "$depot:/julia"
+        -v "$metadata/environments:/julia/environments" -v "$metadata/julia_env:$bridge")
     mounts=()
     for directory in "$tree"/*/ "$tree/.git/"; do
         directory=${directory%/}
@@ -96,8 +99,10 @@ if [[ "$mode" == sage-docker-update ]]; then
     config=$(printf '%s\n' "$image" "${options[@]}" | sha256sum | cut -d' ' -f1)
     if [[ "$active" != "$config" ]]; then
         "${runtime[@]}" pull "$image"
+        mkdir -p "$metadata"
         "${runtime[@]}" run --rm --net none --user "$(id -u):$(id -g)" --entrypoint /bin/sh \
-            -v "$repos:/workspace" "$image" -ec '
+            -v "$repos:/workspace" -v "$metadata:/release" "$image" -ec '
+                cp -a /opt/julia-depot/environments "$1" /release/
                 cd /repos
                 for build in */build/__editable__*; do
                     target=/workspace/${build%%/*}
@@ -105,7 +110,7 @@ if [[ "$mode" == sage-docker-update ]]; then
                     mkdir -p "$target/build"
                     cp -an "$build" "$target/build/"
                 done
-            '
+            ' _ "$bridge"
         "${runtime[@]}" run --rm --net none "${run_options[@]}" "$image" "$sage_bin/sage" -c 'print(1)'
         if [[ -n "$active" ]]; then
             "${runtime[@]}" rename "$container" "$container-old"
