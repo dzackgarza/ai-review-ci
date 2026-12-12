@@ -6,6 +6,11 @@
 > identify records to migrate. Match each obligation to its owning issue. Preserve
 > task IDs, order, prerequisites, acceptance criteria and evidence. Verify the transfer
 > on the issue before retiring the old tracker. An open obligation stays open.
+>
+> The Spec Kit constitution is `.specify/memory/constitution.md`; it makes the
+> rules in this file, CONTRIBUTING.md and README.md binding. `specs/000-feedback-loop`
+> specifies this repository's own feedback loop and `specs/002-qc-contract` the
+> contract governed repositories rely on.
 
 # Agent Rules
 
