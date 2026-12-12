@@ -443,8 +443,8 @@ sets exit_code before the exit tracepoint and defines the separate group/leader
 wait disposition. These are actual native clocks/identities, not timestamps
 assigned when a reader receives a line.
 
-The adapter consumes T002's actual published command identity and pre-execution
-boundary; it arms supported probes before release and sends events through the
+The adapter consumes T002's published logical command identity at the existing
+Popen call boundary; it arms supported probes before release and sends events through the
 existing context, reader, single sink and durable publication. No new command
 CLI spelling, scheduler, semantic unit registry or recording store is invented.
 Descendant observations are asynchronous; no per-child sink acknowledgment
@@ -477,6 +477,103 @@ publication. Cargo T001 consumes that actual release and separately proves its
 real compiler/build-script bootstrap; no Cargo producer is presumed to exist
 during bootstrap.
 
+
+#### Owned root admission at the actual command boundary
+
+T002 provides the logical command/run identity and its acknowledged durable
+outer start. It cannot provide a kernel child PID before Popen creates the child.
+T011 therefore extends the existing [run_logged Popen boundary][focused-owner],
+without another process runner or child-release protocol.
+
+The qualified Linux path prepares the command, observer and reader first. Bind
+one observation instance to this logical command and the actual launching
+thread's native TID/TGID in the qualified PID-namespace view. The standard
+[threading.get_native_id][python-native-thread] identifies that live thread;
+it is not Python's interpreter-level ident. Start the independent bpftrace
+observer before the subject Popen, with fixed arguments naming that launching
+thread. Use its existing JSON output, line buffering and checked helper-error
+diagnostics. Require the complete declared probe attachment set with
+missing_probes=error. The native [attached_probes JSON record][bpftrace-json]
+is flushed with std::endl only after the [attachment loops][bpftrace-lifecycle].
+Receiving that exact complete record establishes readiness; BEGIN output,
+process creation or a nonzero aggregate attachment count does not.
+
+After readiness and T002's durable outer start, the same live thread makes the
+one existing subject Popen call without an intervening helper-process launch.
+In the fork probe, the first new process whose actual parent is that thread
+is the candidate root; a CLONE_THREAD child sharing the parent's TGID is not.
+Install the root's ownership and immutable birth association in the native
+probe map before returning from that probe. [kernel_clone][kernel-fork]
+calls sched_process_fork(current,p) before wake_up_new_task(p); consequently,
+each further fork by that owned root/descendant inherits the same ownership
+before the new child can run. No reader receipt, Popen return or later PID
+polling supplies that association.
+
+This matches the current caller's real start_new_session=True path. The pinned
+[CPython Popen][python-popen] excludes posix_spawn for that option and assigns
+self.pid from _fork_exec. Its [native subprocess code][python-fork]
+performs fork/vfork on the calling thread, returns the PID to the parent and
+executes the existing child preparation. A successful Popen return must agree
+with the probe's claimed root PID and namespace; retain the captured root even
+if it exited before the return. A Popen exception/exec failure remains its
+actual command outcome; distinguish no-created-child failure from an observed
+failed child. A missing/multiple claim, unexpected intervening process launch,
+namespace mismatch or returned-PID mismatch rejects complete observation.
+Provisional associations cannot be published as validated owned history.
+
+Simultaneous callers have distinct live launching TIDs and observation
+instances. The claim is one-shot for that observer, so a later launch by the
+same caller thread cannot become a second root while the previous observer
+drains surviving descendants. Other launching threads and unrelated siblings
+do not satisfy its root predicate. Observer death/readiness/delivery failure
+retains the real native outcome and failed recording disposition. The actual
+prepared Python build and launch path are part of compatibility qualification;
+the inspected host is CPython3.12.3, not evidence for an unqualified alternative
+runtime. This adds neither a global launch lock nor another scheduler.
+
+#### Task occurrence and process identity through exec
+
+The fork observation fixes an immutable task occurrence, its original native
+PID/TID and fork birth/start time, plus its continuous process identity. Keep
+the in-kernel ownership association on the live task_struct pointer, with that
+captured original occurrence data; a pointer is not a permanent public ID.
+A new thread inherits its parent's process identity; a new process gets its
+own actual fork occurrence. The existing recorder assigns run-local observation
+identities from those native events. Native current PID/start fields remain
+observations and are not used to reidentify an existing occurrence after exec.
+
+Linux [de_thread][kernel-exec] first ends the other threads, then for nonleader
+exec copies the old leader's start_time/start_boottime into the executing task,
+exchanges PIDs, transfers the process/group IDs and releases the old leader.
+The later [sched_process_exec][kernel-sched] supplies the same executing
+task_struct and old_pid. Look up its original occurrence through that live
+task association; require old_pid to agree with its preceding native identity,
+and record the new PID/birth aliases without overwriting its original fork
+start or creating another task occurrence. Preserve the former leader's actual
+earlier exit as that separate task's terminal. Its PID/birth alias now naming
+the executing thread does not reopen or duplicate the old leader.
+
+The process interval starts at its original process fork and continues across
+that transition. A leader/thread exit with group_dead=false is not process
+completion. Preserve the native exit_code, group-exit fields and group_dead;
+the actual kernel leader/group rules determine the eventual process outcome.
+The final task's process identity is unchanged by nonleader exec, while its
+task interval still starts at its own original thread fork. Clear/reuse native
+association state only at its actual lifecycle boundary, distinguish new
+fork occurrences on PID/pointer reuse, and check every ownership-state failure.
+Missing fork/transition/exit relations, duplicate terminals or loss cannot
+produce a complete history.
+
+The fixed T011 controls now include concurrent immediate fork/exec roots that
+exit before Popen returns, each with an immediate descendant and an unrelated
+sibling; readiness/claim mismatch and ordinary exec-failure controls; and a
+nonleader exec asserting both the original thread interval and continuous
+process interval, the earlier leader exit, old_pid transition and final native
+group disposition. Delay only the reader to prove that none of these native
+clocks or associations depends on receipt. Retain the existing outliving-child,
+real loss, observer/sink failure and unsupported-tuple checks. The six existing
+test_native_process_observer_* selectors own these stronger cases; no seventh
+task, new command contract or pre-core dependency is introduced.
 
 The complete adapter belongs to the existing QC focused-command integration,
 context, reader and sink. Extend src/ai_review_ci/focused_test.py and its existing
@@ -644,3 +741,9 @@ measurements remain required. Documentation does not close ai#84.
 [strace-native]: https://github.com/strace/strace/blob/cb7c37fcbd9c41a3a90379ae45dd7d86eddbffb0/src/strace.c
 [lakeprof-native]: https://github.com/Kha/lakeprof/blob/4b456daea316fae73974c468e52b9b1807f6007d/lakeprof.py
 [lakeprof-consumer]: https://github.com/leanprover/lean4/blob/97c12b4b3a30da846df0acb6ea9bedffa21428ea/tests/bench/build/README.md
+
+[kernel-exec]: https://github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/fs/exec.c
+[bpftrace-json]: https://github.com/bpftrace/bpftrace/blob/0e0c5cfcc7b1093b000cb516a121f21cd37a7143/src/output/json.cpp
+[python-native-thread]: https://github.com/python/cpython/blob/v3.12.3/Doc/library/threading.rst
+[python-popen]: https://github.com/python/cpython/blob/v3.12.3/Lib/subprocess.py
+[python-fork]: https://github.com/python/cpython/blob/v3.12.3/Modules/_posixsubprocess.c
