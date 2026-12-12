@@ -2,6 +2,7 @@ import gzip
 import hashlib
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
@@ -42,15 +43,10 @@ def fetch(ref: str, cache: Path, work: Path) -> Path:
     path = cache / ref[7:]
     if not path.exists():
         path = work / ref[7:]
-        auth = subprocess.check_output([
-            "curl", "-fsS", "https://ghcr.io/token?scope=repository:dzackgarza/sage:pull"
-        ])
-        token = json.loads(auth)["token"]
-        subprocess.run(
-            ["curl", "-fsSL", "-K", "-", "-o", path, f"https://ghcr.io/v2/dzackgarza/sage/blobs/{ref}"],
-            input=f'header = "Authorization: Bearer {token}"\n'.encode(), check=True,
-        )
-    if file_digest(path) != ref:
+        helper = runpy.run_path(str(Path.home() / "gitclones/sage/docker/sage-image.py"))
+        image = REPO.removeprefix("ghcr.io/")
+        helper["fetch_blob"](helper["token"](image), image, ref, path)
+    elif file_digest(path) != ref:
         raise ValueError(f"Incorrect source digest for {path}")
     return path
 

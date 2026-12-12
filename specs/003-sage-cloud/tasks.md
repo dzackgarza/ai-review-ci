@@ -19,3 +19,9 @@ Each unit is one workflow commit. The existing native hooks own syntax checks an
 Paths: scripts/sage-cloud.py, tests/test_sage_cloud.py, specs/003-sage-cloud/tasks.md
 
 - [x] T003 Correct FR2 index serialization so the SOCI v0.16.1 fetcher can ingest the bytes under their published digest. Check the fixture against the native serializer and confirm remote snapshot preparation on bahamut.
+
+### Unit 4: T004
+
+Paths: scripts/sage-cloud.py, specs/003-sage-cloud/tasks.md
+
+- [x] T004 Resume interrupted GHCR layer transfers using the fork's verified downloader for FR1 and FR3. Check reuse of completed layers and publication of layer 26.
