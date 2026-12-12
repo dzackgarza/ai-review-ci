@@ -108,6 +108,28 @@ outcome identify interrupted unfinished work without a fabricated finish.
 The native task's tests preserve the disabled-observer behavior and the existing
 Workspace.runBuild/startBuild/monitorBuild/finalizeBuild path.
 
+The native identity change also covers the actual pure fan-in and renewal
+boundaries, as fixed in the [receiving source contract][native-fanin].
+Optional producer/dependency references live on Job outside the resetting
+JobState. Unary transformations preserve them; zipResultWith/zipWith and the
+list/array/vector collection folds retain both ordered input families and roles.
+Reusing one producer in two positions retains both dependencies while observing
+its execution once. Pure joins retain their native Task operations; they do not
+call an IO observer, become new build-body spans or sum child elapsed times.
+
+Native T002 allocates producer identities at the existing IO context before
+sync execution or async/mapM/bindM submission; T003 emits a start only at actual
+body entry after the native cancellation check. Registration can attach the
+caption/optional/target association after work has finished and is not a start.
+Dynamic bindM children and the ensureJob producer retain their real references.
+The [native build store][lean-store-native] permits racing creators; observe each
+actual attempt and preserve the stored winner without merging by BuildKey or
+replaying memoized work as new execution. These remain metadata and observations
+on existing jobs/context/store/monitor owners, with no competing execution graph.
+Native T006's real collectArray(linkObjs)/collectArray(linkLibs) link controls
+cover both families, renewal, pre-registration completion, a failed input,
+memoized reuse, a dynamic child, ensureJob failure and racing creators.
+
 The receiving task sequence is concrete: T001 fixes the event and bootstrap
 contract; T002 introduces the optional observer and original-job identity;
 T003 covers actual execution/raw-result/monitor disposition; T004 covers actual
@@ -131,19 +153,40 @@ which precedes T009 and the first mathematical core checks. The
 
 The pinned upstream build requires Unix Makefiles. Its actual
 [CMake Lake target][lean-build] depends on the standard-library/shared-library
-build; the standalone build.sh/lakefile commands described by the old Lake README
-have no corresponding files in the pinned tree. Select the ordinary supported
-fork build, not a copied build system or an unverified standalone package.
-Native T001 uses the existing CMake4.4.5 installation's standard
-[instrumentation interface][cmake-instrumentation] for configure/build and
-generated compile/link/custom rules, preserving its snippet data before cleanup.
-Native CMake script profiling/configure results cover actual compiler-identify
-and try_compile work. Where generated stdlib.make/lean.mk invokes native tools
-outside automatic CMake child coverage, use the complete T002 command interface
-at the existing Make shell/Lean/leanc/ar boundaries, preserving the Make
-jobserver and command results. Bootstrap selects the already-supported
-USE_LAKE=OFF path, so the unbuilt observer never supplies its own prerequisite.
-CMake's parent interval is not credited as every child invocation.
+build; the old standalone Lake README names build files absent at this pin.
+Native T001 selects that ordinary supported source build with USE_LAKE=OFF
+and the existing release preset's LLVM=OFF initial profile. The unbuilt native
+observer is not its own bootstrap prerequisite.
+
+The required lifecycle source is the complete independently published QC T002
+command interface at each actual command boundary: acknowledge a durable start
+before execution, retain the monotonic lifetime and actual exit/signal, and
+expose recording/publication failure separately from the native command result.
+An interrupted command retains its actual unmatched start and enclosing outcome.
+The pinned [CMake instrumentation source][cmake-instrument-native] writes its
+snippet after command return; collection ignores callback status before deleting
+the snippets. It cannot provide the required interrupted constituent start or
+checked ingestion. Automatic snippet queries/callbacks are excluded from the
+required bootstrap path. CMake profiles/configure logs are optional diagnostics.
+
+The [actual receiving design][native-bootstrap] fixes the supported attachment
+points: first-configure compiler-command views also cover compiler identification
+and direct queries that bypass target launchers; native compiler/linker/custom
+rule configuration and existing archiver/ranlib views delegate to the same common
+interface. Existing LEAN_BASH and EXTRA_LEANMAKE_OPTS/SHELL/LEAN/LEANC/LEAN_AR
+overrides carry it through unchanged stdlib/leanmake rules at both selected stages,
+including the actual STAGE0_ forwarding. Preserve the actual compiler identity,
+argument sequence, source flags, stdout/stderr, signals, recursive Make rules and
+jobserver descriptors. No second recorder, CMake/Make runner, scheduler or stage0
+source edit is selected. A parent interval is not every child's measurement.
+
+Native T001 fixes actual compiler-ID/try-compile, generated compile/link/custom,
+archive and nested tool controls, including interrupted generated work, failed
+recording or ingestion after a completed command, and concurrent recursive Make.
+The common recorder's ordinary durable pending/publication interface retains
+that first-build history for a fresh checkout. A later compiler/profile choice
+must qualify its real option propagation rather than silently discard native
+flags to fit the initial route.
 
 T007 publishes a fork-owned tag/archive and exact source/interface revision;
 delivery does not depend on an upstream merge. Its consumer qualification first
@@ -428,3 +471,8 @@ measurements remain required. Documentation does not close ai#84.
 [rust-native]: https://github.com/rust-lang/rust/tree/cb1dc3302d6e598161c726988f4a6257fe5f2a74
 [cargo-native]: https://github.com/rust-lang/cargo/tree/7eba9fe95aa9abbde5f1b15cdb27cc7e7e8d6e4e
 [cargo-tasks]: https://github.com/dzackgarza/cargo/blob/cas-native-build-observations/specs/001-native-build-observations/tasks.md
+
+[cmake-instrument-native]: https://github.com/Kitware/CMake/blob/v4.4.5/Source/cmInstrumentation.cxx
+[native-bootstrap]: https://github.com/dzackgarza/lean4/blob/cas-native-build-observations/specs/001-native-build-observations/research.md#bootstrap-before-the-new-observer-exists
+[native-fanin]: https://github.com/dzackgarza/lean4/blob/cas-native-build-observations/specs/001-native-build-observations/research.md#causal-identity-through-pure-joins-and-renewal
+[lean-store-native]: https://github.com/leanprover/lean4/blob/97c12b4b3a30da846df0acb6ea9bedffa21428ea/src/lake/Lake/Build/Store.lean
