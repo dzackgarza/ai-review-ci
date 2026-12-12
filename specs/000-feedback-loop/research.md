@@ -163,6 +163,21 @@ command interface at each actual command boundary: acknowledge a durable start
 before execution, retain the monotonic lifetime and actual exit/signal, and
 expose recording/publication failure separately from the native command result.
 An interrupted command retains its actual unmatched start and enclosing outcome.
+The first bootstrap also prepares the exact pinned native dependencies through
+that same released command interface before configuration. Root CMake performs
+leantar download/extraction and mimalloc FetchContent preparation in-process;
+an enclosing configure record cannot supply those constituent observations.
+Native T001 therefore records separate acquisition/extraction/preparation of
+leantar and mimalloc, and the existing cadical source/build path, then supplies
+the native LEANTAR, FETCHCONTENT_SOURCE_DIR_MIMALLOC and complete
+CADICAL/CADICAL_LIB/CADICAL_INCLUDE_DIR inputs. Preserve the pinned revisions,
+original native paths, cadical.mk recipe, actual compiler/cache/flags and static
+archive; do not copy the build system or omit a dependency. Cold, already-prepared,
+failed and interrupted acquisition/extraction/build controls must establish actual
+observations and native outcomes. Reuse does not fabricate an unexecuted download.
+The precise source and producer acceptance remain at [native T001][native-bootstrap],
+grounded in [root CMake][lean-root-build] and [cadical.mk][lean-cadical-build].
+
 The pinned [CMake instrumentation source][cmake-instrument-native] writes its
 snippet after command return; collection ignores callback status before deleting
 the snippets. It cannot provide the required interrupted constituent start or
@@ -179,6 +194,24 @@ including the actual STAGE0_ forwarding. Preserve the actual compiler identity,
 argument sequence, source flags, stdout/stderr, signals, recursive Make rules and
 jobserver descriptors. No second recorder, CMake/Make runner, scheduler or stage0
 source edit is selected. A parent interval is not every child's measurement.
+
+The same producer attaches the common recorder at each actual native CTest
+test/fixture command and its direct focused entry: test-pile and test-directory
+cases, header-snapshot setup, Lake scripts and Python lint in [tests/CMakeLists][lean-tests].
+Keep selection, fixture dependencies, working directory, environment and native
+outcome. A Make custom-rule launcher does not intercept these CTest executions;
+TEST_LAUNCHER for executable targets does not cover their arbitrary Bash/Python
+commands. Enclosing CTest time cannot replace the constituent test and fixture
+starts, including failed and interrupted cases.
+
+Build-time command views must remain separate from distributed compiler identity.
+The native LEANC_CC configuration supplies the actual supported compiler in
+[Leanc.lean][lean-leanc], independently of CMAKE_C_COMPILER's observation view.
+Using LEAN_CC merely to conceal a leaked wrapper is not equivalent: it clears
+internal compiler/linker flags. T007 must qualify its actual archive outside the
+producing checkout, with no private recorder/compiler-view path, while preserving
+the native compiler identity and flags. QC T006 consumes only that qualified
+publication; it adds no replacement compiler or test runner.
 
 Native T001 fixes actual compiler-ID/try-compile, generated compile/link/custom,
 archive and nested tool controls, including interrupted generated work, failed
@@ -476,3 +509,8 @@ measurements remain required. Documentation does not close ai#84.
 [native-bootstrap]: https://github.com/dzackgarza/lean4/blob/cas-native-build-observations/specs/001-native-build-observations/research.md#bootstrap-before-the-new-observer-exists
 [native-fanin]: https://github.com/dzackgarza/lean4/blob/cas-native-build-observations/specs/001-native-build-observations/research.md#causal-identity-through-pure-joins-and-renewal
 [lean-store-native]: https://github.com/leanprover/lean4/blob/97c12b4b3a30da846df0acb6ea9bedffa21428ea/src/lake/Lake/Build/Store.lean
+
+[lean-root-build]: https://github.com/leanprover/lean4/blob/97c12b4b3a30da846df0acb6ea9bedffa21428ea/CMakeLists.txt
+[lean-cadical-build]: https://github.com/leanprover/lean4/blob/97c12b4b3a30da846df0acb6ea9bedffa21428ea/src/cadical.mk
+[lean-tests]: https://github.com/leanprover/lean4/blob/97c12b4b3a30da846df0acb6ea9bedffa21428ea/tests/CMakeLists.txt
+[lean-leanc]: https://github.com/leanprover/lean4/blob/97c12b4b3a30da846df0acb6ea9bedffa21428ea/src/Leanc.lean
