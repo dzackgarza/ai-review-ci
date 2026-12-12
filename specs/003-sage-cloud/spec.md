@@ -8,7 +8,7 @@ A researcher invokes `sage-docker-update` on a configured laptop or rack host. T
 - FR2. Package the derivative and its seek indexes together as SOCI v2. Store immutable content by digest in Dropbox under `Cloud Archive/sage-oci-registry`. Publish release metadata only after verifying all referenced objects. Reuse existing content across updates. Keep temporary storage proportional to the largest layer. Release staging space after use.
 - FR3. A second host resolving that manifest must get the same derivative digest without downloading a full image. A failed transfer or identity mismatch must fail the command visibly before promotion. Do not modify GHCR.
 
-Independent test. Publish the current production Sage manifest, verify config, all ordered DiffIDs and the packaged indexes, then resolve the release again through the read-only registry. Compare the selected digests and the bytes transferred on reuse.
+Independent test. Publish the current production Sage manifest on bahamut, verify config, all ordered DiffIDs and the packaged indexes, then resolve the release again through the read-only registry. Independently resolve the shared release from Dropbox on rack. Compare both hosts' source and derivative digests and bytes transferred. Rack must obtain the same identities using metadata alone.
 
 ## P1. Run research commands
 
