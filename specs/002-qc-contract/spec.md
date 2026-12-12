@@ -1,0 +1,77 @@
+# Feature Specification: Central QC contract (baseline)
+
+**Feature directory**: `specs/002-qc-contract`
+**Status**: Baseline specification of existing behavior
+**Input**: `README.md` (Install, QC contract, Global Git hooks, Focused development tests, Hook timing, Pytest timing history), `AGENTS.md` (QC Delegation, Hook and CI boundaries, False-Positive Triage), `CONTRIBUTING.md` (authority test, sanctioned exceptions, source file length, in-progress database field defaults), `ARCHITECTURE.md`.
+
+This spec states the behavior that governed repositories rely on, with the test module that proves each story. The README remains the operator reference; this spec cites it rather than copying command forms. `specs/001-commit-run-gate` specifies the Spec Kit run gate in the pre-commit hook.
+
+## User Scenarios & Testing
+
+### User Story 1 — Install a governed repository (Priority: P1)
+
+An owner installs QC into a repository with one of the profiles `python`, `bun`, `bun-playwright`, `bun-python`, `docs-and-configs`, `rust`, `sage`. The installer writes the root justfile delegation block, the development workflow, the ambient workflow (all profiles but `docs-and-configs`) and scanner configuration, and never overwrites a repository-owned file.
+
+**Independent Test**: `tests/test_install.py`, `tests/test_labels.py`.
+
+### User Story 2 — The doctor checks the contract (Priority: P1)
+
+`ai-review-ci doctor --target .` checks the declared profile and release reference, the development workflow and delegation, each reusable-workflow caller's `with:` keys against the callee's `workflow_call.inputs`, a Sage repository's acceptance workflow, and rejects tracked consumer suppression files (except frozen `archives/provenance/`). An unresolvable contract is an error.
+
+**Independent Test**: `tests/test_doctor.py`.
+
+### User Story 3 — Local gates delegate and check only their scope (Priority: P1)
+
+A consumer's `test-commit`/`test-push` run `ai-review-ci local-check --scope staged|push` or the central `_local-check`, from the caller root (`-d .`), and check supported syntax of the staged index or the outgoing commits only. Changed `.sage` blobs are preparsed and syntax-compiled, never executed; a Sage launcher failure is a runtime diagnostic, not a syntax error.
+
+**Independent Test**: `tests/test_hooks.py`, `tests/test_gates.py`, `tests/test_local_check_scope.py`, `tests/test_sage_local_check.py`, `tests/test_installed_local_delegation.py`.
+
+### User Story 4 — CI separates correctness from debt (Priority: P1)
+
+`test-ci` runs the complete suite and independent checks, records each result as JSON, an individual log and a job summary, gives recognized findings stable IDs, computes burndown against a branch-scoped prior snapshot (a missing baseline is reported as unavailable), blocks on correctness and retains quality debt without blocking. `ambient` reports whole-tree debt on a schedule. A Sage repository's `tests/acceptance/` runs in a separate sharded acceptance workflow.
+
+**Independent Test**: `tests/test_development_tiers.py`, `tests/test_acceptance_tier.py`.
+
+### User Story 5 — Focused runner for every consumer (Priority: P1)
+
+`ai-test-focus` runs one literal file or exact case for pytest, bun, mocha, vitest, playwright or a node script, with prepared dependencies only, a 60 s default bound, native status and full output, native JUnit, a nonblocking repository lock and retained logs.
+
+**Independent Test**: `tests/test_focused_test.py`.
+
+### User Story 6 — Sanctioned exceptions expire (Priority: P2)
+
+A red proof test may carry `@pytest.mark.xfail(reason="... #N", strict=True)` while issue N is open; the plugin loaded by every pytest recipe rejects the marker once N closes.
+
+**Independent Test**: `tests/test_qc_xfail_issues.py`.
+
+### User Story 7 — Hook timing (Priority: P2)
+
+**Independent Test**: `tests/test_hook_timing.py` (see `specs/000-feedback-loop`).
+
+### Edge Cases
+
+- A central justfile invoked without `-d .` scans the wrong repository; tests use a fixture caller whose preflight failure differs from one inside `justfiles/` (constitution R6).
+- A project tagged `in-progress-database` is exempt from `no-field-default` only through the live GitHub topic; a failed lookup fails the scan.
+- One-off computation directories are excluded centrally in `tool-configs/qc-excludes.toml`, never by the consumer.
+
+## Requirements
+
+- **FR-001** Gates MUST run from the caller root and scan only the caller's files (constitution R2).
+- **FR-002** No consumer-writable surface MAY silence, relax or skip a rule (constitution R3).
+- **FR-003** Hook tiers MUST keep the scopes of constitution R5.
+- **FR-004** A gate recipe rename or scaffold change MUST be rolled out to every governed default branch before global hooks call it (constitution R2).
+- **FR-005** The source-file-length gate MUST warn at 500 and fail above 700 lines of source code, with the central recipe owning language selection (CONTRIBUTING *Source file length*).
+
+## Key Entities
+
+- **Profile**: the language profile a repository declares in its root justfile.
+- **Gate tier**: commit, push, CI, ambient, acceptance.
+- **Finding**: a check result with a stable ID in `results.json`.
+
+## Success Criteria
+
+- **SC-001** Every P1 Independent Test passes in this repository's CI.
+
+## Open decisions (tracked)
+
+#565 (reduce downstream gate tests), #566 (use Just's parsed recipes), #567 (use uv's native requirements), #414 (formatter mutations), #478 (Sage acceptance tier), #353 (polyglot monorepos), #269 (typed tripwire registry), #294 (golden-repo guidance), #188 (ledger).
