@@ -31,3 +31,9 @@ Paths: scripts/sage-cloud.py, specs/003-sage-cloud/tasks.md
 Paths: scripts/sage-cloud.py, scripts/sage-docker, tests/test_sage_cloud.py, specs/003-sage-cloud/tasks.md
 
 - [x] T005 Verify the release's seek indexes through the mounted cache before the first pull, outside SOCI's layer resolution timeout. Check a corrupt zTOC and confirm the production layer stays remote (FR4, FR6).
+
+### Unit 6: T006
+
+Paths: scripts/sage-docker, specs/003-sage-cloud/tasks.md
+
+- [x] T006 Populate missing editable package build artifacts from the selected image for existing research checkouts without overwriting local files (FR5). Verify sageparse.source_map and Sage startup through the installed launchers.

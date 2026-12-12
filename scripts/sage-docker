@@ -96,6 +96,16 @@ if [[ "$mode" == sage-docker-update ]]; then
     config=$(printf '%s\n' "$image" "${options[@]}" | sha256sum | cut -d' ' -f1)
     if [[ "$active" != "$config" ]]; then
         "${runtime[@]}" pull "$image"
+        "${runtime[@]}" run --rm --net none --user "$(id -u):$(id -g)" --entrypoint /bin/sh \
+            -v "$repos:/workspace" "$image" -ec '
+                cd /repos
+                for build in */build/__editable__*; do
+                    target=/workspace/${build%%/*}
+                    [ -d "$build" ] && [ -d "$target/.git" ] || continue
+                    mkdir -p "$target/build"
+                    cp -an "$build" "$target/build/"
+                done
+            '
         "${runtime[@]}" run --rm --net none "${run_options[@]}" "$image" "$sage_bin/sage" -c 'print(1)'
         if [[ -n "$active" ]]; then
             "${runtime[@]}" rename "$container" "$container-old"
