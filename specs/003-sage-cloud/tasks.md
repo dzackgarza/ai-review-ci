@@ -55,3 +55,9 @@ Paths: SAGE-CONTAINER.md, specs/003-sage-cloud/spec.md, specs/003-sage-cloud/tas
 Paths: scripts/sage-docker, specs/003-sage-cloud/tasks.md
 
 - [x] T009 Use the selected image's Julia environments and bridge manifest while retaining the host depot and local checkout files. Verify Oscar, Hecke and the Sage Julia bridge on the host (FR5, audit F3).
+
+### Unit 10: T010
+
+Paths: scripts/sage-docker, SAGE-CONTAINER.md, specs/003-sage-cloud/tasks.md
+
+- [x] T010 Use the release’s Lake configuration, package links and toolchain inside the container without editing dirty host projects. Verify Mathlib from lean-cas-dsl and retirement of the old Sage instance after replacement (FR4, FR5, audit F3).

@@ -82,23 +82,8 @@ if [[ "$mode" == sage-docker-update ]]; then
     fi
     metadata="$state/environments/${image##*@sha256:}"
     bridge=/repos/sage-julia-bridge/src/sage_julia_bridge/julia_env
-    run_options=(--user "$(id -u):$(id -g)" --env "HOME=$state/home" --env "PATH=$container_path"
-        --env "JULIA_DEPOT_PATH=$julia_depot" --env PYTHONNOUSERSITE=1
-        -v "$host_home:$host_home" -v /tmp:/tmp -v "$repos:/repos" -v "$depot:/julia"
-        -v "$metadata/environments:/julia/environments" -v "$metadata/julia_env:$bridge")
-    mounts=()
-    for directory in "$tree"/*/ "$tree/.git/"; do
-        directory=${directory%/}
-        case ${directory##*/} in
-            builddir|__pycache__) continue ;;
-        esac
-        mounts+=(-v "$directory:/sage/${directory##*/}")
-    done
-    options=(--restart unless-stopped --entrypoint /bin/sleep --publish "127.0.0.1:$jupyter_port:$jupyter_port"
-        "${run_options[@]}" "${mounts[@]}")
-    config=$(printf '%s\n' "$image" "${options[@]}" | sha256sum | cut -d' ' -f1)
-    if [[ "$active" != "$config" ]]; then
-        "${runtime[@]}" pull "$image"
+    if [[ "$old_image" != "$image" || ! -d "$metadata/lean" ]]; then
+        "${runtime[@]}" pull --quiet "$image"
         mkdir -p "$metadata"
         "${runtime[@]}" run --rm --net none --user "$(id -u):$(id -g)" --entrypoint /bin/sh \
             -v "$repos:/workspace" -v "$metadata:/release" "$image" -ec '
@@ -111,42 +96,79 @@ if [[ "$mode" == sage-docker-update ]]; then
                     cp -an "$build" "$target/build/"
                 done
             ' _ "$bridge"
-        "${runtime[@]}" run --rm --net none "${run_options[@]}" "$image" "$sage_bin/sage" -c 'print(1)'
-        if [[ -n "$active" ]]; then
-            "${runtime[@]}" rename "$container" "$container-old"
+        if [[ ! -d "$metadata/lean" ]]; then
+            mkdir -p "$metadata/projects"
+            "${runtime[@]}" run --rm --net none --entrypoint /bin/sh "$image" -ec '
+                cd /repos
+                tar -cf - */lake-manifest.json */lakefile.* */lean-toolchain */.lake/packages
+            ' | tar -xf - -C "$metadata/projects"
+            mv "$metadata/projects" "$metadata/lean"
         fi
+    fi
+    run_options=(--user "$(id -u):$(id -g)" --env "HOME=$state/home" --env "PATH=$container_path"
+        --env "JULIA_DEPOT_PATH=$julia_depot" --env PYTHONNOUSERSITE=1
+        -v "$host_home:$host_home" -v /tmp:/tmp -v "$repos:/repos" -v "$depot:/julia"
+        -v "$metadata/environments:/julia/environments" -v "$metadata/julia_env:$bridge")
+    mounts=()
+    for entry in "$metadata"/lean/*/{lakefile.*,lake-manifest.json,lean-toolchain,.lake/packages}; do
+        relative=${entry#"$metadata/lean/"}
+        [[ -d "$repos/${relative%%/*}/.git" ]] || continue
+        if [[ -d "$entry" ]]; then
+            mkdir -p "$repos/$relative"
+        fi
+        mounts+=(-v "$entry:/repos/$relative")
+    done
+    for directory in "$tree"/*/ "$tree/.git/"; do
+        directory=${directory%/}
+        case ${directory##*/} in
+            builddir|__pycache__) continue ;;
+        esac
+        mounts+=(-v "$directory:/sage/${directory##*/}")
+    done
+    options=(--restart unless-stopped --init --init-binary /usr/bin/docker-init
+        --entrypoint /bin/sleep --publish "127.0.0.1:$jupyter_port:$jupyter_port"
+        "${run_options[@]}" "${mounts[@]}")
+    config=$(printf '%s\n' "$image" "${options[@]}" | sha256sum | cut -d' ' -f1)
+    if [[ "$active" != "$config" ]]; then
+        "${runtime[@]}" run --rm --net none "${run_options[@]}" "$image" "$sage_bin/sage" -c 'print(1)'
+        candidate="$container-$$"
         recover_sage() {
-            "${runtime[@]}" rm -f "$container" || true
+            "${runtime[@]}" rm -f "$candidate" || true
             if [[ -n "$active" ]]; then
-                "${runtime[@]}" rename "$container-old" "$container"
                 "${runtime[@]}" start "$container"
             fi
         }
         trap recover_sage EXIT
         if [[ -n "$active" ]]; then
-            "${runtime[@]}" stop "$container-old"
+            "${runtime[@]}" stop "$container"
         fi
-        "${runtime[@]}" run -d --name "$container" --label "sage.config=$config" --label "sage.image=$image" \
+        "${runtime[@]}" run -d --name "$candidate" --label "sage.config=$config" --label "sage.image=$image" \
             "${options[@]}" "$image" infinity
-        "${runtime[@]}" exec "$container" /bin/sh -ec '
+        "${runtime[@]}" exec --user 0:0 "$candidate" find /opt/mathlib/.lake \
+            -path '*/build/lib/lean/*' -type f ! -perm -004 -exec chmod a+r {} +
+        "${runtime[@]}" exec "$candidate" /bin/sh -ec '
             test -x /sage/.venv/bin/sage
             test -w "$HOME"
             test -w /repos
             test -w /julia
             test -w /sage/src
             test -x /usr/bin/inkscape
+            for project in /opt/mathlib /opt/mathlib/.lake/packages/*; do
+                git config --global --fixed-value --replace-all safe.directory "$project" "$project"
+            done
         '
         if [[ "$previous" == "$revision" ]]; then
-            "${runtime[@]}" exec "$container" "$sage_bin/sage" -c 'print(1)'
+            "${runtime[@]}" exec "$candidate" "$sage_bin/sage" -c 'print(1)'
         else
             git -C "$tree" merge --ff-only "$revision"
         fi
-        trap - EXIT
         if [[ -n "$active" ]]; then
-            "${runtime[@]}" rm "$container-old"
-            if [[ "$old_image" != "$image" ]]; then
-                "${runtime[@]}" rmi "$old_image"
-            fi
+            "${runtime[@]}" rm "$container"
+        fi
+        trap - EXIT
+        "${runtime[@]}" rename "$candidate" "$container"
+        if [[ -n "$old_image" && "$old_image" != "$image" ]]; then
+            "${runtime[@]}" rmi "$old_image"
         fi
     else
         if [[ $("${runtime[@]}" inspect --format '{{.State.Running}}' "$container") != true ]]; then
