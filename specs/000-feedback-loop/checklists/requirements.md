@@ -27,6 +27,7 @@
 
 - [x] The complete specification is checked against accepted independent design review `abd453d2` on candidate `4c5e9148e54533ba9dfc4ddbddc29acd4d81fdc3`, request `.specify/workflows/runs/6a595422/reviews/7d8dc8d05b3f448293bf1e5a879cd866`. Its actual-executable, lifetime, input/environment and core-first producer obligations are retained. Independent specification review remains required.
 - [x] Complete command/native-event recording, native-source qualification and every remaining profile obligation are retained.
+- [x] Specification repair for review `6c267f42` / SPC-01 explicitly preserves ordered binary-handler/interpreter/image roles, separate attempted and committed inputs including failed execs, positive native-identity reuse versus invalid logical aliasing, and complete observation/drain of descendants outliving the root. User Story4 scenarios3–6 fix the observable acceptance using the existing T011 controls.
 - [x] Planning and source checks do not claim implementation, benchmark or runtime completion.
 - [x] Native independent specification and plan review remain required.
 

@@ -48,6 +48,11 @@ receiving tasks specified below under their actual producer prerequisites.
 1. After an authorized publication, a contributor uses a fresh checkout to read the same complete finalized run and child records, compare matched operations across source/input revisions and identify actual preparation, fixture, build and computation costs.
 2. Failed, interrupted and concurrent runs retain their actual distinct identities, starts and outcomes. Reused work is identified as reuse; missing observations are diagnosed without fabricated durations. Later publication-hook events remain durable pending records.
 
+3. The existing T011 identity control distinguishes different original scripts/binary-handler inputs reached through the same descriptor with otherwise equal requested name, interpreter, arguments and environment. It verifies all ordered file roles and their actual versions, including interpreter chains and failed loader attempts.
+4. The existing T011 failure control retains the independently known attempted argv/environment and actual failure outcome of an unsuccessful exec, with no fabricated committed image or environment. Successful cases compare attempted and committed vectors separately.
+5. The existing T011 identity controls admit genuine native PID/pointer reuse as distinct occurrences, preserve nonleader-exec continuity and the former leader's separate exit, and reject logical aliasing or duplicate terminals. Delaying only the reader changes neither native intervals nor identity.
+6. The existing T011 outliving-descendant control ends the root while an owned grandchild remains active; complete history becomes admissible only after that owned tree terminates and its observations drain. Loss, failed capture or sink failure rejects completeness while retaining the actual native outcome.
+
 ### Edge Cases
 
 - Two dirty input states at the same base revision remain distinguishable, as do concurrent invocations and repeated execution of the same operation.
@@ -75,19 +80,37 @@ receiving tasks specified below under their actual producer prerequisites.
   and dirty input state, environment/tool versions, command or native operation
   identity, relevant input identity, actual duration, result and interruption.
   Missing child records MUST be diagnosed without inventing durations.
-  Native descendant records MUST identify the actual ordered invocation inputs and cwd context,
-  distinguish failed exec attempts from executed vectors, preserve exact argument boundaries and identify each complete effective child environment by a checked fingerprint without publishing its raw values.
-  Concurrent uses of one executable MUST retain their own inputs and intervals; missing,
-  truncated, unreadable or over-capacity captures MUST fail complete-history acceptance.
-  For the selected T011 native-process domain, the actual resolved executable and kernel-opened interpreter inputs MUST be associated with each successful exec occurrence, retaining file/version evidence separately from requested names, argv and environment. A root and its descendants MUST remain
-  associated with the actual command even when they finish before the launch call returns;
-  concurrent commands and later launches MUST retain distinct occurrences.
+  Each native exec attempt MUST retain its distinct task/attempt occurrence,
+  requested invocation and cwd context, exact ordered attempted argument vector,
+  separately labelled complete attempted-environment fingerprint and actual
+  native success or failure outcome. A successful exec MUST additionally retain
+  the separately labelled kernel-committed argument vector and effective
+  environment fingerprint; attempted inputs MUST NOT substitute for committed
+  inputs. Failed attempts MUST retain their actual inputs and error without
+  inventing a successful image or committed environment. Raw environment values
+  MUST NOT enter published records or diagnostic output.
+  For the selected T011 domain, each attempt MUST retain distinct, ordered
+  original and intermediate binary-handler file inputs, kernel-opened interpreter
+  file inputs and, on success, the final resolved executable image. Each actual
+  file/input role MUST retain its observed identity/version association with that
+  same attempt, separately from requested names, descriptors, argv and environment.
+  Earlier file inputs of a failed loader attempt remain attempted inputs.
+  Concurrent invocations MUST retain their own inputs and intervals. Legitimate
+  native PID or pointer reuse MUST produce distinct new occurrences; mistaken
+  logical-occurrence reuse, aliasing or duplicate terminal observations MUST
+  reject complete-history acceptance. A root and its descendants MUST remain
+  associated with the actual command even if they finish before launch returns.
   Nonleader exec MUST preserve the original executing task and continuous process
-  occurrences despite PID and native birth-time changes, with the old leader's terminal
-  event separate. Identity reuse, missing admission or transitions, incomplete observer
-  readiness, native loss and failed delivery MUST reject complete-history acceptance.
-  Process completion MUST use the actual whole-process disposition rather than an
-  individual thread's exit; delayed record receipt MUST NOT alter native lifetimes.
+  occurrences despite native PID and birth-time changes, retaining the old
+  leader's separate terminal event. Missing admission or transitions, incomplete
+  observer readiness, unreadable/truncated/over-capacity captures, native loss
+  and failed delivery MUST reject complete-history acceptance.
+  Process completion MUST use the actual whole-process disposition rather than
+  an individual thread's exit. Observation MUST continue after root exit while
+  owned descendants remain alive; complete-history acceptance requires the
+  completed owned-tree observations and their checked drainage through the
+  declared finite cut. Root completion alone MUST NOT close that history.
+  Delayed record receipt MUST NOT alter native lifetimes or occurrence identity.
 - **FR-008** Published history MUST be tracked under `records/timing/` in the
   caller repository. Existing Git-common-directory/live JSONL records may be
   pending storage and CI artifacts may be transport, but ignored directories
