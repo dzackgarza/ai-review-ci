@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from compression import zstd
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -193,8 +194,57 @@ def resolve() -> bytes:
     return source
 
 
-if __name__ == "__main__":
+def prepare() -> None:
+    home = Path.home()
+    state = home / ".local/state/sage-cloud"
+    tree = home / ".local/share/docker/volumes/sage-tree/_data"
+    git = ["git", "-C", str(tree)]
+    if subprocess.check_output([*git, "branch", "--show-current"]).strip() != b"develop":
+        sys.exit("Sage needs the canonical develop checkout")
+    subprocess.run([*git, "fetch", "origin", "develop"], check=True)
+    head = subprocess.check_output([*git, "rev-parse", "origin/develop"], text=True).strip()
+    subprocess.run([*git, "merge-base", "--is-ancestor", "HEAD", head], check=True)
     manifest = resolve()
     identity = digest(manifest)[7:]
-    staged = Path.home() / ".cache/sage-cloud-publish" / identity / "source/blobs/sha256"
-    print(identity, publish(manifest, staged, REMOTE))
+    staged = home / ".cache/sage-cloud-publish" / identity / "source/blobs/sha256"
+    config = json.loads(manifest)["config"]["digest"]
+    with TemporaryDirectory() as scratch:
+        data = json.loads(fetch(config, staged, Path(scratch)).read_bytes())
+    revision = data["config"]["Labels"]["org.opencontainers.image.revision"]
+    changes = subprocess.check_output([*git, "diff", "--name-only", revision, head], text=True)
+    if any(not path.startswith((".github/", ".specify/", "specs/")) and path != "AGENTS.md"
+           for path in changes.splitlines()):
+        sys.exit(f"Published image {revision} lacks current develop inputs at {head}")
+    cloud = state / "cloud"
+    if not cloud.is_mount():
+        sys.exit("Start sage-cloud-mount.service before updating Sage")
+    release = publish(manifest, staged, REMOTE)
+    name = f"sage/{identity}"
+    local = state / "registry" / name
+    if not (local / "index.json").exists():
+        local.mkdir(parents=True, exist_ok=True)
+        if not (local / "blobs").is_symlink():
+            (local / "blobs").symlink_to(cloud / "blobs")
+        subprocess.run(["rclone", "copy", f"{REMOTE}/images/{identity}", local, "--checksum"], check=True)
+    if (local / "blobs").resolve() != cloud / "blobs":
+        sys.exit("Registry storage does not point to the Dropbox mount")
+    combined = local / "blobs/sha256" / release[7:]
+    for _ in range(35):
+        if combined.is_file():
+            break
+        time.sleep(1)
+    if file_digest(combined) != release:
+        sys.exit("The mounted release digest does not match the published index")
+    address = "127.0.0.1:15002"
+    url = f"http://{address}/v2/{name}/manifests/{release}"
+    probe = ["curl", "-fs", "-H", "Accept: " + OCI + "index.v1+json", url]
+    if subprocess.run(probe, stdout=subprocess.DEVNULL).returncode:
+        subprocess.run(["systemctl", "--user", "restart", "sage-cloud-registry.service"], check=True)
+    response = subprocess.check_output([*probe, "--retry-connrefused", "--retry", "5"])
+    if digest(response) != release:
+        sys.exit("Zot served an unexpected Sage release")
+    print(f"{address}/{name}@{release}", head)
+
+
+if __name__ == "__main__":
+    prepare()

@@ -1,34 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-image=ghcr.io/dzackgarza/sage:develop
 container=sage-research
 sage_bin=/sage/.venv/bin
 container_path="$sage_bin:/opt/elan/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-julia_depot=/root/.julia:/opt/julia-depot:
 host_home=$HOME
 link_dir=$(realpath -s "${0%/*}")
 if [[ "$link_dir" == */.local/bin ]]; then
     host_home=${link_dir%/.local/bin}
 fi
-
-export DOCKER_HOST="unix://${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/docker.sock"
-docker() { "$host_home/bin/docker" "$@"; }
-
-volumes=(sage-tree:/sage sage-repos:/repos sage-julia:/root/.julia)
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+runtime=(sudo -n /usr/bin/nerdctl --namespace sage --snapshotter soci --insecure-registry)
+state="$host_home/.local/state/sage-cloud"
 volume_root="$host_home/.local/share/docker/volumes"
 checkout_root="$host_home/gitclones"
-image_products=(.venv builddir .research-revisions .spinor-base-revision .spinor-source-revision)
+tree="$volume_root/sage-tree/_data"
+repos="$volume_root/sage-repos/_data"
+depot="$volume_root/sage-julia/_data"
+volumes=(sage-tree:/sage sage-repos:/repos sage-julia:/julia)
+julia_depot=/julia:/opt/julia-depot:
 jupyter_port=8888
-run_options=(--init --restart unless-stopped --name "$container" --entrypoint /bin/sleep
-    --env "PATH=$container_path" --env "JULIA_DEPOT_PATH=$julia_depot"
-    --publish "127.0.0.1:$jupyter_port:$jupyter_port"
-    --mount type=bind,src=/home/dzack,dst=/home/dzack
-    --mount type=bind,src=/tmp,dst=/tmp)
-for volume in "${volumes[@]}"; do
-    run_options+=(--mount "type=volume,src=${volume%%:*},dst=${volume#*:}")
-done
-run_config=$(printf '%s\n' "$image" "${run_options[@]}" | sha256sum | cut -d' ' -f1)
 
 mode=${0##*/}
 document_tools=(
@@ -56,124 +47,116 @@ if [[ "$mode" == sage-docker && ${1:-} == --install-launchers ]]; then
 fi
 
 if [[ "$mode" == sage-docker-update ]]; then
-    mkdir -p "$host_home/.cache/sage-docker-tmp"
-    exec 9>"$host_home/.cache/sage-docker-tmp/update.lock"
+    export HOME=$host_home
+    mkdir -p "$state/home"
+    exec 9>"$state/update.lock"
     flock 9
-    repository=${image%:*}
-    registry=${repository%%/*}
-    token=$(curl -fsS "https://$registry/token?scope=repository:${repository#*/}:pull" | jq -er .token)
-    remote_digest=$(curl -fsSI -H "Authorization: Bearer $token" \
-        -H 'Accept: application/vnd.oci.image.index.v1+json' \
-        -H 'Accept: application/vnd.docker.distribution.manifest.list.v2+json' \
-        "https://$registry/v2/${repository#*/}/manifests/${image##*:}" \
-        | awk -F': ' 'tolower($1) == "docker-content-digest" { sub(/\r$/, "", $2); print $2 }')
-    [[ -n "$remote_digest" ]]
-    container_id=$(docker ps --all --quiet --filter "name=^/${container}$")
-    current=
-    if [[ -n "$container_id" ]]; then
-        current=$(docker inspect --format '{{.Image}}' "$container_id")
-    fi
-    local_image="$current"
-    if [[ -z "$local_image" ]]; then
-        local_image=$(docker image ls --no-trunc --filter "reference=$image" --format '{{.ID}}')
-    fi
-    if [[ -n "$local_image" ]]; then
-        local_digests=$(docker image inspect --format '{{join .RepoDigests "\n"}}' "$local_image")
-        if ! grep -qxF "$repository@$remote_digest" <<< "$local_digests"; then
-            revision=$(docker image inspect "$local_image" | jq -er \
-                '.[0].Config.Labels["org.opencontainers.image.revision"]')
-            if [[ -n "$current" ]]; then
-                docker rm -f "$container"
-            fi
-            docker image rm "$local_image"
-            docker image prune --force --filter "label=org.opencontainers.image.revision=$revision"
-            current=
-        fi
-    fi
-    docker pull "$image"
-    tree="$volume_root/sage-tree/_data"
-    image_revision=$(docker image inspect "$image" | jq -er \
-        '.[0].Config.Labels["org.opencontainers.image.revision"]')
-    if [[ -d "$tree/.git" && "$(cat "$volume_root/sage-tree/image-revision" 2>/dev/null)" != "$image_revision" ]]; then
-        if [[ -n "$(git -C "$tree" status --porcelain -- . "${image_products[@]/#/:(exclude)}")" ]]; then
-            printf 'the sage-tree checkout %s has uncommitted changes; commit them before updating to %s\n' \
-                "$tree" "$image_revision" >&2
-            exit 1
-        fi
-        git -C "$tree" fetch --quiet origin "$image_revision"
-        git -C "$tree" merge --quiet --ff-only "$image_revision"
-        if [[ -n "$current" ]]; then
-            docker rm -f "$container"
-            current=
-        fi
-        staging=$(mktemp -d "$volume_root/sage-tree/image-products.XXXXXX")
-        source_container=$(docker create "$image")
-        for product in "${image_products[@]}"; do
-            docker cp "$source_container:/sage/$product" "$staging/$product"
-        done
-        docker rm "$source_container"
-        for product in "${image_products[@]}"; do
-            trash "$tree/$product"
-            mv "$staging/$product" "$tree/$product"
-        done
-        rmdir "$staging"
-        printf '%s\n' "$image_revision" > "$volume_root/sage-tree/image-revision"
-    fi
-    if [[ -n "$current" && "$(docker inspect --format '{{index .Config.Labels "sage-docker.config"}}' "$container")" != "$run_config" ]]; then
-        docker rm -f "$container"
-        current=
-    fi
-    if [[ -z "$current" ]]; then
-        volume_names=$(docker volume ls --format '{{.Name}}')
-        docker run -d --label "sage-docker.config=$run_config" "${run_options[@]}" "$image" infinity
-        if ! grep -Fxq sage-tree <<< "$volume_names"; then
-            printf '%s\n' "$image_revision" > "$volume_root/sage-tree/image-revision"
-        fi
-    elif [[ $(docker inspect --format '{{.State.Running}}' "$container") == false ]]; then
-        docker start "$container"
-    fi
-    for ((attempt = 0; attempt < 120; attempt++)); do
-        if docker top "$container" 2>/dev/null | grep -q 'sleep infinity'; then
-            break
-        fi
-        if [[ $(docker inspect --format '{{.State.Running}}' "$container") != true ]]; then
-            docker logs "$container"
-            exit 1
-        fi
-        sleep 1
+    for directory in "$tree/.git" "$repos" "$depot"; do
+        [[ -d "$directory" ]] || { printf 'Missing Sage workspace %s\n' "$directory" >&2; exit 1; }
     done
-    docker top "$container" | grep -q 'sleep infinity'
-    docker exec "$container" /bin/bash -c '
-        mkdir -p /root/.julia/environments
-        for environment in /opt/julia-depot/environments/*; do
-            target="/root/.julia/environments/${environment##*/}"
-            rm -rf "$target"
-            cp -a "$environment" "$target"
-        done
-    '
-    for path in "$checkout_root"/*; do
-        if [[ -L "$path" && ! -e "$path" && "$(readlink "$path")" == "$volume_root"/* ]]; then
-            trash "$path"
-        fi
-    done
-    links=("sage=$volume_root/sage-tree/_data")
-    for checkout in "$volume_root"/sage-repos/_data/*/; do
+    links=("sage=$tree")
+    for checkout in "$repos"/*/; do
         checkout=${checkout%/}
         links+=("${checkout##*/}=$checkout")
     done
     for link in "${links[@]}"; do
         path="$checkout_root/${link%%=*}"
         if [[ -e "$path" && ! -L "$path" ]]; then
-            printf '%s is a separate clone of a repository the container holds; move its work into the container checkout and remove it.\n' "$path" >&2
+            printf 'A separate checkout occupies %s\n' "$path" >&2
             exit 1
         fi
-        ln -sfn "${link#*=}" "$path"
     done
-    docker exec -e PYTHONNOUSERSITE=1 "$container" "$sage_bin/sage" -c 'print(1)'
+    release=$(python3 "$(dirname "$(realpath "$0")")/sage-cloud.py")
+    read -r image revision <<< "$release"
+    previous=$(git -C "$tree" rev-parse HEAD)
+    if [[ "$previous" != "$revision" && -n $(git -C "$tree" status --porcelain) ]]; then
+        printf 'Commit local Sage changes before updating %s\n' "$tree" >&2
+        exit 1
+    fi
+    run_options=(--user "$(id -u):$(id -g)" --env "HOME=$state/home" --env "PATH=$container_path"
+        --env "JULIA_DEPOT_PATH=$julia_depot" --env PYTHONNOUSERSITE=1
+        -v "$host_home:$host_home" -v /tmp:/tmp -v "$repos:/repos" -v "$depot:/julia")
+    mounts=()
+    for directory in "$tree"/*/ "$tree/.git/"; do
+        directory=${directory%/}
+        case ${directory##*/} in
+            builddir|__pycache__) continue ;;
+        esac
+        mounts+=(-v "$directory:/sage/${directory##*/}")
+    done
+    options=(--restart unless-stopped --entrypoint /bin/sleep --publish "127.0.0.1:$jupyter_port:$jupyter_port"
+        "${run_options[@]}" "${mounts[@]}")
+    config=$(printf '%s\n' "$image" "${options[@]}" | sha256sum | cut -d' ' -f1)
+    names=$("${runtime[@]}" ps -a --format '{{.Names}}')
+    old_image=
+    active=
+    if grep -Fxq "$container" <<< "$names"; then
+        active=$("${runtime[@]}" inspect --format '{{index .Config.Labels "sage.config"}}' "$container")
+        old_image=$("${runtime[@]}" inspect --format '{{index .Config.Labels "sage.image"}}' "$container")
+    fi
+    if [[ "$active" != "$config" ]]; then
+        "${runtime[@]}" pull "$image"
+        "${runtime[@]}" run --rm --net none "${run_options[@]}" "$image" "$sage_bin/sage" -c 'print(1)'
+        if [[ -n "$active" ]]; then
+            "${runtime[@]}" rename "$container" "$container-old"
+        fi
+        recover_sage() {
+            "${runtime[@]}" rm -f "$container" || true
+            if [[ -n "$active" ]]; then
+                "${runtime[@]}" rename "$container-old" "$container"
+                "${runtime[@]}" start "$container"
+            fi
+        }
+        trap recover_sage EXIT
+        if [[ -n "$active" ]]; then
+            "${runtime[@]}" stop "$container-old"
+        fi
+        "${runtime[@]}" run -d --name "$container" --label "sage.config=$config" --label "sage.image=$image" \
+            "${options[@]}" "$image" infinity
+        "${runtime[@]}" exec "$container" /bin/sh -ec '
+            test -x /sage/.venv/bin/sage
+            test -w "$HOME"
+            test -w /repos
+            test -w /julia
+            test -w /sage/src
+            test -x /usr/bin/inkscape
+        '
+        if [[ "$previous" == "$revision" ]]; then
+            "${runtime[@]}" exec "$container" "$sage_bin/sage" -c 'print(1)'
+        else
+            git -C "$tree" merge --ff-only "$revision"
+        fi
+        trap - EXIT
+        if [[ -n "$active" ]]; then
+            "${runtime[@]}" rm "$container-old"
+            if [[ "$old_image" != "$image" ]]; then
+                "${runtime[@]}" rmi "$old_image"
+            fi
+        fi
+    else
+        if [[ $("${runtime[@]}" inspect --format '{{.State.Running}}' "$container") != true ]]; then
+            "${runtime[@]}" start "$container"
+        fi
+        if [[ "$previous" != "$revision" ]]; then
+            git -C "$tree" merge --ff-only "$revision"
+        fi
+    fi
+    for path in "$checkout_root"/*; do
+        if [[ -L "$path" && ! -e "$path" && "$(readlink "$path")" == "$volume_root"/* ]]; then
+            trash "$path"
+        fi
+    done
+    for link in "${links[@]}"; do
+        path="$checkout_root/${link%%=*}"
+        if [[ $(readlink "$path" || true) != "${link#*=}" ]]; then
+            ln -sfn "${link#*=}" "$path"
+        fi
+    done
+    printf 'Active Sage release %s\n' "$image"
     exit
 fi
 
-if [[ $(docker inspect --format '{{.State.Running}}' "$container" 2>/dev/null || true) != true ]]; then
+if [[ $("${runtime[@]}" inspect --format '{{.State.Running}}' "$container") != true ]]; then
     printf 'Sage container is not running; run sage-docker-update first.\n' >&2
     exit 1
 fi
@@ -185,7 +168,7 @@ if [[ " ${document_tools[*]} " == *" $mode "* ]]; then
 fi
 for name in "${forwarded[@]}"; do
     if [[ -v $name ]]; then
-        env_args+=(-e "$name")
+        env_args+=(-e "$name=${!name}")
     fi
 done
 
@@ -234,7 +217,7 @@ done
 run_id="$$-$RANDOM$RANDOM"
 pid_file="/tmp/sage-docker-exec/$run_id.pid"
 stop_command() {
-    docker exec "$container" /bin/sh -c \
+    "${runtime[@]}" exec "$container" /bin/sh -c \
         'if [ -f "$1" ]; then
             pid=$(cat "$1"); rm -f "$1"
             if [ -d "/proc/$pid" ]; then kill -TERM "-$pid"; fi
@@ -249,7 +232,7 @@ if [[ -t 0 && -t 1 ]]; then
     terminal+=(-t)
 fi
 exec 3<&0
-docker exec "${terminal[@]}" -w "$workdir" "${env_args[@]}" "$container" \
+"${runtime[@]}" exec "${terminal[@]}" -w "$workdir" "${env_args[@]}" "$container" \
     setsid -w /bin/sh -c 'mkdir -p "${1%/*}"; echo $$ > "$1"; shift; exec "$@"' _ \
     "$pid_file" "${command[@]}" <&3 &
 status=0

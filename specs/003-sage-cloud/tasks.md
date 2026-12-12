@@ -10,6 +10,6 @@ Paths: scripts/sage-cloud.py, tests/test_sage_cloud.py, specs/003-sage-cloud/tas
 
 Paths: scripts/sage-docker, scripts/sage-cloud.py, SAGE-CONTAINER.md, specs/003-sage-cloud/tasks.md
 
-- [ ] T002 After T001 connect update and host commands to the immutable registry and Sage namespace (FR3–FR6). Document host setup and promotion. Verify failed candidate retention, successful replacement, old snapshot retirement and unchanged reuse. At deployment on bahamut perform both independent tests in spec.md, including the actual launchers, writable paths, cancellation, cold and warm use, disk allocation, SOCI events, and continuity of database services. Keep the previous runtime and data intact until validation succeeds.
+- [x] T002 After T001 connect update and host commands to the immutable registry and Sage namespace (FR3–FR6). Document host setup and promotion. Verify failed candidate retention, successful replacement, old snapshot retirement and unchanged reuse. At deployment on bahamut perform both independent tests in spec.md, including the actual launchers, writable paths, cancellation, cold and warm use, disk allocation, SOCI events, and continuity of database services. Keep the previous runtime and data intact until validation succeeds.
 
 Each unit is one workflow commit. The existing native hooks own syntax checks and CI owns the suite. Publication and live service acceptance require the configured hosts and run separately from fixture discovery.

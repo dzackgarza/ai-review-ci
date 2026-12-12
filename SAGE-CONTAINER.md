@@ -16,7 +16,7 @@ through links. Existing branches, worktrees and local files survive the move.
 | Data preservation | Existing local branches, worktrees and files remain accessible after relocation |
 | Shared builds | Consumers reuse the published image; Sage builds run in CI with reusable compiler/image caches |
 | Local checks | Cheap configuration and launch checks run before a long CI build |
-| Host operation | Rootless Docker starts the environment and the host commands reach its tools |
+| Host operation | System containerd runs Sage with the SOCI snapshotter. The host commands run as the invoking user. |
 
 ## Use the image
 
@@ -42,165 +42,87 @@ For CI, use the image as the job container; pin an immutable digest for
 reproducible runs. See the working
 [GitHub Actions consumer](https://github.com/dzackgarza/sage/blob/develop/.github/workflows/research-image-consumer.yml).
 
-On the configured workstation, run `sage-docker-update` to pull the image and
-start or update `sage-research`. Use the host commands listed below, including
-`sage-docker-python` for Sage's Python. The launcher retains source and Julia
-volumes across updates. Host launcher installation is owned by
-[`just install-sage-launchers`](justfile) in this repository.
+## Workstation use
+
+Run `sage-docker-update` to select the current Linux amd64 release. The command checks the fork's develop branch against the image revision. A build that lacks current source or provisioning changes cannot replace the running environment. After a successful update, run `sage`, `sage-docker-python`, `jupyter`, `lean`, `julia`, `pandoc` and the other [host commands](scripts/sage-docker) as usual.
+
+The [publisher](scripts/sage-cloud.py) keys each Dropbox release by the source manifest digest. On first use it verifies the tar data against the original ordered DiffIDs, recompresses one layer at a time, and uses the SOCI converter to index large layers. The gzip image keeps the original config. Zot serves the image and the accompanying SOCI v2 index through the loopback registry. An unchanged release needs only metadata to identify it. Keep the read-only mount and registry running while the image is in use.
 
 ## Set up another host
 
-A host runs the same environment once these steps hold. Remove what the image
-replaces before the pull: a host copy of Sage, GAP, Julia, Lean or the research
-checkouts beside the image doubles the disk use, and the image (40 GB unpacked)
-plus its volumes (about 10 GB) need room on their own.
+Use the fork's attached develop checkout and existing research repositories. Keep their branches, linked worktrees, ignored data and edits. The launcher expects these paths relative to `~/.local/share/docker/volumes`.
 
-1. Inventory the host. List host installs that duplicate the image
-   (`docker/research-environment.Dockerfile` in `dzackgarza/sage` names them),
-   and for each research checkout in `~/gitclones` its unpushed commits,
-   uncommitted changes and linked worktrees. Find who owns a directory before
-   calling it unused: `pacman -Qo PATH` (an AUR package can own a whole `/opt`
-   tree that `/usr/bin` links into).
-2. Remove the host duplicates.
-3. Install rootless Docker into `~/bin` with the
-   [rootless installer](https://docs.docker.com/engine/security/rootless/)
-   (`FORCE_ROOTLESS_INSTALL=1` when a rootful daemon also runs). The installer
-   switches the CLI to its `rootless` context; switch back with
-   `docker context use default` when the rootful daemon's containers still
-   matter. The launcher reaches the rootless daemon through `DOCKER_HOST` on its
-   own.
-4. Select the overlay2 store before the first pull, as rack does, and restart
-   the daemon (`systemctl --user restart docker`):
+| Host directory | Container view |
+| --- | --- |
+| `sage-tree/_data` | Editable source directories under `/sage`. The image supplies `.venv`, `builddir` and the build records. |
+| `sage-repos/_data` | `/repos` |
+| `sage-julia/_data` | Writable depot `/julia`, ahead of `/opt/julia-depot` |
 
-   ```json
-   { "features": { "containerd-snapshotter": false } }
-   ```
+The host owner installs containerd, nerdctl, CNI plugins, SOCI, Zot, Skopeo, Python 3.14, rclone, curl, Git and trash-cli. Register the [SOCI proxy](https://github.com/awslabs/soci-snapshotter/blob/v0.16.1/docs/getting-started.md) with system containerd. Enable remote snapshot annotations and set `disable = true` under `[background_fetch]` in the snapshotter config. Keep the other containers on their existing storage drivers.
 
-   in `~/.config/docker/daemon.json`. The containerd store keeps the
-   compressed layers (14 GB) beside the unpacked image.
-5. `just install-sage-launchers`, then `sage-docker-update`. On a laptop the
-   pull may drop; run it again, and finished layers are kept. The update creates
-   the container and the volumes, records the image revision for a newly
-   created `sage-tree` volume, and then stops at the first real directory in
-   `~/gitclones` that has a volume checkout's name. The revision marker
-   prevents a subsequent update with the same image from copying the build
-   products again.
-6. Move each such checkout into
-   `~/.local/share/docker/volumes/sage-repos/_data/NAME` in place of the image's
-   copy (`mv` keeps its branches, refs and local files), then run
-   `git worktree repair` for its linked worktrees. Fetch branches that exist only
-   in a Dropbox copy into the volume checkout; leave the Dropbox copy where it
-   is, because moving it out of Dropbox deletes it on every synced machine.
-   The update checks only `~/gitclones`; a research checkout elsewhere, such
-   as `~/research`, moves the same way and is replaced by a link to its volume
-   checkout. Ignored files that a host environment generated, such as
-   `sage-julia-bridge`'s `julia_env/Manifest.toml`, come from the image's copy.
-7. Run `sage-docker-update` again; it links every volume checkout into
-   `~/gitclones`. Then run the computations of **Verified computations** on
-   the host commands.
+The launcher uses `sudo -n /usr/bin/nerdctl --namespace sage --snapshotter soci --insecure-registry`. The operator must authorize this invocation. Access to rootful containers grants host root privileges even with the namespace fixed. The registry listens only on loopback.
 
-## Host workspace
+Configure rclone's `dropbox:` remote. Use the following user services under `~/.config/systemd/user`. Create `~/.local/state/sage-cloud/{cloud,cache,registry,bin}` and place the Zot executable in its bin directory.
 
-The `sage-research` runtime mounts these persistent volumes:
+`sage-cloud-mount.service`
 
-| Volume | Container path | Content |
-| --- | --- | --- |
-| `sage-tree` | `/sage` | Sage checkout and build environment |
-| `sage-repos` | `/repos` | Research checkouts, their branches, linked worktrees and local files |
-| `sage-julia` | `/root/.julia` | Writable Julia packages, global environments and compiled caches |
+```ini
+[Unit]
+Description=Read-only shared Sage OCI blobs
+Wants=network-online.target
+After=network-online.target
 
-`~/gitclones/sage` and the research links under `~/gitclones` reach these
-volumes directly. Existing `~/research`, `~/sage-julia-bridge` and
-`~/sage-mypy-plugin` paths also reach their relocated checkouts. The move
-preserved the original directory identities, HEADs, refs and local changes.
+[Service]
+Type=notify
+ExecStart=/usr/bin/rclone mount "dropbox:Cloud Archive/sage-oci-registry" %h/.local/state/sage-cloud/cloud --read-only --vfs-cache-mode full --cache-dir %h/.local/state/sage-cloud/cache --vfs-cache-max-size 4G --vfs-cache-min-free-space 2G --vfs-cache-poll-interval 10s --dir-cache-time 30s --buffer-size 4M --vfs-read-ahead 0
+ExecStop=/usr/bin/fusermount3 -u %h/.local/state/sage-cloud/cloud
+Restart=on-failure
 
-The host launchers run the research tools inside `sage-research`. This includes
-Pandoc and its cross-reference filter, TeX and its bibliography tools, R,
-Octave, CBC and Gurobi. The full command list is in
-[sage-docker](scripts/sage-docker). Run `scripts/sage-docker --install-launchers`
-to install the links in `~/.local/bin`. `sage-docker-update` refreshes the
-runtime while retaining the volumes. Python runs from `/sage/.venv`; Julia uses its writable
-depot before the image's `/opt/julia-depot`. Its initial global environment
-comes from the image, and subsequent package changes belong to the volume.
+[Install]
+WantedBy=default.target
+```
+
+`sage-cloud-registry.service`
+
+```ini
+[Unit]
+Description=Local read-only Sage registry
+Requires=sage-cloud-mount.service
+After=sage-cloud-mount.service
+PartOf=sage-cloud-mount.service
+
+[Service]
+ExecStartPre=/usr/bin/mountpoint -q %h/.local/state/sage-cloud/cloud
+ExecStart=%h/.local/state/sage-cloud/bin/zot serve %h/.local/state/sage-cloud/zot.json
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+```
+
+Write the Zot configuration and enable the services.
+
+```bash
+state="$HOME/.local/state/sage-cloud"
+jq -n --arg root "$state/registry" '{
+  storage: {rootDirectory:$root, gc:false, dedupe:false},
+  http: {address:"127.0.0.1", port:"15002",
+         accessControl:{repositories:{"**":{anonymousPolicy:["read"]}}}},
+  log:{level:"info"}
+}' > "$state/zot.json"
+systemctl --user daemon-reload
+systemctl --user enable --now sage-cloud-mount.service sage-cloud-registry.service
+scripts/sage-docker --install-launchers
+sage-docker-update
+```
+
+The rclone cache has a size target. Open files can exceed it. SOCI also retains fetched spans until unused snapshots are reclaimed. An update removes the previous Sage image only after the replacement starts. A failed candidate leaves the previous environment available.
 
 ## Launcher behaviour
 
-[scripts/sage-docker](scripts/sage-docker) is one script; the name it is
-called by selects the command.
+The host links in `~/gitclones` point to the writable checkouts. A conflicting real directory stops the update. Commands use the corresponding physical path inside `/sage`, `/repos` or `/julia`. The host home and `/tmp` retain their paths. The container uses a private writable home under `~/.local/state/sage-cloud`. Host files retain the invoking UID and GID.
 
-- **Rootless Docker.** The launcher talks to the rootless daemon at
-  `$XDG_RUNTIME_DIR/docker.sock` (`/run/user/$UID/docker.sock` when
-  `XDG_RUNTIME_DIR` is unset) through `$HOME/bin/docker`. The socket path
-  comes from `XDG_RUNTIME_DIR` because the user ID is 0 inside a user
-  namespace, such as one made by `unshare --user --map-root-user`. A launcher
-  run through a link in `<home>/.local/bin` takes the docker client, the
-  volume and checkout directories and its lock from `<home>`, not from the
-  caller's `HOME`, so a caller with another `HOME` still reaches the container. Root in the
-  container is the host user, so files written under `/home/dzack` keep their
-  owner, and the image's own `HOME` (`/root`), with the Julia and Catlab
-  environments the image build resolved, is used as built.
-- **Checkouts in volumes.** The fork is the `sage-tree` volume at `/sage` and
-  every research repository is in the `sage-repos` volume under `/repos`.
-  Docker fills a named volume from the image only when it creates the volume.
-  The host reaches the checkouts through `~/gitclones` symlinks into
-  `~/.local/share/docker/volumes`, so agents edit, commit and push them with
-  ordinary tools and the container runs what they edit. A real directory in
-  `~/gitclones` with the name of a volume checkout stops the update: its work
-  must move into the volume checkout first. A link whose volume checkout is
-  gone is removed.
-- **Work directory.** A command started inside a volume's host directory runs
-  in that volume's container path: `~/gitclones/lean-cas-dsl` runs in
-  `/repos/lean-cas-dsl`. Relative paths in a checkout, such as a Lean
-  `packagesDir` of `../../.local/share/lean/...`, then resolve as the image
-  build resolved them. Other directories keep their host path through the
-  `/home/dzack` mount. Host `/tmp` is mounted at `/tmp`, so a command started
-  in a temporary directory, or given files in one, runs there.
-- **Environment.** A document tool (pandoc, pandoc-crossref, quarto, and the
-  TeX, bibliography and graphics commands) gets every variable the caller
-  exports, such as `LUA_PATH` for a Pandoc Lua filter or `TEXMFVAR`, except
-  the ones the container owns or that hold host-shell state: `PATH`, `HOME`,
-  `JULIA_DEPOT_PATH`, `PYTHONNOUSERSITE`, `PWD`, `OLDPWD`, `SHLVL`, `_`,
-  `HOSTNAME`, `USER`, `LOGNAME`, `SHELL`, `DOCKER_HOST`, and the locale
-  variables `LANG`, `LANGUAGE` and `LC_*`, because the container owns its
-  locale. The Sage, Python,
-  Jupyter and CAS commands get only `PYTHONPATH`, `MYPYPATH`, `TMPDIR`,
-  `SAGE_STARTUP_FILE`, `SAGE_CATEGORIES_GAP_PACKAGE_DIR`,
-  `RESEARCH_EXPERIMENTS`, `RESEARCH_ARCHIVES` and `RESEARCH_SOURCE`.
-- **Jupyter.** The container publishes `127.0.0.1:8888`, and the host
-  `jupyter` command runs Jupyter in the container with the host's
-  `~/.jupyter` as its configuration directory. `jupyter lab`, `jupyter server`
-  and `jupyter notebook` get `--ip=0.0.0.0 --port=8888 --no-browser
-  --allow-root` after the caller's arguments, so the server listens where the
-  published port reaches it; a different port is overridden. The kernels are
-  the image's (`sagemath`, `julia`, `python3`). No host process may hold port
-  8888 when the container is created.
-- **Container configuration.** The container carries a hash of its run
-  options as the `sage-docker.config` label. An update recreates a container
-  whose label differs, so a change to the mounts, environment or published
-  ports reaches hosts with their next update.
-- **Is the local image current?** The update asks the registry for the tag's
-  index digest (`Docker-Content-Digest` of the manifest request) and compares
-  it with the local image's `RepoDigests`. Both the overlay2 store and the
-  containerd store record the index digest there. `docker image inspect
-  --format '{{.Descriptor.Digest}}'` is not used: the overlay2 store has no
-  `Descriptor` field. An image that is not current is removed before the pull,
-  together with its container, so an update never holds two images on disk.
-- **The `sage-tree` volume after a new image.** The volume shadows the image's
-  `/sage` and still holds the previous image's checkout, `.venv` and
-  `builddir`. The update fast-forwards the checkout to the image's
-  `org.opencontainers.image.revision` and takes `.venv`, `builddir` and the
-  build's untracked records (`.research-revisions`, `.spinor-base-revision`,
-  `.spinor-source-revision`) from the image. The dirty-checkout check excludes
-  those records. Any other uncommitted change, or a checkout that cannot
-  fast-forward, stops the update.
-- **Julia.** The shared environments in `/root/.julia/environments` name the
-  packages that the image depot holds, so each update copies them from
-  `/opt/julia-depot`. `JULIA_DEPOT_PATH` puts the writable volume depot in front
-  of the read-only image depot; its trailing empty entry keeps the stdlib depot.
-- **Termination.** Killing a `docker exec` client leaves its process running in
-  the container. The command therefore runs as the leader of its own process
-  group and records its pid, and the launcher kills that group when it is
-  terminated or exits.
+Document tools receive exported variables except the container's path, home, user, locale and shell settings. The launcher lists the variables for Sage and CAS tools in `forwarded`. Jupyter reads the host's `.jupyter` configuration. Its server listens on port 8888 inside the container and the host exposes it at `127.0.0.1:8888`. The launcher terminates the command's process group on cancellation.
 
 ## Verified computations
 
@@ -214,33 +136,6 @@ called by selects the command.
 | Research session preamble | `ZZ(2)**10` is `1024` |
 | Lean and Lake | Both select the image's Lean `4.37.0-rc1` toolchain; from `~/gitclones/lean-cas-dsl`, `lake env lean` imports the shared Mathlib |
 
-## Deployed image and verification
+## Release verification
 
-[Image build 41217622692](https://github.com/dzackgarza/sage/actions/runs/41217622692)
-passed for source `b0cd7d86e21eb450ed90e4c83707920e1d5d429a`.
-
-| Image object | Immutable digest |
-| --- | --- |
-| OCI index | `sha256:ccdea4a52158c8fea4ef46b80dcf4cecd90ef0b61afa467f9541c6c658eeff09` |
-| Linux amd64 manifest | `sha256:c3a9f1637d43b727ab2b24c0ccf1bc9ee513a08a02094d20221065ef2d8643dd` |
-
-The image sets `JULIA_CPU_TARGET=generic` before precompilation, following the
-[Julia package-image configuration](https://docs.julialang.org/en/v1.12/manual/environment-variables/#JULIA_CPU_TARGET).
-It initializes the bridge's own Julia project, includes every Git source in
-the research dependency lock as a checkout, makes Sage's Python the default,
-and sets the default Lean toolchain. Its build checks passed.
-
-The host runs this image. The changed-image update preserved the source-directory
-identities, original branches and refs, linked worktrees, local changes, and the
-writable Julia environment. The computations above passed after deployment.
-A fresh container, with no host Julia volume, loaded JSON/Oscar using
-`julia --compiled-modules=strict` and verified the quadratic number-field example.
-The persistent Julia environment and Sage Julia bridge also passed after deployment.
-[Fresh CI consumer 41224747377](https://github.com/dzackgarza/sage/actions/runs/41224747377)
-passed default Python and an exact rational determinant against the immutable
-amd64 manifest on a fresh hosted runner.
-
-The launcher is [scripts/sage-docker](scripts/sage-docker). The image source is
-the `develop` branch of `dzackgarza/sage`. Its
-`docker/research-environment-check.py` checks the built environment; publication
-alone does not establish host deployment or preservation of local work.
+Use `git -C ~/gitclones/sage rev-parse HEAD` for the source and the active release printed by `sage-docker-update` for the derivative. Check the service journal for remote snapshots and run the installed commands. The image workflow's build check covers the image before host mounts and launcher configuration.
