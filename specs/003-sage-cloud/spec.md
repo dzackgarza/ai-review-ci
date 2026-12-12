@@ -23,3 +23,15 @@ Independent test. Run Sage, Pandoc, Lean, Julia and Jupyter through the installe
 ## Design basis
 
 A direct lazy pull from GHCR omits Dropbox. A writable registry on a Dropbox S3 gateway failed on concurrent writes. Per-layer mounts require manual maintenance on each release. Immutable blobs behind a local read-only registry share the same data between machines. [SOCI v0.16.1](https://github.com/awslabs/soci-snapshotter/blob/v0.16.1/soci/soci_index.go) skips Zstandard layers. Its [v2 format](https://github.com/awslabs/soci-snapshotter/blob/v0.16.1/docs/soci-index-manifest-v2.md) links the seek index to the derivative. [Image removal](https://github.com/awslabs/soci-snapshotter/blob/v0.16.1/docs/debug.md) releases the associated snapshots.
+
+## Host behavior
+
+The following requirements retain the host interfaces of SAGE-CONTAINER.md, revision 19ecd59, sections Host workspace and Launcher behaviour.
+
+Use the launcher's installation home for data under `.local/share/docker/volumes`. Keep `sage-tree/_data` as the Sage checkout, `sage-repos/_data` for research repositories, and `sage-julia/_data` as the first writable Julia depot before `/opt/julia-depot:`. Keep its package data and use the release's global environments. Maintain `~/gitclones/sage` and research links to these checkouts. Refuse collisions with real directories. Translate physical checkout working directories to `/sage` and `/repos`, preserving suffixes. Mount the host home and /tmp at their original paths.
+
+Validate a separate candidate with the release's own source and build products before changing the shared checkout or stopping its current consumer. Keep .venv, builddir and build records in the immutable image. Check for local source changes and ancestry before promotion. Start and check the replacement with the final mounts before committing a clean fast-forward as the last fallible activation operation. On startup or checkout failure remove the replacement and restart the previous container with its original checkout and products. Exercise a failed start after candidate setup and verify the previous command and source revision still work. Leave dirty or diverged source untouched.
+
+Pass PYTHONPATH, MYPYPATH, TMPDIR, SAGE_STARTUP_FILE, SAGE_CATEGORIES_GAP_PACKAGE_DIR, RESEARCH_EXPERIMENTS, RESEARCH_ARCHIVES and RESEARCH_SOURCE to Sage, Python, Jupyter and CAS commands. Document tools inherit exported variables except PATH, HOME, JULIA_DEPOT_PATH, PYTHONNOUSERSITE, PWD, OLDPWD, SHLVL, _, HOSTNAME, USER, LOGNAME, SHELL, DOCKER_HOST, LANG, LANGUAGE and LC_*.
+
+Use the host .jupyter configuration. Append --ip=0.0.0.0 --port=8888 --no-browser --allow-root for lab, server and notebook inside the container with only loopback publication. Run each command in its own process group and terminate that group on cancellation or exit.
