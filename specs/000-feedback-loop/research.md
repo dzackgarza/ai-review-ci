@@ -82,31 +82,82 @@ native producer must expose the required real operation boundaries and preserve
 their causal identity; a whole-build timer is not a substitute for its executed
 build steps.
 
-### Required native source-owner producer
+### Selected native source-owner producer
 
-The pinned source does not provide the complete observation interface that T006
-needs. The smallest source-level candidate is an optional native observation
-sink at the existing Lake execution boundaries: actual fresh-action start and
-outcome in `Build/Common.lean`, actual cache/fetch/reuse decisions, and original
-job identity/outcome before `Job/Register.lean` renews it or `Build/Run.lean`
-filters its report. Reuse native job/context identity; preserve scheduling,
-memoization, cancellation and results. A public configuration/entry point must
-make these observations available to the QC adapter. This is an implementation
-obligation in the Lean/Lake source owner, not a currently available public API
-or a QC-local change to a consumed dependency.
+The implementation owner is the actual maintained fork
+[`dzackgarza/lean4`, feature001][native-tasks], on branch
+`cas-native-build-observations`, based on exact upstream commit
+`97c12b4b3a30da846df0acb6ea9bedffa21428ea`. A separate implementer completes
+T001–T007 there; QC T006 only consumes its published native interface.
 
-The coordinator must establish the actual source repository and create its own
-spec and decomposed tasks for a separately allocated implementer before final
-plan publication. This design identifies the source boundary and does not
-claim those future task-stage artifacts are already published. The receiving
-producer must publish an exact tested
-Lean/Lake revision/interface, with cold build, cache reuse, changed dependency,
-failure and interrupted-work controls; QC T006 then consumes that release.
-The owner/task locator is presently unresolved and must be replaced with real
-receiving task IDs and an explicit dependency before final plan publication.
-No fork, toolchain installation or native implementation is performed by this
-planning change. The current QC source comparison does not claim the missing
-producer is complete.
+| Compared native integration | Decision |
+| --- | --- |
+| Poll the job store/registration queue or parse terminal reports | Reject: renewal loses the original state, the sole native monitor drains the queue, display filters/rounds events, and completion-only output cannot identify interrupted work. |
+| Wrap FetchM or read only the existing monitor's final reports | Retain for the actual requests observed, but reject as the complete producer: recursive/indexed work and individual action starts are absent; registration can occur after execution has begun or finished. |
+| Extend the existing native execution and monitor paths with an optional observation sink | Select. Keep one scheduler, memoization store and monitor. Observe the real job/action execution and original result at their existing owners; add only the public optional event/configuration/export interface needed by the adapter. |
+
+The selected interface preserves original job identity before renewal; actual
+execution starts at native sync/async/map/bind boundaries; the raw JobResult
+and the monitor's fail-level disposition; and individual build, cache, fetch,
+unpack and reuse decisions with their actual elapsed observations. A registration
+event is not an execution start. Aggregate buildTime/maximum JobAction are not
+reconstructed as an action sequence. The CLI and library entry point expose the
+same observations, including optional failure, cancellation, fail-fast and
+no-build behavior. Durable incremental starts plus the actual enclosing process
+outcome identify interrupted unfinished work without a fabricated finish.
+The native task's tests preserve the disabled-observer behavior and the existing
+Workspace.runBuild/startBuild/monitorBuild/finalizeBuild path.
+
+The receiving task sequence is concrete: T001 fixes the event and bootstrap
+contract; T002 introduces the optional observer and original-job identity;
+T003 covers actual execution/raw-result/monitor disposition; T004 covers actual
+build/cache/fetch/unpack/reuse actions; T005 covers CLI/library parity; T006
+establishes complete native controls; T007 publishes the tested source/interface
+revision and native archive. T008 separately qualifies the actually required
+notebook compiler lines4.32 and4.36.0-rc2 before their respective first uses. It
+does not precede the initial4.37 core. Cold/warm builds, invalidation, actual
+cache actions, failures, optional failures, fail-fast, no-build, interruption
+and concurrent jobs are fixed native acceptance families, not future adapter
+choices.
+
+### Bootstrap, delivery and consumer compatibility
+
+QC T002 first publishes its complete common command/native-event recorder,
+context, reader and ordinary durable publication interface. Its own complete
+base release does not wait for T003/T006/T009. Native T001 consumes that exact
+release for the supported source bootstrap; native T007 then precedes QC T006,
+which precedes T009 and the first mathematical core checks. The
+[shared timing graph][graph] includes this actual producer chain.
+
+The pinned upstream build requires Unix Makefiles. Its actual
+[CMake Lake target][lean-build] depends on the standard-library/shared-library
+build; the standalone build.sh/lakefile commands described by the old Lake README
+have no corresponding files in the pinned tree. Select the ordinary supported
+fork build, not a copied build system or an unverified standalone package.
+Native T001 uses the existing CMake4.4.5 installation's standard
+[instrumentation interface][cmake-instrumentation] for configure/build and
+generated compile/link/custom rules, preserving its snippet data before cleanup.
+Native CMake script profiling/configure results cover actual compiler-identify
+and try_compile work. Where generated stdlib.make/lean.mk invokes native tools
+outside automatic CMake child coverage, use the complete T002 command interface
+at the existing Make shell/Lean/leanc/ar boundaries, preserving the Make
+jobserver and command results. Bootstrap selects the already-supported
+USE_LAKE=OFF path, so the unbuilt observer never supplies its own prerequisite.
+CMake's parent interval is not credited as every child invocation.
+
+T007 publishes a fork-owned tag/archive and exact source/interface revision;
+delivery does not depend on an upstream merge. Its consumer qualification first
+uses the native [separate-installation interface][lake-install]: the released
+Lake with its own libraries, LAKE_OVERRIDE_LEAN=true and the explicitly selected
+original LEAN_SYSROOT/LEAN. This preserves the actual compiler/Mathlib tuple if
+the native library/import/build controls prove compatibility. The source-build
+cost remains real; no compiler or Mathlib cache compatibility is assumed from
+matching version text. If that qualification fails, the accepted release must
+explicitly rebuild affected dependencies on its exact tested tuple. It must
+never alter a githash, patch an installed dependency or silently reuse incompatible
+oleans. QC T006 and CAS T160 record both the released Lake and actual compiler,
+Mathlib and public-consumer revisions. No toolchain is installed or built by
+this planning contribution.
 
 Lean's [component profiler][lean-profile] observes explicitly wrapped work and
 normally filters small individual reports; its [runtime][lean-time] aggregates
@@ -160,20 +211,124 @@ not provide durability. Legacy records retain only their actual recorded context
 No new performance threshold, local silencing mechanism or additional test runner
 is introduced.
 
-## Remaining profile closure
+## Remaining native profile decisions
 
-The captured [CI profile selection][triage-owner] includes Python, Sage, Lean,
-Bun, Bun/Playwright, Bun/Python, Rust, docs/configs and QC-tooling. The focused
-runner's native branches are pytest, Bun, Mocha, Vitest, Playwright and standalone
-Node scripts. Its JUnit handling presently checks counts/status; it does not
-supply missing nested durations. The later adapters retain this entire matrix:
+The actual [profile selector][triage-owner] and [focused runner][focused-owner]
+delegate to Python/Sage, Lean, Bun, Vitest, Mocha, Playwright, standalone Node,
+Rust, docs/configs and QC-tooling. Package scripts and every discovered Cargo
+manifest remain the execution authority. T004/T005/T007 follow the complete
+selected-core release T009; their completion is required by T010, not by T172.
+The adapters use the shared T002 context/recorder and preserve native selectors,
+parallelism, retries, timeouts, diagnostics and outcomes.
 
-| Owner task | Existing native surface retained | Complete remaining obligation |
+### T004: JavaScript and browser execution
+
+The selected integration uses each actual runner's native reporter/worker hooks,
+plus explicit standard tracing at fixture, preparation and nested public call
+boundaries that those hooks do not expose. It does not replace a caller's runner
+or infer child durations from JUnit or from parent-process message arrival.
+
+| Actual native path | Evidence and limitation | Selected observation boundary |
 | --- | --- | --- |
-| T004 | [Bun recipes][bun-owner], the actual focused native reporters, caller-selected scripts and browser app-boot | Preserve whichever runner the caller actually selected, consume its real reports/events and instrument actual preparation/construction/nested work. A standalone Node script has no native JUnit/test count; do not fabricate one. |
-| T005 | [Rust recipes][rust-owner]: actual Cargo build/test commands for each discovered manifest | Preserve native build/test outcomes and observe their actual constituent work. Do not assert an existing per-test JSON/timing export where the current command has none; integration must provide the missing observations. |
-| T007 | [Docs/config recipes][docs-owner], [QC-tooling recipes][tooling-owner], shared checks, CI preparation and nested delegation | Record the actual selected link/config/build/analysis operations and their nested work through the same publication interface. Python already present in QC-tooling uses T003; it is not introduced into other profiles solely for timing. |
-| T010 | All T001–T009 profiles, work kinds and execution paths | Execute the complete matrix and publish its actual release. A core-ready T009 release cannot mark these remaining paths complete. |
+| Bun test | [Bun's reporter contract][bun-reporters] exposes `TestReporter.found/start/end` and lifecycle errors. JUnit is written at run end and lacks precise per-test timestamps. The inspected current documentation is for Bun 1.4.5; it does not establish those capabilities in an older caller pin. | Use native test identity/result events. The documented preload [aroundEach/aroundAll hooks][bun-hooks] establish in-worker asynchronous context and actual test/suite intervals for each executed retry. Instrument individual setup/teardown callbacks and nested public work at their actual bodies, because the outer around interval includes them all. Preserve the existing reporter and inspect the exact selected Bun version before accepting its adapter. |
+| Vitest | The [reporter API][vitest-reporters] supplies module/test/hook results, but Ready and Result can reach the parent in the same microtask. Callback receipt intervals are not execution durations. The [worker extension API][vitest-worker] supplies collection/task/retry hooks and native result start/duration fields. | Extend the existing native TestRunner's observer hooks, delegating to its unchanged behavior; do not override scheduling, runTask or runSuite. Persist starts in the executing worker; use native result timing and explicit fixture/public-operation spans for finishes. onAfterTryTask alone is insufficient because it is absent when a test throws; use native result/retry and outer interruption evidence. Bind the adapter to the caller's actual installed Vitest API version. |
+| Mocha | The [Runner event contract][mocha-events] provides test/hook begin/end, failure and retry. In parallel mode the [parent runner][mocha-parent] receives buffered worker events; their arrival time is not their execution time. The native [worker reporter][mocha-worker] observes those events before buffering. | Add observation to the native worker reporter through workerReporter, preserving its existing buffered result delivery, and use the same Runner events directly in serial mode. Persist the actual worker intervals and link tests/hooks/retries by native identity. Do not serialize parallel tests or replace the native runner to obtain timings. |
+| Playwright | [Reporter callbacks][playwright-reporter] expose test/step begin/end. [TestStep][playwright-step] already has startTime, duration, parent, error and categories including fixture, hook and API work. | Consume the native test/step intervals and retry/worker/project identity; retain the existing reporter. Explicitly observe global setup, app preparation and exercised public work outside native steps through the same tracing context. Record interrupted starts as unfinished, not with a synthesized end. |
+| Caller scripts and standalone Node | The existing Bun profile prefers test:push/test package scripts; focused Node commands need not run a test framework. Neither a package script name nor process success proves individual test execution. | Keep the exact script and process boundary, propagate the standard context to the actual delegated runner, and use that runner's adapter. Instrument preparation and exercised public operations with the standard JavaScript tracing API. Record a plain script as its actual computation rather than inventing a JUnit count or rerunning it under a new harness. |
+
+T004's native fixtures must cover each existing branch, actual shared fixture
+setup/teardown once, repeated consumers, nested calls, skipped tests, failed
+setup, retries, concurrent workers and interruption. Version qualification
+includes real positive/negative native event captures; a missing observer hook
+is not a successful adapter. Preparation declares the selected tracing/reporting
+dependencies; focused commands and hooks do not install them.
+
+### T005: Rust execution and its actual native producer
+
+The [actual Rust recipe][rust-owner] preserves every discovered manifest and
+the caller's build arguments; its test command selects `--all-features`.
+Stable Cargo's compiler-artifact/fresh and build-script-executed JSON does not
+provide all native case and failed-unit timing: cached build-script output can
+produce the latter message without executing a script. A compiler wrapper
+misses build scripts and tests, while Cargo's HTML timing is a human report.
+Standard tracing observes instrumented bodies but does not own libtest's
+expected-panic classification or rustdoc's compilation-only cases. These are
+rejected as substitutes for the required native semantics.
+
+Select the actually published `nightly-2026-12-12-x86_64-unknown-linux-gnu`
+tuple, subject to explicit caller compatibility and adoption in T005:
+Rust `cb1dc3302d6e598161c726988f4a6257fe5f2a74`, Cargo
+`7eba9fe95aa9abbde5f1b15cdb27cc7e7e8d6e4e`. The official channel manifest
+dated2026-12-12 has SHA256
+`1c5410914aad8fa1cd74a24f70a5faaae60d6acae243bb35b60609d934824863`;
+only metadata was inspected, with no toolchain installed or caller pin changed.
+Keep native Cargo/libtest/rustdoc. Use Cargo's native build-analysis JSONL,
+libtest JSON with `--report-time` (never a new `--ensure-time` failure rule),
+and standard `tracing`/`tracing-subscriber` spans at actual owned fixture,
+preparation, body and public nested-operation boundaries. The initial manifest
+inventory identifies custom `harness = false` targets before applying any
+libtest-specific arguments; native filters, concurrency and outcomes remain.
+
+At the [pinned Rust source][rust-native], JSON `started` renders `TeWait`
+before `run_test`: label it dispatch. The separately measured `exec_time`
+surrounds the runnable/caught panic; native `calc_result` still decides whether
+that panic is expected success. Ignored tests have no measured runtime.
+Standalone compile-fail/no-run doctest duration includes its native compilation
+and policy. Merged doctests retain their separate shared compilation span and
+native case outcomes, with no fabricated allocation of compilation time to
+each case. Preserve interrupted/unmatched starts and the real process result.
+Owned body-start spans augment these facts instead of redefining them.
+
+The [pinned Cargo source][cargo-native] still has two concrete gaps.
+`Message::Finish` calls timing `unit_finished` only through its successful
+finish path; a failed command's outer exit is not every failed unit's terminal
+event. `FileLogger` queues into `BufWriter`, flushes on channel closure and
+discards delivery errors; abrupt termination can lose starts. Therefore the
+selected native producer belongs to [dzackgarza/cargo feature001][cargo-tasks],
+with a separate implementer. Extend its existing LogMessage/unit identity
+and completion/export boundaries for every native result and final policy
+disposition, plus checked incremental observation delivery. Preserve denied
+warnings and allowed doc-scrape-failure distinctions, native scheduling,
+fingerprints and caches. Observation failure remains distinct from the native
+build result and cannot pass observation acceptance. No second unit registry,
+runner, history store or Rust/libtest fork is required.
+
+Cargo T001 fixes the bootstrap and cases; T002 completes all-result unit
+lifecycle; T003 completes checked incremental delivery; T004 qualifies the
+combined complete producer; T005 publishes its exact tested source/tag/archive.
+Its ordinary source bootstrap uses QC T002's standard process observation at
+actual compiler/build-script process boundaries, with monotonic process
+lifetimes, native exits/signals and no invented in-process unit identity.
+The built native producer then passes its own full behavioral acceptance.
+Cargo T001 requires QC T002 **and CAS T172**. Cargo T005 precedes QC T005;
+the producer never waits for that consumer. All of this Rust work is after
+the demonstrated core and cannot block its first run or T172.
+
+Qualification covers actual compiler/build-script success and failure,
+cached script output, fresh/reused units, denied warnings, native expected
+and mismatched panics, ignored/filtered/concurrent tests, standalone and merged
+doctests, interruption, sink failure, and caller manifest/features/targets.
+T005 consumes the published producer and qualifies explicit caller adoption;
+neither nightly flags alone nor a successful outer Cargo command closes it.
+
+### T007: docs/configs, shared QC and CI preparation
+
+The [docs/config profile][docs-owner] invokes `lychee` for selected tracked files;
+staged/outgoing checks delegate to the shared `_local-check`, and CI delegates
+to `ci-triage.py`. The [QC-tooling profile][tooling-owner] already uses the native
+Python checks and pytest, plus its configured analysis commands. Select T002's
+ordinary command-boundary recording at each actual Check.command execution,
+preserving caller `-d .`, arguments and native result; use T003/T004/T005/T006
+when that command delegates to their actual native work. Explicit preparation
+and owned in-process analysis phases use their existing execution boundaries.
+One outer `just` or CI job interval is not credited for its separately executed
+commands. This records each actual build/check/computation; it does not claim
+every internal operation of a third-party analyser or introduce a new runner.
+
+T007 fixes tests for nested command delegation, native failure, interruption,
+source/input changes and actual context propagation. T010 then executes the full
+current profile/work-kind/entrypoint matrix and publishes the complete release.
+T009's selected-core release cannot discharge these remaining obligations.
 
 ## Dependencies and acceptance
 
@@ -253,3 +408,22 @@ measurements remain required. Documentation does not close ai#84.
 [lean-trace]: https://github.com/leanprover/lean4/blob/97c12b4b3a30da846df0acb6ea9bedffa21428ea/src/Lean/Util/Trace.lean
 [lean-firefox]: https://github.com/leanprover/lean4/blob/97c12b4b3a30da846df0acb6ea9bedffa21428ea/src/Lean/Util/Profiler.lean
 [lean-samply]: https://github.com/leanprover/lean4/blob/97c12b4b3a30da846df0acb6ea9bedffa21428ea/src/lake/Lake/CLI/Samply.lean
+
+[bun-reporters]: https://bun.com/docs/test/reporters
+[bun-hooks]: https://bun.com/docs/test/lifecycle
+[vitest-reporters]: https://vitest.dev/api/advanced/reporters
+[vitest-worker]: https://vitest.dev/api/advanced/runner
+[mocha-events]: https://legacy.mochajs.org/api/tutorial-custom-reporter.html
+[mocha-parent]: https://github.com/mochajs/mocha/blob/main/lib/nodejs/parallel-buffered-runner.js
+[mocha-worker]: https://github.com/mochajs/mocha/blob/main/lib/nodejs/reporters/parallel-buffered.js
+[playwright-reporter]: https://playwright.dev/docs/api/class-reporter
+[playwright-step]: https://playwright.dev/docs/api/class-teststep
+
+[native-tasks]: https://github.com/dzackgarza/lean4/blob/cas-native-build-observations/specs/001-native-build-observations/tasks.md
+[lean-build]: https://github.com/leanprover/lean4/blob/97c12b4b3a30da846df0acb6ea9bedffa21428ea/src/CMakeLists.txt
+[lake-install]: https://github.com/leanprover/lean4/blob/97c12b4b3a30da846df0acb6ea9bedffa21428ea/src/lake/Lake/Config/InstallPath.lean
+[cmake-instrumentation]: https://cmake.org/cmake/help/v4.3/manual/cmake-instrumentation.7.html
+
+[rust-native]: https://github.com/rust-lang/rust/tree/cb1dc3302d6e598161c726988f4a6257fe5f2a74
+[cargo-native]: https://github.com/rust-lang/cargo/tree/7eba9fe95aa9abbde5f1b15cdb27cc7e7e8d6e4e
+[cargo-tasks]: https://github.com/dzackgarza/cargo/blob/cas-native-build-observations/specs/001-native-build-observations/tasks.md
