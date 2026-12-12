@@ -654,6 +654,86 @@ contiguous nonoverlapping offsets, final NUL and exactly argc arguments.
 Never use `join(argv)`, shell splitting, a truncated string or a later /proc read
 as the executed vector.
 
+The successful boundary also records the actual kernel-selected executable file,
+not merely the requested pathname, argv[0] or a numeric file descriptor. The
+native [execveat contract][execveat-contract] allows an empty pathname with
+AT_EMPTY_PATH: descriptor 42 can name /usr/bin/true in one invocation and
+/usr/bin/pwd in another, while argv, environment and successful exit status
+agree. Each still has its own invocation occurrence; those occurrences alone
+do not identify which executable ran.
+
+At sched_process_exec, capture the actual bprm->file and cross-check its live
+association with current->mm->exe_file. [begin_new_exec][kernel-exec] calls
+set_mm_exe_file(bprm->mm,bprm->file) before installing that mm; exec_binprm emits
+the successful event after loading the final image. Those file references,
+rather than a later /proc lookup, identify the selected image even after an
+immediate exit or an unlinked/renamed executable. Kernel pointers are temporary
+association keys only and never persistent public executable IDs.
+
+Use that actual file's f_inode/f_path and their pinned [file/inode definitions][kernel-file]
+to emit its image-file identity: prepared host/boot identity, actual mount
+namespace and the [mnt_id_unique value][kernel-mount] unique until reboot,
+filesystem/device identity, inode number and generation. Retain available
+filesystem UUID/length as observed data, not an invented UUID. Alongside it,
+record actual size and nanosecond mtime/ctime, masking I_CTIME_QUERIED from the
+ctime nanoseconds exactly as inode_get_ctime_nsec does. Repeat the identity and
+version-field reads and reject an inconsistent or failed capture. This is the
+resolved file and its observed version metadata; it is not a content digest.
+A raw i_version read cannot be called a reliable change query: the pinned
+[iversion contract][kernel-iversion] requires filesystem support and queried
+semantics, while [multigrain timestamps][kernel-multigrain] explain why metadata
+alone must not be used to assert byte-for-byte content equality. The existing
+prepared binary/toolchain digest and source/worktree/build-input context remain
+separate version evidence and are joined through actual file/version
+qualification, never by matching a command name. The reader preserves these
+different identity fields and comparison meanings rather than coalescing
+different programs or claiming content equality from a pathname or stat tuple.
+
+Keep the same observer, ownership map and task/attempt ordinal for interpreter
+inputs. Add the standard BTF fentry:security_bprm_check attachment: the
+[security hook][kernel-security-bprm] and search_binary_handler run before each
+binary-handler search. Capture bprm->file with the same file/version fields and
+a per-attempt stage ordinal. The [script handler][kernel-script] opens the
+interpreter and rewrites the argument vector; exec_binprm then replaces bprm->file
+before its next search. Retain each actual stage, so the original script input
+does not disappear when the final image is its interpreter.
+
+Also attach standard fexit:open_exec within the owned exec attempt. Its typed
+arguments and return value are available through the existing [bpftrace BTF
+function probes][bpftrace-language]. On a successful return capture the returned
+file's identity/version and the bounded requested interpreter name; on ERR_PTR
+retain the error without dereferencing it. This observes actual kernel-opened
+interpreter files, including [ELF PT_INTERP loading][kernel-elf], which does not
+become mm->exe_file. Preserve ordered binary-handler inputs, kernel-opened
+interpreter inputs and the final resolved image as distinct roles. The native
+successful event binds them to that exact task/exec attempt; earlier inputs of
+a failed attempt remain attempted inputs and never claim a successful image.
+Do not invent an executed image for an unsuccessful loader or infer one from a
+script name, fd number, process name or argv[0].
+
+The prepared kernel/BTF tuple must expose these exact standard attachments and
+file/mount layouts, including CONFIG_SECURITY's actual function. Include them
+in the complete checked attachment/readiness set. Bound stage/interpreter
+observations using the qualified native cases, preserve every stage/event
+association, and reject missing attachment, failed read, overflow or loss through
+the existing recording failure path. No compiler view, native-command wrapper,
+kernel modification, new collector or per-child durable-start barrier is added.
+All observations remain asynchronous and preserve the original command result.
+
+The existing descendant-identity control fixes descriptor 42 with AT_EMPTY_PATH
+to the two independently prepared executable files above while requested name,
+argv and environment remain equal; independent fstat/statx/reference evidence
+identifies the actual selected files and their native output. Add replacement
+of one requested path by a different inode, two path aliases to the same actual
+file, an independently changed executable version, a shebang interpreter chain,
+and an ELF PT_INTERP case. Verify requested names, all actual image/input roles,
+version metadata and occurrence identities separately. The existing reader-delay
+control repeats immediate exit and renamed/unlinked-file cases, and the existing
+loss/admission controls cover missing stage/identity events, inconsistent reads,
+capacity and unavailable attachments. Native failure/return values remain their
+own outcomes. These cases strengthen the same six T011 selectors; none adds a
+new task or asks an injected event stream to prove native conformance.
+
 The same successful-exec boundary captures the effective child environment from
 `current->mm->env_start..env_end` with `bprm->envc`. The same
 [create_elf_tables][kernel-elf] source fixes these bounds after copying the actual
@@ -792,11 +872,15 @@ peer/kernel builds, fixtures, primitive/constructor/map operations, returned-map
 continuations and nested public service/engine work through focused/hook/CI paths.
 Existing independent native fixture callers prove this producer without requiring
 a future CAS, contract or leaf implementation or protected consumer fixtures.
-The selected-core clauses of contract001 T001/T002, contract002 T001, leaves089
-T001, formal010 T001 and cas001 T160 require that release before their first
-setup/build/check. Contract001 T003 and leaves000 T001 integrate the same tuple
-with their real harness/feedback consumers; their final acceptance is not a
-circular prerequisite of preparing the first port. The shared
+The actual first local adoption owners are contract001 T036, leaves089 T001,
+formal010 T001 and cas001 T160. Contract T036 uses its existing compatible T022
+baseline and the released outer-command interface before its own first setup/check,
+then precedes contract001 T001/T002 and contract002 T001/T007. Leaves089 T001
+adopts the ingress at its actual prepared test/native-call boundary before its
+first port invocation. Formal010 T001 and CAS160 likewise own their existing
+native-check adoption before first use. Contract001 T003 reuses T036 after
+core002 T007; leaves000 T001 completes its adapter after the first compatible
+089 T001 port. None supplies the producer's independent fixture acceptance. The shared
 [timing graph][graph] records these acyclic dependencies.
 
 T004/T005/T007 complete the remaining profiles through the same shared publication
@@ -804,7 +888,7 @@ interface, consuming the same complete T011 native observer. T010 retains the
 entire current profile/work-kind matrix, failed,
 interrupted and concurrent runs, source/input comparison and fresh-checkout durability.
 Its full release feeds AI000 T002–T003, leaves000 T003 and contract
-[feature001 T035][contract-tasks] after the initial T003 adoption, governed by the
+[feature001 T035][contract-tasks] after T003's full harness reuses T036's first adoption, governed by the
 contract repository's sole feedback specification. Cas T056 consumes both complete
 integrations. No producer required to complete T172 may depend on T172. Cargo T001
 and the resulting Rust/full-profile closure follow T172; complete T011 precedes
@@ -885,7 +969,7 @@ measurements remain required. Documentation does not close ai#84.
 [lean-tests]: https://github.com/leanprover/lean4/blob/97c12b4b3a30da846df0acb6ea9bedffa21428ea/tests/CMakeLists.txt
 [lean-leanc]: https://github.com/leanprover/lean4/blob/97c12b4b3a30da846df0acb6ea9bedffa21428ea/src/Leanc.lean
 
-[cargo-design]: https://github.com/dzackgarza/cargo/blob/cc0d561c479d7ad6f55419023352b4f75ae9cb07/specs/001-native-build-observations/research.md
+[cargo-design]: https://github.com/dzackgarza/cargo/blob/ec42565f3ccf8b83a2f9a6719e456982e78a54b0/specs/001-native-build-observations/research.md
 [bpftrace-language]: https://github.com/bpftrace/bpftrace/blob/0e0c5cfcc7b1093b000cb516a121f21cd37a7143/docs/language.md
 [bpftrace-clock]: https://github.com/bpftrace/bpftrace/blob/0e0c5cfcc7b1093b000cb516a121f21cd37a7143/docs/stdlib.md
 [bpftrace-lifecycle]: https://github.com/bpftrace/bpftrace/blob/0e0c5cfcc7b1093b000cb516a121f21cd37a7143/src/bpftrace.cpp
@@ -917,3 +1001,11 @@ measurements remain required. Documentation does not close ai#84.
 [lake-env]: https://github.com/leanprover/lean4/blob/97c12b4b3a30da846df0acb6ea9bedffa21428ea/src/lake/Lake/Config/Env.lean
 
 [cargo-build-environment]: https://github.com/rust-lang/cargo/blob/7eba9fe95aa9abbde5f1b15cdb27cc7e7e8d6e4e/src/compiler/custom_build.rs
+
+[execveat-contract]: https://man7.org/linux/man-pages/man2/execveat.2.html
+[kernel-file]: https://github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/include/linux/fs.h
+[kernel-mount]: https://github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/fs/mount.h
+[kernel-iversion]: https://github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/include/linux/iversion.h
+[kernel-multigrain]: https://github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/Documentation/filesystems/multigrain-ts.rst
+[kernel-security-bprm]: https://github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/security/security.c
+[kernel-script]: https://github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/fs/binfmt_script.c
