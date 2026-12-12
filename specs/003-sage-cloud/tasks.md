@@ -1,0 +1,15 @@
+# Shared Sage runtime
+
+### Unit 1: T001
+
+Paths: scripts/sage-cloud.py, tests/test_sage_cloud.py, specs/003-sage-cloud/tasks.md
+
+- [ ] T001 Publish and resolve the immutable derivative (FR1–FR3). Implement digest resolution, per-layer verified gzip conversion and native SOCI indexing, Dropbox integrity checks and release reuse. Run `just test-file tests/test_sage_cloud.py` on a small real OCI layout with corruption and repeat cases. Verify publication of the current manifest on bahamut and compare identities and bytes with a metadata-only read on rack at deployment.
+
+### Unit 2: T002
+
+Paths: scripts/sage-docker, scripts/sage-cloud.py, SAGE-CONTAINER.md, specs/003-sage-cloud/tasks.md
+
+- [ ] T002 After T001 connect update and host commands to the immutable registry and Sage namespace (FR3–FR6). Document host setup and promotion. Verify failed candidate retention, successful replacement, old snapshot retirement and unchanged reuse. At deployment on bahamut perform both independent tests in spec.md, including the actual launchers, writable paths, cancellation, cold and warm use, disk allocation, SOCI events, and continuity of database services. Keep the previous runtime and data intact until validation succeeds.
+
+Each unit is one workflow commit. The existing native hooks own syntax checks and CI owns the suite. Publication and live service acceptance require the configured hosts and run separately from fixture discovery.
