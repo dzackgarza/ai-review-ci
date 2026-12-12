@@ -61,3 +61,9 @@ Paths: scripts/sage-docker, specs/003-sage-cloud/tasks.md
 Paths: scripts/sage-docker, SAGE-CONTAINER.md, specs/003-sage-cloud/tasks.md
 
 - [x] T010 Use the release’s Lake configuration, package links and toolchain inside the container without editing dirty host projects. Verify Mathlib from lean-cas-dsl and retirement of the old Sage instance after replacement (FR4, FR5, audit F3).
+
+### Unit 11: T011
+
+Paths: justfile, specs/003-sage-cloud/tasks.md
+
+- [x] T011 Resolve the delivery install argument conflict. Refresh this checkout’s installed launchers on a no-argument workflow install and retain the existing QC provisioning interface. Verify the native install and launcher targets.
