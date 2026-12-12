@@ -229,7 +229,7 @@ pid_file="/tmp/sage-docker-exec/$run_id.pid"
 stop_command() {
     "${runtime[@]}" exec "$container" /bin/sh -c \
         'if [ -f "$1" ]; then
-            pid=$(cat "$1"); rm -f "$1"
+            pid=$(cat "$1"); rm -f "$1" "$1.status"
             if [ -d "/proc/$pid" ]; then kill -TERM "-$pid"; fi
         fi' _ "$pid_file"
 }
@@ -243,8 +243,14 @@ if [[ -t 0 && -t 1 ]]; then
 fi
 exec 3<&0
 "${runtime[@]}" exec "${terminal[@]}" -w "$workdir" "${env_args[@]}" "$container" \
-    setsid -w /bin/sh -c 'mkdir -p "${1%/*}"; echo $$ > "$1"; shift; exec "$@"' _ \
+    setsid -w /bin/sh -c '
+        file=$1
+        shift
+        mkdir -p "${file%/*}" && echo $$ > "$file" || exit 1
+        "$@"
+        echo "$?" > "$file.status"
+    ' _ \
     "$pid_file" "${command[@]}" <&3 &
-status=0
-wait $! || status=$?
+wait $! || exit $?
+read -r status < "$pid_file.status"
 exit "$status"

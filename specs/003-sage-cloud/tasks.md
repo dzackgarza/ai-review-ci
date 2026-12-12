@@ -37,3 +37,9 @@ Paths: scripts/sage-cloud.py, scripts/sage-docker, tests/test_sage_cloud.py, spe
 Paths: scripts/sage-docker, specs/003-sage-cloud/tasks.md
 
 - [x] T006 Populate missing editable package build artifacts from the selected image for existing research checkouts without overwriting local files (FR5). Verify sageparse.source_map and Sage startup through the installed launchers.
+
+### Unit 7: T007
+
+Paths: scripts/sage-docker, specs/003-sage-cloud/tasks.md
+
+- [x] T007 Preserve command exit status across nerdctl exec (FR5). Check exit 17, standard streams, cancellation and process group cleanup through the installed launcher.
