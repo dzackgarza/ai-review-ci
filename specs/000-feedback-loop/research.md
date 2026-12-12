@@ -146,8 +146,9 @@ choices.
 
 QC T002 first publishes its complete common command/native-event recorder,
 context, reader and ordinary durable publication interface. Its own complete
-base release does not wait for T003/T006/T009. Native T001 consumes that exact
-release for the supported source bootstrap; native T007 then precedes QC T006,
+base release does not wait for T003/T006/T009. The complete T011 observer then
+publishes before native Lean T001 consumes both releases for its supported
+source bootstrap; native T007 then precedes QC T006,
 which precedes T009 and the first mathematical core checks. The
 [shared timing graph][graph] includes this actual producer chain.
 
@@ -158,11 +159,13 @@ Native T001 selects that ordinary supported source build with USE_LAKE=OFF
 and the existing release preset's LLVM=OFF initial profile. The unbuilt native
 observer is not its own bootstrap prerequisite.
 
-The required lifecycle source is the complete independently published QC T002
-command interface at each actual command boundary: acknowledge a durable start
-before execution, retain the monotonic lifetime and actual exit/signal, and
-expose recording/publication failure separately from the native command result.
-An interrupted command retains its actual unmatched start and enclosing outcome.
+QC T002 acknowledges durable starts at its owned root/native-semantic invocation
+boundary and retains its actual result. Complete T011 asynchronously observes
+actual descendant creation, exec inputs and terminal clocks/results inside that
+owned tree. It does not acknowledge a per-child record before child continuation.
+Loss, interruption or delivery failure prevents complete-history acceptance while
+preserving the native result and actual unmatched starts. Both releases precede
+the first native source build; the unbuilt Lean observer remains unnecessary.
 The first bootstrap also prepares the exact pinned native dependencies through
 that same released command interface before configuration. Root CMake performs
 leantar download/extraction and mimalloc FetchContent preparation in-process;
@@ -184,16 +187,16 @@ the snippets. It cannot provide the required interrupted constituent start or
 checked ingestion. Automatic snippet queries/callbacks are excluded from the
 required bootstrap path. CMake profiles/configure logs are optional diagnostics.
 
-The [actual receiving design][native-bootstrap] fixes the supported attachment
-points: first-configure compiler-command views also cover compiler identification
-and direct queries that bypass target launchers; native compiler/linker/custom
-rule configuration and existing archiver/ranlib views delegate to the same common
-interface. Existing LEAN_BASH and EXTRA_LEANMAKE_OPTS/SHELL/LEAN/LEANC/LEAN_AR
-overrides carry it through unchanged stdlib/leanmake rules at both selected stages,
-including the actual STAGE0_ forwarding. Preserve the actual compiler identity,
-argument sequence, source flags, stdout/stderr, signals, recursive Make rules and
-jobserver descriptors. No second recorder, CMake/Make runner, scheduler or stage0
-source edit is selected. A parent interval is not every child's measurement.
+The [actual receiving design][native-bootstrap] consumes complete T011 for
+first-configure compiler identification, direct queries, try_compile, generated
+compile/link/custom commands, actual archiver/ranlib, nested Make and ccache miss
+children at both selected stages. Keep CMAKE_C_COMPILER/CXX_COMPILER, compiler
+launchers, LEAN_BASH, EXTRA_LEANMAKE_OPTS/SHELL/LEAN/LEANC/LEAN_AR and STAGE0_
+forwarding at their ordinary native meanings; introduce no observation views.
+Changing compiler identity to a wrapper can change ccache selection and hashes.
+Preserve the actual compiler/cache identities, arguments, flags, stdout/stderr,
+signals, recursive Make rules and jobserver descriptors. The existing observer
+supplies native command evidence; an outer interval is not every child's span.
 
 The native producer attaches the common recorder at actual CTest fixture and
 case bodies and their direct focused entries, preserving native selectors,
@@ -201,8 +204,10 @@ fixture dependencies, working directory, environment and outcomes. An outer
 CTest/shell interval does not replace separate compiler/execution cases in
 test-pile drivers, tests/compile, header snapshots or Markdown/TOML loops.
 Existing measurement helpers retain their original perf/RUSAGE, repetition and
-trimming semantics; no recorder child may enter a native perf-owned target
-interval merely to emit a measurement.
+trimming semantics. Complete T011 independently distinguishes perf startup
+failure from actual target execution and records that target's actual argv and
+lifetime. No recorder child enters a perf-owned target interval merely to emit a
+measurement, and a perf parent span alone does not prove the target ran.
 
 First-run order follows the actual dependency. T001 qualifies the source
 bootstrap and command/case paths that do not require the new Lake observer.
@@ -214,14 +219,12 @@ does not remove any registered test or original acceptance obligation. The
 complete source-derived entry census and attachment plan remain with the
 separate native Lean owner.
 
-Build-time command views must remain separate from distributed compiler identity.
-The native LEANC_CC configuration supplies the actual supported compiler in
-[Leanc.lean][lean-leanc], independently of CMAKE_C_COMPILER's observation view.
-Using LEAN_CC merely to conceal a leaked wrapper is not equivalent: it clears
-internal compiler/linker flags. T007 must qualify its actual archive outside the
-producing checkout, with no private recorder/compiler-view path, while preserving
-the native compiler identity and flags. QC T006 consumes only that qualified
-publication; it adds no replacement compiler or test runner.
+The ordinary LEANC_CC configuration supplies the actual supported compiler in
+[Leanc.lean][lean-leanc], using the unchanged real CMAKE_C_COMPILER. There is no
+observation compiler view to embed or conceal through LEAN_CC. T007 qualifies
+its actual archive outside the producing checkout, with no private recorder path
+and unchanged native compiler identity and flags. QC T006 consumes only that
+qualified publication; it adds no replacement compiler or test runner.
 
 Native T001 fixes actual compiler-ID/try-compile, generated compile/link/custom,
 archive and nested tool controls, including interrupted generated work, failed
