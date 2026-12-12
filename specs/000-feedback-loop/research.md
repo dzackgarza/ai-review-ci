@@ -362,8 +362,9 @@ interrupted and concurrent runs, source/input comparison and fresh-checkout dura
 Its full release feeds AI000 T002–T003, leaves000 T003 and contract
 [feature001 T035][contract-tasks] after the initial T003 adoption, governed by the
 contract repository's sole feedback specification. Cas T056 consumes both complete
-integrations. No producer is gated by T172; no unselected adapter becomes an accidental
-core prerequisite. No original all-profile obligation is omitted or marked complete.
+integrations. No producer required to complete T172 may depend on T172. Cargo T001
+and the resulting Rust/full-profile closure follow T172; no unselected adapter becomes
+an accidental core prerequisite. No original all-profile obligation is omitted or marked complete.
 
 The old Git-common-directory hook timer and 90-day artifacts cannot replace the
 required tracked history. Normal authorized publication at a finite evidence cut,
