@@ -17,7 +17,8 @@ def digest(data: bytes) -> str:
 
 
 def test_publish_verified_release(tmp_path: Path) -> None:
-    publish = runpy.run_path("scripts/sage-cloud.py")["publish"]
+    cloud = runpy.run_path("scripts/sage-cloud.py")
+    publish = cloud["publish"]
     archive = io.BytesIO()
     with tarfile.open(fileobj=archive, mode="w") as tar:
         entry = tarfile.TarInfo("sage/example")
@@ -79,3 +80,7 @@ def test_publish_verified_release(tmp_path: Path) -> None:
     assert soci_ref["digest"] == root["manifests"][1]["digest"]
     layer.write_bytes(b"unused on reuse")
     assert publish(source, cache, str(remote)) == release
+    cloud["verify_indexes"](blobs, soci_ref["digest"])
+    (blobs / ztoc["digest"][7:]).write_bytes(b"truncated")
+    with pytest.raises(ValueError, match="seek index"):
+        cloud["verify_indexes"](blobs, soci_ref["digest"])

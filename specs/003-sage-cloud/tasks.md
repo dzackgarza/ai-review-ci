@@ -25,3 +25,9 @@ Paths: scripts/sage-cloud.py, tests/test_sage_cloud.py, specs/003-sage-cloud/tas
 Paths: scripts/sage-cloud.py, specs/003-sage-cloud/tasks.md
 
 - [x] T004 Resume interrupted GHCR layer transfers using the fork's verified downloader for FR1 and FR3. Check reuse of completed layers and publication of layer 26.
+
+### Unit 5: T005
+
+Paths: scripts/sage-cloud.py, scripts/sage-docker, tests/test_sage_cloud.py, specs/003-sage-cloud/tasks.md
+
+- [x] T005 Verify the release's seek indexes through the mounted cache before the first pull, outside SOCI's layer resolution timeout. Check a corrupt zTOC and confirm the production layer stays remote (FR4, FR6).

@@ -192,7 +192,17 @@ def resolve() -> bytes:
     return source
 
 
-def prepare() -> None:
+def verify_indexes(blobs: Path, ref: str) -> None:
+    manifest = (blobs / ref[7:]).read_bytes()
+    if digest(manifest) != ref:
+        raise ValueError(f"Incorrect SOCI manifest digest for {ref}")
+    for entry in json.loads(manifest)["layers"]:
+        expected = entry["digest"]
+        if file_digest(blobs / expected[7:]) != expected:
+            raise ValueError(f"Incorrect seek index digest for {expected}")
+
+
+def prepare(active: str) -> None:
     home = Path.home()
     state = home / ".local/state/sage-cloud"
     tree = home / ".local/share/docker/volumes/sage-tree/_data"
@@ -241,8 +251,11 @@ def prepare() -> None:
     response = subprocess.check_output([*probe, "--retry-connrefused", "--retry", "5"])
     if digest(response) != release:
         sys.exit("Zot served an unexpected Sage release")
-    print(f"{address}/{name}@{release}", head)
+    image = f"{address}/{name}@{release}"
+    if image != active:
+        verify_indexes(local / "blobs/sha256", json.loads(response)["manifests"][1]["digest"])
+    print(image, head)
 
 
 if __name__ == "__main__":
-    prepare()
+    prepare(sys.argv[1])

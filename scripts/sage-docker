@@ -66,7 +66,14 @@ if [[ "$mode" == sage-docker-update ]]; then
             exit 1
         fi
     done
-    release=$(python3 "$(dirname "$(realpath "$0")")/sage-cloud.py")
+    names=$("${runtime[@]}" ps -a --format '{{.Names}}')
+    old_image=
+    active=
+    if grep -Fxq "$container" <<< "$names"; then
+        active=$("${runtime[@]}" inspect --format '{{index .Config.Labels "sage.config"}}' "$container")
+        old_image=$("${runtime[@]}" inspect --format '{{index .Config.Labels "sage.image"}}' "$container")
+    fi
+    release=$(python3 "$(dirname "$(realpath "$0")")/sage-cloud.py" "$old_image")
     read -r image revision <<< "$release"
     previous=$(git -C "$tree" rev-parse HEAD)
     if [[ "$previous" != "$revision" && -n $(git -C "$tree" status --porcelain) ]]; then
@@ -87,13 +94,6 @@ if [[ "$mode" == sage-docker-update ]]; then
     options=(--restart unless-stopped --entrypoint /bin/sleep --publish "127.0.0.1:$jupyter_port:$jupyter_port"
         "${run_options[@]}" "${mounts[@]}")
     config=$(printf '%s\n' "$image" "${options[@]}" | sha256sum | cut -d' ' -f1)
-    names=$("${runtime[@]}" ps -a --format '{{.Names}}')
-    old_image=
-    active=
-    if grep -Fxq "$container" <<< "$names"; then
-        active=$("${runtime[@]}" inspect --format '{{index .Config.Labels "sage.config"}}' "$container")
-        old_image=$("${runtime[@]}" inspect --format '{{index .Config.Labels "sage.image"}}' "$container")
-    fi
     if [[ "$active" != "$config" ]]; then
         "${runtime[@]}" pull "$image"
         "${runtime[@]}" run --rm --net none "${run_options[@]}" "$image" "$sage_bin/sage" -c 'print(1)'
