@@ -75,3 +75,26 @@ A red proof test may carry `@pytest.mark.xfail(reason="... #N", strict=True)` wh
 ## Open decisions (tracked)
 
 #565 (reduce downstream gate tests), #566 (use Just's parsed recipes), #567 (use uv's native requirements), #414 (formatter mutations), #478 (Sage acceptance tier), #353 (polyglot monorepos), #269 (typed tripwire registry), #294 (golden-repo guidance), #188 (ledger).
+
+## Planned shared timing interface
+
+The public timing interface consumed by governed repositories is specified once
+in [feature000 FR-004–FR-010](../000-feedback-loop/spec.md#completing-the-shared-timing-requirement).
+Its concrete implementation decomposition is [feature000 T001–T011](../000-feedback-loop/tasks.md).
+That owner covers all current native profiles and all actual test, build, setup,
+fixture, construction and nested feedback work, with source/input/environment
+context and durable repository-carried history. The focused runner, hooks and
+CI here consume that same interface; this feature does not define a second
+timing rule.
+
+This is planned completion of the observed ai#84 conflict, not a claim that the
+baseline already implements it. Independent feedback engineering may proceed
+alongside core development. The complete shared record/publication capability
+for actual Lean/Lake and Python/Sage/libgap core work is published by feature000
+T009 after T001/T002/T003/T006/T008 and consumed before the first core feedback
+invocation. Complete T011 is a prerequisite for native Lean bootstrap under that
+same authority. Producers required for the selected core precede cas-dsl T172;
+Cargo and the Rust/full-profile closure follow it. T010 retains the complete
+all-profile matrix and later full consumer integrations. Unselected profile
+adapters do not block the first-core capability. This product contract references
+that one timing authority rather than restating a separate rule.

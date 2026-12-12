@@ -75,6 +75,19 @@ receiving tasks specified below under their actual producer prerequisites.
   and dirty input state, environment/tool versions, command or native operation
   identity, relevant input identity, actual duration, result and interruption.
   Missing child records MUST be diagnosed without inventing durations.
+  Native descendant records MUST identify the actual ordered invocation inputs and cwd context,
+  distinguish failed exec attempts from executed vectors, preserve exact argument boundaries and identify each complete effective child environment by a checked fingerprint without publishing its raw values.
+  Concurrent uses of one executable MUST retain their own inputs and intervals; missing,
+  truncated, unreadable or over-capacity captures MUST fail complete-history acceptance.
+  For the selected T011 native-process domain, the actual resolved executable and kernel-opened interpreter inputs MUST be associated with each successful exec occurrence, retaining file/version evidence separately from requested names, argv and environment. A root and its descendants MUST remain
+  associated with the actual command even when they finish before the launch call returns;
+  concurrent commands and later launches MUST retain distinct occurrences.
+  Nonleader exec MUST preserve the original executing task and continuous process
+  occurrences despite PID and native birth-time changes, with the old leader's terminal
+  event separate. Identity reuse, missing admission or transitions, incomplete observer
+  readiness, native loss and failed delivery MUST reject complete-history acceptance.
+  Process completion MUST use the actual whole-process disposition rather than an
+  individual thread's exit; delayed record receipt MUST NOT alter native lifetimes.
 - **FR-008** Published history MUST be tracked under `records/timing/` in the
   caller repository. Existing Git-common-directory/live JSONL records may be
   pending storage and CI artifacts may be transport, but ignored directories
@@ -125,13 +138,14 @@ this feature remains this repository's one feedback-loop/timing specification.
 All tasks in [tasks.md](tasks.md) depend on `ai` feature000 T001's complete
 shared contract and their actual local prerequisites. Independent feedback work
 follows those dependencies. Producers required by the core precede [T172][cas-gate];
-the Cargo bootstrap adapter T011, Cargo producer and resulting Rust/full-profile closure follow T172.
+complete T011 precedes native Lean bootstrap; Cargo and the resulting Rust/full-profile closure follow T172.
 T009, after T001/T002/T003/T006/T008, supplies the complete shared publication
 interface and selected Lean/Lake plus Python/Sage/libgap coverage before the first
-core feedback invocation. Selected-core recovery/reconciliation in contract001
-T001/T002, contract002 T001, leaves089 T001, formal010 T001 and cas001 T160
-require it before their first setup/build/check; contract001 T003 and leaves000
-T001 integrate that same release. Coverage includes preparation, peer/kernel build,
+core feedback invocation. Contract001 T036 owns actual local adoption on its
+already compatible T022 baseline before its own setup/build/check and before
+contract001 T001/T002 or contract002 T001/T007. Leaves089 T001, formal010 T001
+and cas001 T160 own their first local native-check adoption before their first
+invocation; contract001 T003 and leaves000 T001 retain their later full integration. Coverage includes preparation, peer/kernel build,
 fixtures, constructors/maps, returned-map continuations and nested service work.
 QC T002 publishes its complete common recording/reading/durable-publication base
 independently of profile adapters; the separate native source bootstrap consumes it.
@@ -142,10 +156,10 @@ unselected Bun/Rust/docs-only adapters do not block T009 or the core mechanism.
 | --- | --- |
 | Separate `ai` implementer, [feature000 T001][ai-tasks] | Publish the shared contract consumed here |
 | Separate `ai-review-ci` implementer, T001/T002/T003/T006/T008/T009 | Publish the complete shared durability mechanism and actual first-core profile capability |
-| Separate `lean4` implementer, [feature001 T001–T007][native-tasks] | Consume the independently published QC T002 base, perform the supported recorded source bootstrap and publish the complete tested native observation interface/archive before QC T006; T008 qualifies notebook compiler lines before their own uses |
-| Separate `ai-review-ci` implementer, T011 | After QC T002 and CAS T172, publish the complete native process-observation adapter and its caller qualification before Cargo T001; use the shared recorder, reader and publication interface |
+| Separate `lean4` implementer, [feature001 T001–T007][native-tasks] | Consume the independently published QC T002 base and complete T011 observer, perform the supported recorded source bootstrap and publish the complete tested native observation interface/archive before QC T006; T008 qualifies notebook compiler lines before their own uses |
+| Separate `ai-review-ci` implementer, T011 | After QC T002, publish the complete native process-observation adapter and its caller qualification before native Lean T001, then reuse it for Cargo T001 after CAS T172; use the shared recorder, reader and publication interface |
 | Separate `cargo` implementer, [feature001 T001–T005][cargo-tasks] | Start after QC T002, T011 and CAS T172; publish its complete tested native lifecycle/delivery release before QC T005 |
-| Separate selected-core contract001 T001/T002, contract002 T001, leaves089 T001, formal010 T001 and cas001 T160 implementers; contract001 T003 and leaves000 T001 integration owners | Consume that exact release before their first actual setup/build/check; preserve the later integrations without making their final acceptance a producer prerequisite |
+| Separate contract001 T036, leaves089 T001, formal010 T001 and cas001 T160 local-adoption implementers | Adopt the exact release before their own first setup/build/check. T036 on existing T022 precedes contract001 T001/T002 and contract002 T001/T007; contract001 T003 and leaves000 T001 retain later complete harness/adapter acceptance. No consumer supplies the producer's fixtures |
 | Separate `ai-review-ci` implementer, all T001–T011 | Complete every remaining profile and the entire original caller-tested matrix |
 | Separate `ai` implementer, [feature000 T002–T003][ai-tasks] | Integrate its own recipes and finalize coherent shared delivery |
 | Separate `lean-cas-dsl-leaves` implementer, [feature000 T003][leaves-tasks] | Consume the exact published capability for original FR-007 |

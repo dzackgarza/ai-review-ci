@@ -20,12 +20,12 @@
 - [x] Dirty inputs, concurrency, interruption, reuse, legacy context, recording failure and publication cuts are explicit.
 - [x] The original 60-second focused bound is preserved; no new product performance target is introduced.
 - [x] Native runners, process outcomes, capture and hook/CI tiers retain their existing authority.
-- [x] Core producers precede their first use, while T011, Cargo and the remaining full-profile closure follow CAS T172; the native bootstrap adapter has its own QC receiving task.
+- [x] Complete T011 follows T002 and precedes native Lean bootstrap and first core use. Cargo and remaining Rust/full-profile closure follow CAS T172; every actual local first-use adoption has a receiving owner.
 - [x] Each external implementation has a named receiving owner and decomposed task assignment; final publication must verify the actual receiving artifacts.
 
 ## Feature Readiness
 
-- [x] The specification follows the independently accepted design75e076e4 without replacing its common recorder or adding a runner/store.
+- [x] The complete specification is checked against accepted independent design review `abd453d2` on candidate `4c5e9148e54533ba9dfc4ddbddc29acd4d81fdc3`, request `.specify/workflows/runs/6a595422/reviews/7d8dc8d05b3f448293bf1e5a879cd866`. Its actual-executable, lifetime, input/environment and core-first producer obligations are retained. Independent specification review remains required.
 - [x] Complete command/native-event recording, native-source qualification and every remaining profile obligation are retained.
 - [x] Planning and source checks do not claim implementation, benchmark or runtime completion.
 - [x] Native independent specification and plan review remain required.
