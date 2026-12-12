@@ -397,7 +397,7 @@ def test_qc_workflow_installs_flowmark_runtime_dependencies() -> None:
     ]
     assert commands[commands.index("fi") + 1 :] == [
         "sudo DEBIAN_FRONTEND=noninteractive apt-get update",
-        "sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pandoc ripgrep unzip jq gh",
+        "sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pandoc ripgrep unzip jq gh bubblewrap",
     ]
 
 
@@ -435,6 +435,17 @@ def test_sage_ci_runs_the_setup_recipe_in_the_published_runtime() -> None:
     assert node["if"] == "job.container.id != ''"
     assert names.index("Install bun") < names.index("Provision project CI environment")
     assert names.index("Install node in the job container") < names.index("Provision project CI environment")
+
+
+def test_sage_hatch_boundary_provisions_the_qc_node_runtime() -> None:
+    shared = _workflow_jobs("_qc.yml")["qc"]["steps"]
+    expected = next(step for step in shared if step.get("name") == "Install node in the job container")
+    steps = _workflow_jobs("ci.yml")["sage-syntax-boundary"]["steps"]
+    probe_index = next(index for index, step in enumerate(steps) if step.get("name") == "Check Hatch source build isolation in the Sage container")
+    node, = [step for step in steps[:probe_index] if step.get("uses", "").startswith("actions/setup-node@")]
+    assert node["uses"] == expected["uses"]
+    assert node["with"] == expected["with"]
+    assert "if" not in node
 
 
 def test_sage_ambient_does_not_require_project_dependencies() -> None:
