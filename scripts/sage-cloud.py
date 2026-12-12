@@ -159,14 +159,16 @@ def publish(source: bytes, cache: Path, remote: str) -> str:
                 raise ValueError(f"Published layer differs from {diff_id}")
             layers.append(record["layer"])
             if "ztoc" in record:
-                indexes.append(record["ztoc"])
+                indexes.append({field: record["ztoc"][field] for field in
+                                ("mediaType", "digest", "size", "annotations")})
         if not indexes:
             raise ValueError("No seekable layers in this release")
         media = OCI + "manifest.v1+json"
         artifact = "application/vnd.amazon.soci.index.v2+json"
-        index = {"schemaVersion": 2, "mediaType": media, "layers": indexes,
-                 "config": descriptor(metadata, b"{}", artifact)}
-        soci = descriptor(metadata, encode(index), media)
+        index = {"schemaVersion": 2, "mediaType": media,
+                 "config": descriptor(metadata, b"{}", artifact), "layers": indexes,
+                 "annotations": {"com.amazon.soci.build-tool-identifier": "AWS SOCI CLI v0.2"}}
+        soci = descriptor(metadata, json.dumps(index, separators=(",", ":")).encode(), media)
         image["layers"] = layers
         image.setdefault("annotations", {})[INDEX] = soci["digest"]
         main = descriptor(metadata, encode(image), media)

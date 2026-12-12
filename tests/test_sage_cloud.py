@@ -4,6 +4,7 @@ import io
 import json
 import os
 import runpy
+import subprocess
 import tarfile
 from compression import zstd
 from pathlib import Path
@@ -66,5 +67,15 @@ def test_publish_verified_release(tmp_path: Path) -> None:
     ztoc = index["layers"][0]
     assert ztoc["annotations"]["com.amazon.soci.image-layer-digest"] == converted
     assert len(blob(ztoc["digest"])) == ztoc["size"] > 0
+    layout = tmp_path / "layout"
+    layout.mkdir()
+    (layout / "blobs").symlink_to(blobs.parent)
+    (layout / "oci-layout").write_bytes(b'{"imageLayoutVersion":"1.0.0"}')
+    (layout / "index.json").write_text(json.dumps({"schemaVersion": 2, "manifests": [image_ref]}))
+    native = tmp_path / "native"
+    subprocess.run(["soci", "convert", "--standalone", "--format", "oci-dir", layout, native], check=True)
+    top = json.loads((native / "index.json").read_bytes())["manifests"][0]
+    root = json.loads((native / "blobs/sha256" / top["digest"][7:]).read_bytes())
+    assert soci_ref["digest"] == root["manifests"][1]["digest"]
     layer.write_bytes(b"unused on reuse")
     assert publish(source, cache, str(remote)) == release
