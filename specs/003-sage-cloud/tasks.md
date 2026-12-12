@@ -4,7 +4,7 @@
 
 Paths: scripts/sage-cloud.py, tests/test_sage_cloud.py, specs/003-sage-cloud/tasks.md
 
-- [ ] T001 Publish and resolve the immutable derivative (FR1–FR3). Implement digest resolution, per-layer verified gzip conversion and native SOCI indexing, Dropbox integrity checks and release reuse. Run `just test-file tests/test_sage_cloud.py` on a small real OCI layout with corruption and repeat cases. Verify publication of the current manifest on bahamut and compare identities and bytes with a metadata-only read on rack at deployment.
+- [x] T001 Publish and resolve the immutable derivative (FR1–FR3). Implement digest resolution, per-layer verified gzip conversion and native SOCI indexing, Dropbox integrity checks and release reuse. Run `just test-file tests/test_sage_cloud.py` on a small real OCI layout with corruption and repeat cases. Verify publication of the current manifest on bahamut and compare identities and bytes with a metadata-only read on rack at deployment.
 
 ### Unit 2: T002
 
