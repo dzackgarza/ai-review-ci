@@ -18,7 +18,7 @@ The operator configures system containerd, SOCI with background fetch disabled, 
 - FR5. Retain the writable Sage and research checkouts, host links and Julia depot specified in [the host contract](../../SAGE-CONTAINER.md) at revision 19ecd59. A clean Sage source update may fast-forward to the image revision. Preserve local changes. Use matching image build products without copying the full image to the host. Run commands with the host UID and GID and a writable home. Preserve arguments, standard streams, terminal selection, cancellation, exit status, environment forwarding, working directory and Jupyter loopback access on port 8888.
 - FR6. Limit local storage to active data, working checkouts, metadata and demand caches. The rclone VFS size target is 4 GiB by default. Open files can exceed it. Verify remote snapshot use from the SOCI journal and measure physical disk allocation and representative cold and warm command times.
 
-Independent test. Run Sage, Pandoc, Lean, Julia and Jupyter through the installed launchers. Check host file ownership and checkout identity. Exercise failed and successful replacement and repeated update. Inspect old image references, active mounts and database service continuity.
+Independent test. Run Sage, Pandoc, Lean, Julia and Jupyter through the installed launchers. Check every [host computation](../../SAGE-CONTAINER.md#verified-computations), including GAP, Singular, Macaulay2, Oscar/Hecke, the Sage Julia bridge and the Lake import of Mathlib. Check host file ownership and checkout identity. Exercise failed and successful replacement and repeated update. Inspect old image references, active mounts and database service continuity.
 
 ## Design basis
 

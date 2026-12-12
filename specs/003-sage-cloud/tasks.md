@@ -43,3 +43,9 @@ Paths: scripts/sage-docker, specs/003-sage-cloud/tasks.md
 Paths: scripts/sage-docker, specs/003-sage-cloud/tasks.md
 
 - [x] T007 Preserve command exit status across nerdctl exec (FR5). Check exit 17, standard streams, cancellation and process group cleanup through the installed launcher.
+
+### Unit 8: T008
+
+Paths: SAGE-CONTAINER.md, specs/003-sage-cloud/spec.md, specs/003-sage-cloud/tasks.md
+
+- [x] T008 Apply audit F1–F3. Use the shared release in the workstation example, verify Lean against the image record and restore the full host computations to acceptance.

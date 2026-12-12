@@ -24,19 +24,15 @@ The shared Linux amd64 image is `ghcr.io/dzackgarza/sage:develop`. It includes
 Lean/Lake/elan, Sage with mypy and pytest, GAP, Julia with Oscar/Hecke,
 Macaulay2, Singular, Normaliz, polymake, and CoxIter.
 
-Pull it and open a shell with Docker:
+On a [configured workstation](#set-up-another-host), select the shared Dropbox release and run Sage.
 
 ```bash
-docker pull ghcr.io/dzackgarza/sage:develop
-docker run --rm -it ghcr.io/dzackgarza/sage:develop bash
+sage-docker-update
+sage -c 'assert matrix(QQ, [[2, 1], [1, 2]]).det() == 3'
 ```
 
 Inside the image, Sage's Python is `/sage/.venv/bin/python`, the Sage source
-is `/sage`, and the research checkouts are under `/repos`. For example:
-
-```bash
-docker run --rm ghcr.io/dzackgarza/sage:develop python -c 'from sage.all import QQ, matrix; assert matrix(QQ, [[2, 1], [1, 2]]).det() == 3'
-```
+is `/sage`, and the research checkouts are under `/repos`.
 
 For CI, use the image as the job container; pin an immutable digest for
 reproducible runs. See the working
@@ -134,7 +130,7 @@ Document tools receive exported variables except the container's path, home, use
 | Oscar/Hecke | The number field defined by `x^2-2` has degree `2`; its generator squares to `2` |
 | Sage Julia bridge | `1 // 2` converts to Sage's exact rational; Oscar's `ZZ(2)^10` converts to `1024` |
 | Research session preamble | `ZZ(2)**10` is `1024` |
-| Lean and Lake | Both select the image's Lean `4.37.0-rc1` toolchain; from `~/gitclones/lean-cas-dsl`, `lake env lean` imports the shared Mathlib |
+| Lean and Lake | Both select the toolchain recorded in the image's `/opt/lean-image.json`. From `~/gitclones/lean-cas-dsl`, `lake env lean` imports the shared Mathlib. |
 
 ## Release verification
 
