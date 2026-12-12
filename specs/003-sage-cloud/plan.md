@@ -16,4 +16,4 @@ Use the existing focused test-file recipe on a small real compressed OCI fixture
 
 A single shared release replaces per-host layer units. The registry owns distribution and SOCI owns seeking. No Docker storage driver change, writable Dropbox filesystem, separate update daemon or mutable release database is needed.
 
-For FR4 validate the candidate using image source before touching the active checkout. Keep the old container stopped but available while starting the replacement. Keep build products in each image. Commit the clean source fast-forward only after startup checks. On failure restore service from the retained container. Inject a startup failure after setup and compare the active source revision and command before and after.
+For FR4 select a separate source worktree before startup when revisions differ. Bind only editable entries under /sage. Validate Sage with final mounts, leaving image products visible. Keep the old container and checkout until successful promotion. Restart that container on failure. Inject a startup failure after setup and compare the active source revision and command before and after.
