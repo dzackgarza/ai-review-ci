@@ -424,14 +424,16 @@ doctests, interruption, sink failure, and caller manifest/features/targets.
 T005 consumes the published producer and qualifies explicit caller adoption;
 neither nightly flags alone nor a successful outer Cargo command closes it.
 
-### T011: post-core Cargo bootstrap process observation
+### T011: shared process observation before native bootstrap
 
 The pre-core T002 command/native-event interface remains independently complete.
 Its durable start precedes release of the owned outer command. It does not
 promise an already implemented strace parser or whole-process-tree backend.
-The additional Linux adapter required by Cargo bootstrap is the post-core
-T011 producer: CAS172 + published T002 → T011 → Cargo001–004 → Cargo005 →
-QC005. Full T010 still closes all profile obligations, including T011.
+The complete Linux adapter is T011: published T002 → complete T011 → native
+Lean001–007 → QC006/QC009 → CAS160–172. Cargo001 additionally requires CAS172;
+T011 → Cargo001–004 → Cargo005 → QC005. Full T010 still closes all original
+profile obligations. Moving the existing complete engineering task earlier
+adds no substantive mathematics or partial observer release before the core.
 
 T011 uses the unmodified bpftrace v0.24.2 source 0e0c5cfcc7b1093b000cb516a121f21cd37a7143,
 [BTF-typed raw sched process tracepoints][bpftrace-language], and explicit [nsecs(monotonic)][bpftrace-clock]. The
@@ -473,9 +475,11 @@ bpftrace build and capability tuple. The source proof is not a claim that the
 current host is configured or that the adapter is implemented. Missing support
 rejects admission; no focused invocation installs tools or changes privileges.
 T011 owns fixed native controls, complete implementation, qualification and
-publication. Cargo T001 consumes that actual release and separately proves its
-real compiler/build-script bootstrap; no Cargo producer is presumed to exist
-during bootstrap.
+publication. Native Lean T001 consumes that actual release for its source
+bootstrap, nested CMake/Make/compiler/ccache work and actual perf targets.
+Cargo T001 consumes the same release after CAS172 and separately proves its
+real compiler/build-script bootstrap; neither native producer is presumed to
+exist during its bootstrap.
 
 
 #### Owned root admission at the actual command boundary
@@ -573,7 +577,8 @@ group disposition. Delay only the reader to prove that none of these native
 clocks or associations depends on receipt. Retain the existing outliving-child,
 real loss, observer/sink failure and unsupported-tuple checks. The six existing
 test_native_process_observer_* selectors own these stronger cases; no seventh
-task, new command contract or pre-core dependency is introduced.
+task or new command contract is introduced. The existing complete T011
+engineering prerequisite precedes native Lean bootstrap.
 
 The complete adapter belongs to the existing QC focused-command integration,
 context, reader and sink. Extend src/ai_review_ci/focused_test.py and its existing
@@ -595,10 +600,104 @@ run the actual observer against independent owned input programs; an injected
 scenario-fed event stream cannot substitute for native conformance.
 
 T011 independently implements, qualifies and publishes that complete adapter
-before Cargo bootstrap. T010 requires it in addition to every original profile.
-This changes the accepted design allocation: T002 supplies the common interface;
-T011 supplies the separately qualified descendant backend after CAS T172.
+before native Lean bootstrap and, later, Cargo bootstrap. T010 requires it in
+addition to every original profile. T002 supplies the common interface;
+T011 supplies the complete separately qualified descendant backend before the
+first native Lean source build. Cargo work remains after CAS T172.
 No prior T002 release, unimplemented probe or current host capability is assumed.
+
+
+#### Actual descendant command and input identity
+
+The lifetime record identifies a task occurrence, not its command arguments.
+The same observer therefore associates every exec attempt with that immutable
+task occurrence and a per-task attempt ordinal. The declared probe set includes
+the native execve/execveat syscall entry and return tracepoints as well as the
+existing fork/exec/exit probes. Entry fixes the requested filename, ordered
+argument vector, execveat directory descriptor/flags when applicable and native
+working-directory identity. A negative syscall return closes that attempted
+exec with its actual errno; it is never reported as execution of that program.
+A successful sched_process_exec attaches the committed command to the same
+attempt, including the existing old_pid/nonleader transition. No PID-only or
+reader-order join is permitted.
+
+For the qualified Linux ELF/interpreter build tuple, the authoritative executed
+argv is the actual `current->mm->arg_start..arg_end` byte range in the successful
+exec probe, before userspace resumes. The pinned [create_elf_tables][kernel-elf]
+writes one terminating NUL for each actual argument and fixes arg_end after the
+last; [exec_binprm][kernel-exec] emits sched_process_exec after loading the image.
+Capture `bprm->argc` and that byte count there. This also preserves the kernel's
+actual interpreter argument rewrite instead of treating a script filename as
+the executed ELF image.
+
+Use bpftrace's standard `buf(uptr(address), length)` in bounded range iterations;
+each emitted tuple carries the task/attempt identity, total byte count, chunk
+offset and exact chunk bytes. The [native buf implementation][bpftrace-codegen]
+limits payload to max_strlen minus the four-byte [Buf length field][bpftrace-events].
+The declared chunk capacity must respect that limit; a request above it is not
+silently accepted. The existing [JSON buffer output][bpftrace-json] emits byte
+arrays, so the one existing reader reconstructs the exact NUL-delimited vector,
+including empty arguments, spaces, quotes, newlines and non-ASCII bytes.
+Normalize signed char values modulo256. Require exactly the declared byte count,
+contiguous nonoverlapping offsets, final NUL and exactly argc arguments.
+Never use `join(argv)`, shell splitting, a truncated string or a later /proc read
+as the executed vector.
+
+Syscall-entry attempt metadata uses the same bpftrace pointer reads and standard
+`str(uptr(argv[i]), declared_limit)` for each argument, with a separately encoded
+index and explicit terminating-null pointer. Preserve JSON string boundaries
+and escaping, check the output encoding round trip, and conservatively reject
+an argument reaching the declared string limit. Bound and check the number of
+pointers and total captured bytes; a missing terminator, unreadable pointer,
+invalid output encoding, truncation or capacity exhaustion is incomplete
+observation, not an empty argument or successful capture. This entry snapshot is
+labelled as the attempted input. Only the successful kernel-committed byte range
+is labelled as the executed input; races or interpreter rewrites cannot silently
+substitute one for the other. Failed-attempt controls use actual syscall failures
+with valid independently known vectors.
+
+Capture the actual native cwd association from current fs/pwd and mount-namespace
+identity, with device/inode/generation and mount identity; [fs_struct][kernel-fs]
+is sequence-protected, so require an unchanged even sequence around the capture.
+A racing/unsupported association is incomplete, not the caller's assumed cwd.
+Retain these native identities together with the owned command's existing
+source/worktree/toolchain/input snapshot and actual argv. The native semantic
+producer adds its own operation IDs when available; Cargo bootstrap must work
+before those IDs exist. Repeated identical invocations remain distinct
+occurrences, and two same-executable invocations with different inputs cannot
+be combined. These are invocation/input observations, not a claim to discover
+every file read by an arbitrary process.
+
+The prepared tuple fixes and qualifies the actual byte/argument capacities,
+kernel/BTF/ELF layout, pointer width and bpftrace configuration against the
+complete native bootstrap. No accepted bootstrap may contain an over-capacity
+or incomplete command. Source capabilities are not runtime qualification.
+Enable the existing helper-check level2: [native read helpers][bpftrace-ir]
+otherwise suppress some failed reads. Preserve every helper/loss diagnostic
+through the one reader and sink. Missing chunks/attempt links, native loss,
+observer failure, broken output or incomplete drain reject complete-history
+acceptance even when bpftrace or the measured command returns zero.
+
+The same six T011 tests add simultaneous executions of the same executable
+with independently known different source/flag vectors and cwd identities,
+empty/escaped argument controls, changed source/input snapshots, immediate exits,
+failed exec and retry, nonleader exec, delayed reading, exact boundary capture,
+deliberate over-capacity/truncation, real loss and sink/interruption failures.
+The independent inputs determine each expected argument vector and occurrence;
+test-generated observer events cannot substitute. A perf pre-target failure has
+no executed target event; actual target success/failure has its own observed
+lifetime and input vector. Existing compiler/ccache paths and environment remain
+the native ones.
+
+The standard-tool comparison also examined [Bear's raw event format][bear-events]
+at b2c3e7d0d0ffdd4bc1c81cca1a3b0b5d46049b96: its four fields contain no PID/TID or
+exec-attempt identity, so they cannot resolve the concurrent lifetime join.
+Its [report channel][bear-wire] also trims environment before transmission.
+Adding that separate preload/collector would not repair the selected native
+observer's identity contract. Retain the existing unmodified bpftrace dependency,
+standard helpers, native tracepoints and one shared recording/publication path.
+No new Cargo unit registry, scheduler, recorder, compiler wrapper or kernel
+implementation is introduced.
 
 
 ### T007: docs/configs, shared QC and CI preparation
@@ -647,13 +746,16 @@ circular prerequisite of preparing the first port. The shared
 [timing graph][graph] records these acyclic dependencies.
 
 T004/T005/T007 complete the remaining profiles through the same shared publication
-interface, with T011 supplying the post-core Rust bootstrap prerequisite. T010 retains the entire current profile/work-kind matrix, failed,
+interface, consuming the same complete T011 native observer. T010 retains the
+entire current profile/work-kind matrix, failed,
 interrupted and concurrent runs, source/input comparison and fresh-checkout durability.
 Its full release feeds AI000 T002–T003, leaves000 T003 and contract
 [feature001 T035][contract-tasks] after the initial T003 adoption, governed by the
 contract repository's sole feedback specification. Cas T056 consumes both complete
 integrations. No producer required to complete T172 may depend on T172. Cargo T001
-and T011 plus the resulting Rust/full-profile closure follow T172; no unselected adapter becomes
+and the resulting Rust/full-profile closure follow T172; complete T011 precedes
+native Lean001 because that selected build needs actual descendant observation.
+No unselected adapter becomes
 an accidental core prerequisite. No original all-profile obligation is omitted or marked complete.
 
 The old Git-common-directory hook timer and 90-day artifacts cannot replace the
@@ -747,3 +849,11 @@ measurements remain required. Documentation does not close ai#84.
 [python-native-thread]: https://github.com/python/cpython/blob/v3.12.3/Doc/library/threading.rst
 [python-popen]: https://github.com/python/cpython/blob/v3.12.3/Lib/subprocess.py
 [python-fork]: https://github.com/python/cpython/blob/v3.12.3/Modules/_posixsubprocess.c
+
+[kernel-elf]: https://github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/fs/binfmt_elf.c
+[kernel-fs]: https://github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/include/linux/fs_struct.h
+[bpftrace-codegen]: https://github.com/bpftrace/bpftrace/blob/0e0c5cfcc7b1093b000cb516a121f21cd37a7143/src/ast/passes/codegen_llvm.cpp
+[bpftrace-ir]: https://github.com/bpftrace/bpftrace/blob/0e0c5cfcc7b1093b000cb516a121f21cd37a7143/src/ast/irbuilderbpf.cpp
+[bpftrace-events]: https://github.com/bpftrace/bpftrace/blob/0e0c5cfcc7b1093b000cb516a121f21cd37a7143/src/ast/async_event_types.h
+[bear-events]: https://github.com/rizsotto/Bear/blob/b2c3e7d0d0ffdd4bc1c81cca1a3b0b5d46049b96/docs/requirements/input-events-format.md
+[bear-wire]: https://github.com/rizsotto/Bear/blob/b2c3e7d0d0ffdd4bc1c81cca1a3b0b5d46049b96/crates/intercept/src/wire.rs
