@@ -209,15 +209,21 @@ failure from actual target execution and records that target's actual argv and
 lifetime. No recorder child enters a perf-owned target interval merely to emit a
 measurement, and a perf parent span alone does not prove the target ran.
 
-First-run order follows the actual dependency. T001 qualifies the source
-bootstrap and command/case paths that do not require the new Lake observer.
-Registered suites containing direct Lake builds, including package and plugin
-families, wait until native T002–T005 complete. T006 then qualifies the full
-registered/direct-entry suite; it remains required before T007 publication.
-This avoids claiming full suite coverage before its native producer exists and
-does not remove any registered test or original acceptance obligation. The
-complete source-derived entry census and attachment plan remain with the
-separate native Lean owner.
+First-run order follows the actual dependency. T001 qualifies the supported
+non-Lake source bootstrap and native controls. Every Lake invocation waits for
+the complete native T002–T005 producer, including workspace-free `lake env` in
+registered TOML cases and the configured focused-test wrapper. At the pinned
+[native CLI entry][lake-cli], CliM.run discovers installations before dispatch;
+`lake env` calls mkLoadConfig even without a workspace. Its [Env.compute][lake-env]
+performs in-process setup and can fail on LAKE_PKG_URL_MAP before starting its
+child. Process-tree observations cannot replace those semantic setup observations.
+T002–T005 retain distinct implementation responsibilities within one complete
+assignable producer unit: build its candidate through the ordinary OFF source
+route, then run the unchanged native Lake controls against that complete candidate.
+No component closes before that combined acceptance. T006 retains every registered
+and direct-entry case, including TOML, package and plugin families, before T007
+publication. The complete source-derived census, attachment sites and native
+control selectors remain with the separate Lean owner.
 
 The ordinary LEANC_CC configuration supplies the actual supported compiler in
 [Leanc.lean][lean-leanc], using the unchanged real CMAKE_C_COMPILER. There is no
@@ -410,15 +416,17 @@ Cargo T001 fixes its bootstrap and cases; T002 completes all-result lifecycle;
 T003 completes checked incremental delivery; T004 qualifies the combined complete
 producer; T005 publishes its tested source/interface/archive. The complete
 T001–T004 implementation and native-control acceptance is one bootstrap/producer
-unit; its first command consumes the independently published QC T002 interface
-and post-core T011 adapter. Its ordinary source bootstrap records actual
-compiler/build-script process lifetimes and exits/signals without claiming the
-future in-process Cargo-unit producer already exists.
+unit. Its first command requires CAS T172 and the already independently published
+QC T002 interface and complete T011 adapter. Its ordinary source bootstrap records
+actual compiler/build-script process lifetimes, effective inputs and exits/signals
+without claiming the future in-process Cargo-unit producer already exists.
 
-The producer chain is CAS T172 + published QC T002 → complete QC T011 →
-Cargo T001–T004 → Cargo T005 → QC T005. Cargo publication never waits for its
-QC profile consumer. All Rust/process-adapter work stays after the demonstrated
-mathematical core and cannot block its first run or T172.
+The shared observer follows published QC T002 → complete QC T011 → native
+Lean T001–T007 → QC T006/T009 → CAS T172. Cargo's separate chain is
+{CAS T172, published QC T002, complete QC T011} → Cargo T001–T004 →
+Cargo T005 → QC T005. Cargo publication never waits for its QC profile consumer.
+The Cargo producer and Rust profile stay after the demonstrated mathematical core;
+the same complete process observer is required before the selected Lean bootstrap.
 
 Qualification covers actual compiler/build-script success and failure,
 cached script output, fresh/reused units, denied warnings, native expected
@@ -646,6 +654,40 @@ contiguous nonoverlapping offsets, final NUL and exactly argc arguments.
 Never use `join(argv)`, shell splitting, a truncated string or a later /proc read
 as the executed vector.
 
+The same successful-exec boundary captures the effective child environment from
+`current->mm->env_start..env_end` with `bprm->envc`. The same
+[create_elf_tables][kernel-elf] source fixes these bounds after copying the actual
+environment. Reuse the identical checked byte-chunk path; preserve the ordered
+NUL-delimited vector, duplicate entries and empty values, with exact envc, byte
+count, offsets and terminators; envc zero requires exactly zero environment bytes. Never substitute the root's environment, sort
+entries, collapse them into a dictionary or read a later /proc snapshot.
+
+The existing trusted reader validates the complete vector and computes its
+input fingerprint with standard [hashlib.sha256][python-hashlib]. The fixed
+encoding is the ASCII domain tag `qc-exec-environment-v1` followed by one NUL,
+then unsigned64-bit big-endian entry count and, for each entry in original order,
+unsigned64-bit big-endian byte length followed by those exact bytes excluding
+its terminating NUL. The published record contains the algorithm/encoding version,
+digest, original entry and byte counts, and complete-capture disposition tied to
+that task/exec attempt. Raw environment bytes travel only through the private
+observer pipe to this existing reader, are discarded after validation/hashing,
+and never enter JSONL publication, diagnostic logs, tee output or error messages.
+A malformed or incomplete vector yields failed recording, never the fingerprint
+of a substituted or partially captured environment. The digest supplies the
+standard input fingerprint; it is not an assertion of mathematically injective
+encoding by the digest.
+
+Actual child inputs can differ with identical executable, argv, cwd and root
+context: [Cargo's build-script owner][cargo-build-environment] supplies per-child OUT_DIR, TARGET, OPT_LEVEL,
+PROFILE, feature/configuration values, CARGO_ENCODED_RUSTFLAGS and dynamic DEP_*
+metadata. The full effective child vector captures these changes without requiring
+future Cargo semantic-unit identities. Independently fixed native controls change
+only effective child environment after fork and before exec, including dynamic
+build metadata; their actual program output identifies which input was used.
+The expected fingerprint is computed independently from each known ordered byte
+vector. Repeated identical inputs retain equal fingerprints and distinct actual
+invocation occurrences.
+
 Syscall-entry attempt metadata uses the same bpftrace pointer reads and standard
 `str(uptr(argv[i]), declared_limit)` for each argument, with a separately encoded
 index and explicit terminating-null pointer. Preserve JSON string boundaries
@@ -654,8 +696,11 @@ an argument reaching the declared string limit. Bound and check the number of
 pointers and total captured bytes; a missing terminator, unreadable pointer,
 invalid output encoding, truncation or capacity exhaustion is incomplete
 observation, not an empty argument or successful capture. This entry snapshot is
-labelled as the attempted input. Only the successful kernel-committed byte range
-is labelled as the executed input; races or interpreter rewrites cannot silently
+labelled as the attempted input. Apply the same checked entry capture to envp,
+but retain only its separately labelled attempted-environment fingerprint in
+ordinary records; use the same private reader path and never publish raw values.
+Only the successful kernel-committed argument/environment ranges
+are labelled as executed inputs; races or interpreter rewrites cannot silently
 substitute one for the other. Failed-attempt controls use actual syscall failures
 with valid independently known vectors.
 
@@ -664,14 +709,16 @@ identity, with device/inode/generation and mount identity; [fs_struct][kernel-fs
 is sequence-protected, so require an unchanged even sequence around the capture.
 A racing/unsupported association is incomplete, not the caller's assumed cwd.
 Retain these native identities together with the owned command's existing
-source/worktree/toolchain/input snapshot and actual argv. The native semantic
+source/worktree/toolchain/input snapshot, actual argv and complete effective-child
+environment fingerprint. The native semantic
 producer adds its own operation IDs when available; Cargo bootstrap must work
 before those IDs exist. Repeated identical invocations remain distinct
 occurrences, and two same-executable invocations with different inputs cannot
 be combined. These are invocation/input observations, not a claim to discover
 every file read by an arbitrary process.
 
-The prepared tuple fixes and qualifies the actual byte/argument capacities,
+The prepared tuple fixes and qualifies the actual argument/environment byte and
+entry capacities,
 kernel/BTF/ELF layout, pointer width and bpftrace configuration against the
 complete native bootstrap. No accepted bootstrap may contain an over-capacity
 or incomplete command. Source capabilities are not runtime qualification.
@@ -683,9 +730,13 @@ acceptance even when bpftrace or the measured command returns zero.
 
 The same six T011 tests add simultaneous executions of the same executable
 with independently known different source/flag vectors and cwd identities,
-empty/escaped argument controls, changed source/input snapshots, immediate exits,
-failed exec and retry, nonleader exec, delayed reading, exact boundary capture,
-deliberate over-capacity/truncation, real loss and sink/interruption failures.
+then identical executable/argv/cwd/root context with only effective child
+environment changed after fork. Include duplicate environment names, empty values,
+non-ASCII bytes and dynamic build metadata, with no raw environment values in
+published or diagnostic output. Retain empty/escaped argument controls, changed
+source/input snapshots, immediate exits, failed exec and retry, nonleader exec,
+delayed reading, exact argument/environment boundary capture, deliberate
+over-capacity/truncation, real loss and sink/interruption failures.
 The independent inputs determine each expected argument vector and occurrence;
 test-generated observer events cannot substitute. A perf pre-target failure has
 no executed target event; actual target success/failure has its own observed
@@ -860,3 +911,9 @@ measurements remain required. Documentation does not close ai#84.
 [bpftrace-events]: https://github.com/bpftrace/bpftrace/blob/0e0c5cfcc7b1093b000cb516a121f21cd37a7143/src/ast/async_event_types.h
 [bear-events]: https://github.com/rizsotto/Bear/blob/b2c3e7d0d0ffdd4bc1c81cca1a3b0b5d46049b96/docs/requirements/input-events-format.md
 [bear-wire]: https://github.com/rizsotto/Bear/blob/b2c3e7d0d0ffdd4bc1c81cca1a3b0b5d46049b96/crates/intercept/src/wire.rs
+
+[python-hashlib]: https://github.com/python/cpython/blob/v3.12.3/Doc/library/hashlib.rst
+[lake-cli]: https://github.com/leanprover/lean4/blob/97c12b4b3a30da846df0acb6ea9bedffa21428ea/src/lake/Lake/CLI/Main.lean
+[lake-env]: https://github.com/leanprover/lean4/blob/97c12b4b3a30da846df0acb6ea9bedffa21428ea/src/lake/Lake/Config/Env.lean
+
+[cargo-build-environment]: https://github.com/rust-lang/cargo/blob/7eba9fe95aa9abbde5f1b15cdb27cc7e7e8d6e4e/src/compiler/custom_build.rs
