@@ -885,7 +885,7 @@ measurements remain required. Documentation does not close ai#84.
 [lean-tests]: https://github.com/leanprover/lean4/blob/97c12b4b3a30da846df0acb6ea9bedffa21428ea/tests/CMakeLists.txt
 [lean-leanc]: https://github.com/leanprover/lean4/blob/97c12b4b3a30da846df0acb6ea9bedffa21428ea/src/Leanc.lean
 
-[cargo-design]: https://github.com/dzackgarza/cargo/blob/6cfe2658b8cf77aaa00092ba4b527c516bfdcf22/specs/001-native-build-observations/research.md
+[cargo-design]: https://github.com/dzackgarza/cargo/blob/cc0d561c479d7ad6f55419023352b4f75ae9cb07/specs/001-native-build-observations/research.md
 [bpftrace-language]: https://github.com/bpftrace/bpftrace/blob/0e0c5cfcc7b1093b000cb516a121f21cd37a7143/docs/language.md
 [bpftrace-clock]: https://github.com/bpftrace/bpftrace/blob/0e0c5cfcc7b1093b000cb516a121f21cd37a7143/docs/stdlib.md
 [bpftrace-lifecycle]: https://github.com/bpftrace/bpftrace/blob/0e0c5cfcc7b1093b000cb516a121f21cd37a7143/src/bpftrace.cpp
