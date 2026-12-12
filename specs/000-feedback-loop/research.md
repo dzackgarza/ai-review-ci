@@ -195,14 +195,24 @@ argument sequence, source flags, stdout/stderr, signals, recursive Make rules an
 jobserver descriptors. No second recorder, CMake/Make runner, scheduler or stage0
 source edit is selected. A parent interval is not every child's measurement.
 
-The same producer attaches the common recorder at each actual native CTest
-test/fixture command and its direct focused entry: test-pile and test-directory
-cases, header-snapshot setup, Lake scripts and Python lint in [tests/CMakeLists][lean-tests].
-Keep selection, fixture dependencies, working directory, environment and native
-outcome. A Make custom-rule launcher does not intercept these CTest executions;
-TEST_LAUNCHER for executable targets does not cover their arbitrary Bash/Python
-commands. Enclosing CTest time cannot replace the constituent test and fixture
-starts, including failed and interrupted cases.
+The native producer attaches the common recorder at actual CTest fixture and
+case bodies and their direct focused entries, preserving native selectors,
+fixture dependencies, working directory, environment and outcomes. An outer
+CTest/shell interval does not replace separate compiler/execution cases in
+test-pile drivers, tests/compile, header snapshots or Markdown/TOML loops.
+Existing measurement helpers retain their original perf/RUSAGE, repetition and
+trimming semantics; no recorder child may enter a native perf-owned target
+interval merely to emit a measurement.
+
+First-run order follows the actual dependency. T001 qualifies the source
+bootstrap and command/case paths that do not require the new Lake observer.
+Registered suites containing direct Lake builds, including package and plugin
+families, wait until native T002–T005 complete. T006 then qualifies the full
+registered/direct-entry suite; it remains required before T007 publication.
+This avoids claiming full suite coverage before its native producer exists and
+does not remove any registered test or original acceptance obligation. The
+complete source-derived entry census and attachment plan remain with the
+separate native Lean owner.
 
 Build-time command views must remain separate from distributed compiler identity.
 The native LEANC_CC configuration supplies the actual supported compiler in
@@ -247,6 +257,16 @@ or nested-service invocation. Acceptance cannot assign an old duration to a
 canceled job, invent an unobserved start, or treat sampled/aggregate evidence as
 complete invocation history. Existing E4/#248 edit/refresh budgets and initialized
 CAS warm-cell response remain distinct; no new timing threshold is added here.
+
+The existing [Kha/lakeprof implementation][lakeprof-native] at
+4b456daea316fae73974c468e52b9b1807f6007d is already used by the pinned
+[Lean build benchmark][lakeprof-consumer]. Preserve its critical-path reports
+and visualization. Its record path timestamps merged stdout/stderr receipt;
+the parser reconstructs starts from displayed Built durations, keys nodes by
+display name, and queries module dependencies afterward. It does not supply
+all native outcomes, pre-registration identities, interrupted starts or actual
+dynamic/pure-join input families. Those are the limited native producer gap;
+reimplementing its existing analysis is unnecessary.
 
 ## Alternatives and selected implementation boundary
 
@@ -355,30 +375,47 @@ native case outcomes, with no fabricated allocation of compilation time to
 each case. Preserve interrupted/unmatched starts and the real process result.
 Owned body-start spans augment these facts instead of redefining them.
 
-The [pinned Cargo source][cargo-native] still has two concrete gaps.
-`Message::Finish` calls timing `unit_finished` only through its successful
-finish path; a failed command's outer exit is not every failed unit's terminal
-event. `FileLogger` queues into `BufWriter`, flushes on channel closure and
-discards delivery errors; abrupt termination can lose starts. Therefore the
-selected native producer belongs to [dzackgarza/cargo feature001][cargo-tasks],
-with a separate implementer. Extend its existing LogMessage/unit identity
-and completion/export boundaries for every native result and final policy
-disposition, plus checked incremental observation delivery. Preserve denied
-warnings and allowed doc-scrape-failure distinctions, native scheduling,
-fingerprints and caches. Observation failure remains distinct from the native
-build result and cannot pass observation acceptance. No second unit registry,
-runner, history store or Rust/libtest fork is required.
+The [actual receiving Cargo design][cargo-design] separates native worker
+execution, queue policy, logger delivery and final command disposition. Its
+existing JobState::run_to_finish runs both dirty worker jobs and Fresh jobs
+inline on the queue thread; actual Job::freshness is the classification input.
+Only dirty body entry/return or unwind yields that active execution interval.
+Sample its monotonic raw end before Artifact::All delivery; queue receipt,
+Timings::unit_finished and writer acknowledgment cannot move that captured end.
+Fresh/cache bookkeeping has its native result without an invented active
+execution span or queue self-acknowledgment deadlock.
 
-Cargo T001 fixes the bootstrap and cases; T002 completes all-result unit
-lifecycle; T003 completes checked incremental delivery; T004 qualifies the
-combined complete producer; T005 publishes its exact tested source/tag/archive.
-Its ordinary source bootstrap uses QC T002's standard process observation at
-actual compiler/build-script process boundaries, with monotonic process
-lifetimes, native exits/signals and no invented in-process unit identity.
-The built native producer then passes its own full behavioral acceptance.
-Cargo T001 requires QC T002 **and CAS T172**. Cargo T005 precedes QC T005;
-the producer never waits for that consumer. All of this Rust work is after
-the demonstrated core and cannot block its first run or T172.
+The existing queue can apply denied-warning or allowed-docscrape policy after
+a raw unit result. compile_with_exec has a further late warning-policy decision
+after the current local BuildLogger drops. The Cargo owner extends that existing
+logger lifetime through the actual compilation policy; it preserves raw result,
+native disposition and checked finite delivery separately. BuildFinished retains
+its compilation meaning. cargo_test executes binaries and doctests afterward,
+so the shared outer command lifecycle records the eventual Cargo exit/signal;
+a successful build log cannot certify the full invocation.
+
+FileLogger currently uses a buffered channel and ignores delivery errors.
+The separate Cargo implementer extends the existing LogMessage/unit identities,
+native all-results boundaries and checked incremental delivery. Atomic new-file
+reservation must distinguish actual concurrent invocations even when existing
+timestamp/workspace naming candidates collide. Preserve report compatibility,
+native scheduling, fingerprints, caches and ordinary disabled-observer behavior.
+Observation failures cannot replace native results or pass complete-history
+acceptance. No second unit registry, runner, store or Rust/libtest fork is needed.
+
+Cargo T001 fixes its bootstrap and cases; T002 completes all-result lifecycle;
+T003 completes checked incremental delivery; T004 qualifies the combined complete
+producer; T005 publishes its tested source/interface/archive. The complete
+T001–T004 implementation and native-control acceptance is one bootstrap/producer
+unit; its first command consumes the independently published QC T002 interface
+and post-core T011 adapter. Its ordinary source bootstrap records actual
+compiler/build-script process lifetimes and exits/signals without claiming the
+future in-process Cargo-unit producer already exists.
+
+The producer chain is CAS T172 + published QC T002 → complete QC T011 →
+Cargo T001–T004 → Cargo T005 → QC T005. Cargo publication never waits for its
+QC profile consumer. All Rust/process-adapter work stays after the demonstrated
+mathematical core and cannot block its first run or T172.
 
 Qualification covers actual compiler/build-script success and failure,
 cached script output, fresh/reused units, denied warnings, native expected
@@ -386,6 +423,86 @@ and mismatched panics, ignored/filtered/concurrent tests, standalone and merged
 doctests, interruption, sink failure, and caller manifest/features/targets.
 T005 consumes the published producer and qualifies explicit caller adoption;
 neither nightly flags alone nor a successful outer Cargo command closes it.
+
+### T011: post-core Cargo bootstrap process observation
+
+The pre-core T002 command/native-event interface remains independently complete.
+Its durable start precedes release of the owned outer command. It does not
+promise an already implemented strace parser or whole-process-tree backend.
+The additional Linux adapter required by Cargo bootstrap is the post-core
+T011 producer: CAS172 + published T002 → T011 → Cargo001–004 → Cargo005 →
+QC005. Full T010 still closes all profile obligations, including T011.
+
+T011 uses the unmodified bpftrace v0.24.2 source 0e0c5cfcc7b1093b000cb516a121f21cd37a7143,
+[BTF-typed raw sched process tracepoints][bpftrace-language], and explicit [nsecs(monotonic)][bpftrace-clock]. The
+native semantic source is Linux v6.18 at 7d0a66e4bb9081d75c82ec4957c50034cb0ea449.
+[kernel/fork.c][kernel-fork] sets task start_time from ktime_get_ns and invokes the fork
+tracepoint before wake_up_new_task. [include/trace/events/sched.h][kernel-sched] gives actual
+parent/child task arguments, exec old_pid and exit group_dead. [kernel/exit.c][kernel-exit]
+sets exit_code before the exit tracepoint and defines the separate group/leader
+wait disposition. These are actual native clocks/identities, not timestamps
+assigned when a reader receives a line.
+
+The adapter consumes T002's actual published command identity and pre-execution
+boundary; it arms supported probes before release and sends events through the
+existing context, reader, single sink and durable publication. No new command
+CLI spelling, scheduler, semantic unit registry or recording store is invented.
+Descendant observations are asynchronous; no per-child sink acknowledgment
+barrier is added. An independent observer stays active after root exit while
+owned descendants remain. [bpftrace -c/-p][bpftrace-cli] alone stops at root exit, so that
+automatic stop cannot certify the complete descendant cut. Native loss and
+helper errors, corrupt/truncated output, observer death, incomplete drain and
+shared delivery failure all fail complete-history acceptance. This matters
+because [bpftrace's run/drain/loss path][bpftrace-lifecycle] can return 0 after warning about lost events.
+
+Alternative comparison is source-based. Existing QC T002 supplies the common
+command/ingestion contract, but not this native descendant backend. Stable
+Cargo JSON, wrappers and parent elapsed time do not provide failed nested
+native lifetimes. [strace cb7c37fcbd9c41a3a90379ae45dd7d86eddbffb0][strace-native] uses a global
+CLOCK_MONOTONIC printleader clock for -r, including terminal output; that is a
+tracer observation clock, not the kernel task clock, and fflush supplies no
+shared-sink acknowledgment. Raw perf sched payloads omit task exit_code.
+[Linux taskstats][kernel-taskstats] provides actual kernel elapsed accounting but needs a separate
+privileged exit-accounting/correlation channel and does not alone establish
+the complete owned fork/exec/start stream. The selected existing BTF/raw
+tracepoint path supplies these required native values in one bounded adapter
+without patching bpftrace, Cargo, Rust or the kernel.
+
+Preparation/qualification must establish the exact supported kernel, BTF,
+bpftrace build and capability tuple. The source proof is not a claim that the
+current host is configured or that the adapter is implemented. Missing support
+rejects admission; no focused invocation installs tools or changes privileges.
+T011 owns fixed native controls, complete implementation, qualification and
+publication. Cargo T001 consumes that actual release and separately proves its
+real compiler/build-script bootstrap; no Cargo producer is presumed to exist
+during bootstrap.
+
+
+The complete adapter belongs to the existing QC focused-command integration,
+context, reader and sink. Extend src/ai_review_ci/focused_test.py and its existing
+tests; the sole new native probe is
+tool-artifacts/scripts/qc_linux_process_observer.bt. Preserve separate task and
+whole-process meanings, actual PID/TID/TGID, parentage, task start_time,
+nonleader-exec identity changes and kernel group/leader exit disposition.
+Boot/PID-namespace identity plus task start_time distinguish PID reuse. An
+unrelated sibling is outside the accepted owned tree.
+
+Qualification records the actual kernel/build/BTF identity, bpftrace binary and
+probe digests, capabilities and released QC interface. Six fixed native controls
+in tests/test_focused_test.py establish kernel lifetimes and exit/signal values,
+descendant/thread/nonleader-exec/PID-reuse identity, invariance of native clocks
+under delayed reading, a grandchild outliving its root before the drained cut,
+real loss/observer/sink failures and unsupported-tuple admission. Their exact
+test_native_process_observer_* selectors are fixed in T011. The positive cases
+run the actual observer against independent owned input programs; an injected
+scenario-fed event stream cannot substitute for native conformance.
+
+T011 independently implements, qualifies and publishes that complete adapter
+before Cargo bootstrap. T010 requires it in addition to every original profile.
+This changes the accepted design allocation: T002 supplies the common interface;
+T011 supplies the separately qualified descendant backend after CAS T172.
+No prior T002 release, unimplemented probe or current host capability is assumed.
+
 
 ### T007: docs/configs, shared QC and CI preparation
 
@@ -433,13 +550,13 @@ circular prerequisite of preparing the first port. The shared
 [timing graph][graph] records these acyclic dependencies.
 
 T004/T005/T007 complete the remaining profiles through the same shared publication
-interface. T010 retains the entire current profile/work-kind matrix, failed,
+interface, with T011 supplying the post-core Rust bootstrap prerequisite. T010 retains the entire current profile/work-kind matrix, failed,
 interrupted and concurrent runs, source/input comparison and fresh-checkout durability.
 Its full release feeds AI000 T002–T003, leaves000 T003 and contract
 [feature001 T035][contract-tasks] after the initial T003 adoption, governed by the
 contract repository's sole feedback specification. Cas T056 consumes both complete
 integrations. No producer required to complete T172 may depend on T172. Cargo T001
-and the resulting Rust/full-profile closure follow T172; no unselected adapter becomes
+and T011 plus the resulting Rust/full-profile closure follow T172; no unselected adapter becomes
 an accidental core prerequisite. No original all-profile obligation is omitted or marked complete.
 
 The old Git-common-directory hook timer and 90-day artifacts cannot replace the
@@ -514,3 +631,16 @@ measurements remain required. Documentation does not close ai#84.
 [lean-cadical-build]: https://github.com/leanprover/lean4/blob/97c12b4b3a30da846df0acb6ea9bedffa21428ea/src/cadical.mk
 [lean-tests]: https://github.com/leanprover/lean4/blob/97c12b4b3a30da846df0acb6ea9bedffa21428ea/tests/CMakeLists.txt
 [lean-leanc]: https://github.com/leanprover/lean4/blob/97c12b4b3a30da846df0acb6ea9bedffa21428ea/src/Leanc.lean
+
+[cargo-design]: https://github.com/dzackgarza/cargo/blob/6cfe2658b8cf77aaa00092ba4b527c516bfdcf22/specs/001-native-build-observations/research.md
+[bpftrace-language]: https://github.com/bpftrace/bpftrace/blob/0e0c5cfcc7b1093b000cb516a121f21cd37a7143/docs/language.md
+[bpftrace-clock]: https://github.com/bpftrace/bpftrace/blob/0e0c5cfcc7b1093b000cb516a121f21cd37a7143/docs/stdlib.md
+[bpftrace-lifecycle]: https://github.com/bpftrace/bpftrace/blob/0e0c5cfcc7b1093b000cb516a121f21cd37a7143/src/bpftrace.cpp
+[bpftrace-cli]: https://github.com/bpftrace/bpftrace/blob/0e0c5cfcc7b1093b000cb516a121f21cd37a7143/man/adoc/bpftrace.adoc
+[kernel-fork]: https://github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/kernel/fork.c
+[kernel-sched]: https://github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/include/trace/events/sched.h
+[kernel-exit]: https://github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/kernel/exit.c
+[kernel-taskstats]: https://github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/kernel/tsacct.c
+[strace-native]: https://github.com/strace/strace/blob/cb7c37fcbd9c41a3a90379ae45dd7d86eddbffb0/src/strace.c
+[lakeprof-native]: https://github.com/Kha/lakeprof/blob/4b456daea316fae73974c468e52b9b1807f6007d/lakeprof.py
+[lakeprof-consumer]: https://github.com/leanprover/lean4/blob/97c12b4b3a30da846df0acb6ea9bedffa21428ea/tests/bench/build/README.md
