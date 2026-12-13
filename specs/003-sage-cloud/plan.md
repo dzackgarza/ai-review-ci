@@ -10,11 +10,11 @@ Size temporary storage from the selected manifest's largest layer. Per-layer con
 
 The estimate in `~/coordinator/specs/004-shared-storage/research.md` supports lazy loading for this release. Parent T002 compares the cost of an ordinary pull, a smaller build and SOCI. Compare the two registries with identical indexed content to isolate the cost of the Dropbox relay.
 
-Use the Sage fork's image build to emit compatible gzip layers and the native SOCI v2 index. Publish under a separate trial reference on GHCR. Verify the intended platform, source revision, config, ordered DiffIDs and index after publication. Resolve the same digest on both hosts and exercise remote snapshots directly from GHCR with background fetch disabled. Leave the active release intact. Compare cold and warm reads, restoration, upgrades and peak and retained space. Select delivery under parent T002 before changing the production publisher or retiring registry services.
+Use the Sage fork's image build to emit compatible gzip layers and the native SOCI v2 index. Publish under a separate trial reference on GHCR. Verify the intended platform, source revision, config, ordered DiffIDs and index after publication. Resolve the same digest on both hosts and exercise remote snapshots directly from GHCR with background fetch disabled. Leave the active release intact. Compare cold and warm reads, restoration, upgrades and peak and retained space. Parent T002 verifies direct delivery. Production replacement and retirement belong to the combined T009 cutover.
 
 ## Runtime
 
-Keep the existing launcher names and select the immutable release by digest. The current launcher binds local Docker volume directories. For FR5–FR6, bind the shared writable paths selected by parent T001 and point host tools to the same files. Preserve Julia data, environment forwarding, process cancellation and port 8888. Verify peer recovery before retiring old storage.
+Keep the existing launcher names and select the immutable release by digest. The current launcher binds local Docker volume directories. Leave these bindings intact during the image trial. FR5–FR6 require the coordinator's verified T001 design for the writable paths shared by host tools and the container. Preserve Julia data, environment forwarding, process cancellation and port 8888. Verify peer recovery before retiring old storage.
 
 ## Acceptance and delivery
 

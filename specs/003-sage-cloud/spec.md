@@ -2,7 +2,7 @@
 
 The cross-machine architecture and acceptance criteria live in `~/coordinator/specs/004-shared-storage/spec.md`. This feature owns image publication, launchers and the container’s access to writable projects.
 
-FR1–FR4 describe the deployed image path on bahamut. Their conversion, Dropbox and loopback registry requirements apply only to that path. The [direct GHCR trial](plan.md#direct-ghcr-trial) must preserve release identity, integrity, remote loading and failed update recovery. FR5–FR6 apply to either image source and remain migration requirements.
+FR1–FR4 describe the deployed image path on bahamut. Their conversion, Dropbox and loopback registry requirements apply only to that path. The target is a single indexed release on GHCR. The [direct GHCR trial](plan.md#direct-ghcr-trial) must preserve release identity, integrity, remote loading and failed update recovery. FR5–FR6 apply to either image source. Workspace implementation is blocked on the parent design's T001 feasibility check.
 
 ## P1. Publish once for both machines
 
@@ -32,7 +32,7 @@ FR2 and FR3 place the indexed copy in Dropbox and leave GHCR unchanged. SOCI pro
 
 A writable registry on a Dropbox S3 gateway failed on concurrent writes. Per-layer mounts require manual maintenance on each release. Immutable blobs behind a local read-only registry share the same data between machines. [SOCI v0.16.1](https://github.com/awslabs/soci-snapshotter/blob/v0.16.1/soci/soci_index.go) skips Zstandard layers. Its [v2 format](https://github.com/awslabs/soci-snapshotter/blob/v0.16.1/docs/soci-index-manifest-v2.md) links the seek index to the derivative. [Image removal](https://github.com/awslabs/soci-snapshotter/blob/v0.16.1/docs/debug.md) releases the associated snapshots.
 
-### Alternative under consideration
+### Target image delivery
 
 The Dockerfile describes how to reproduce the software. GHCR already distributes the built image. Publishing compatible gzip layers and the SOCI v2 index together in GHCR would let each host fetch the required ranges without a second publication, rclone mount or local Zot registry. The Zstandard limitation explains the conversion step, independent of where the result is stored.
 
