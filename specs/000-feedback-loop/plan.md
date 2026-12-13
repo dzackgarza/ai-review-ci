@@ -26,7 +26,7 @@ paths in T001/T002/T003/T006/T008, then publish T009's complete shared durabilit
 interface and tested current-core profile/work-kind matrix. Contract001 T036
 adopts it on the existing compatible T022 baseline before its own first setup/check
 and before contract001 T001/T002 or contract002 T001/T007. Leaves089 T001,
-formal010 T001 and cas001 T160 own their actual first local native-check adoption.
+formal010 T014 (before mathematical T001) and cas001 T160 own their actual first local native-check adoption.
 Contract001 T003 reuses T036 after core002 T007; leaves000 T001 completes its adapter
 after the first compatible089 T001 port. Neither supplies T009 producer fixtures. Preparation, build, fixtures, constructors,
 returned-map continuations and nested native service work are included from the start.
