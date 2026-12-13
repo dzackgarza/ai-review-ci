@@ -46,7 +46,7 @@ The [publisher](scripts/sage-cloud.py) keys each Dropbox release by the source m
 
 ## Set up another host
 
-Use the fork's attached develop checkout and existing research repositories. Keep their branches, linked worktrees, ignored data and edits. The launcher expects these paths relative to `~/.local/share/docker/volumes`.
+The launcher currently binds these paths relative to `~/.local/share/docker/volumes`. A bind mount hides the image contents at its target. Publishing an image to Dropbox leaves changes to those paths on the host. Before retiring any checkout, verify that another machine can recover its branches, linked worktrees, ignored data and edits from Dropbox. See the [workspace requirements](specs/003-sage-cloud/spec.md#p1-run-research-commands).
 
 | Host directory | Container view |
 | --- | --- |
@@ -54,7 +54,18 @@ Use the fork's attached develop checkout and existing research repositories. Kee
 | `sage-repos/_data` | `/repos` |
 | `sage-julia/_data` | Writable depot `/julia`, ahead of `/opt/julia-depot` |
 
-The host owner installs containerd, nerdctl, CNI plugins, Tini at `/usr/bin/docker-init`, SOCI, Zot, Skopeo, Python 3.14, rclone, curl, Git and trash-cli. Register the [SOCI proxy](https://github.com/awslabs/soci-snapshotter/blob/v0.16.1/docs/getting-started.md) with system containerd. Enable remote snapshot annotations and set `disable = true` under `[background_fetch]` in the snapshotter config. Keep the other containers on their existing storage drivers.
+The host owner installs containerd, nerdctl, CNI plugins, Tini at `/usr/bin/docker-init`, SOCI, Zot, Skopeo, Python 3.14, rclone, curl, Git and trash-cli. Register the [SOCI proxy](https://github.com/awslabs/soci-snapshotter/blob/v0.16.1/docs/getting-started.md) with system containerd. Enable remote snapshot annotations. Keep the other containers on their existing storage drivers.
+
+Set these values in `/etc/soci-snapshotter-grpc/config.toml`. Put the mount timeout before the first table. Resolving a cold layer during restart can exceed the default 30 seconds.
+
+```toml
+mount_timeout_sec = 300
+
+[background_fetch]
+disable = true
+```
+
+After a reboot, check `journalctl -b -u soci-snapshotter` for successful startup. The service can appear active while it restores mounts. Measure `/var/lib/soci-snapshotter-grpc/soci/spancache` separately from the registry cache. The registry's size limit applies only to rclone.
 
 The launcher uses `sudo -n /usr/bin/nerdctl --namespace sage --snapshotter soci --insecure-registry`. The operator must authorize this invocation. Access to rootful containers grants host root privileges even with the namespace fixed. The registry listens only on loopback.
 
