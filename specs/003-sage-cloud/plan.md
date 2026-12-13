@@ -8,12 +8,12 @@ The production source has 15,352,175,541 compressed layer bytes. Standalone SOCI
 
 ## Runtime
 
-Keep the read-only rclone mount, the loopback Zot instance and system SOCI. Install only verified metadata locally and reference the mounted blobs. Select by index digest. Keep the existing executable names and argument dispatch in scripts/sage-docker. Start the candidate separately from the current Sage runtime. Use host-owned bind mounts and the original volume paths. Keep image build products visible and the checkout editable. Protect dirty or divergent checkouts. Validate the candidate before switching the selected runtime and retiring its predecessor. Scope removal to the previous Sage release. Preserve Julia data, environment forwarding, process cancellation and port 8888.
+Keep the loopback registry and the existing launcher names. Select the immutable release by digest. Use container-owned writable workspace data. Preserve Julia data, environment forwarding, process cancellation and port 8888. Verify that changes reach Dropbox and can be recovered before retiring the old storage.
 
 ## Acceptance and delivery
 
 Use the existing focused test-file recipe on a small real compressed OCI fixture for publication. Exercise the host update on bahamut at the delivery boundary. The production transfer is an explicit deployment, separate from test discovery. Compare source and release identities and transfer sizes on rack and bahamut. Inspect actual remote snapshot events and physical allocation. Check the installed commands, checkout ownership and unrelated services against both independent tests in spec.md. A failed activation preserves the former runtime. Record live evidence privately in the workflow run.
 
-A single shared release replaces per-host layer units. The registry owns distribution and SOCI owns seeking. No Docker storage driver change, writable Dropbox filesystem, separate update daemon or mutable release database is needed.
+The registry distributes immutable image layers. Writable data needs separate publication and recovery. File access through the former rack overlay could stall applications on remote reads. Test the application with delayed storage and a cold cache.
 
-For FR4 retain the single attached Sage develop checkout. Compare the current fork revision and the image's source and build trees. Reject stale products. Validate candidate startup using its exact image source before changing the shared checkout. Protect the active container and keep the host link fixed. Activate only a clean fast-forward and matching editable mounts. Verify failure after setup leaves the selected command and revision unchanged.
+For FR4 compare the current fork revision with the image source and build inputs. Reject stale products. Keep host links stable across activation. Verify failed activation preserves the prior command and revision.
