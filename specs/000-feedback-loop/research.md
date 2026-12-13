@@ -468,13 +468,14 @@ maps timeout/keyboard interruption to124/130, kills that existing process group
 in finally and waits again. At that same boundary select strace's standard
 `-DD -f --relative-timestamps=ns` mode and send its single ordered observation
 stream through an inherited pipe to T002's existing reader. Keep the original
-command arguments after `--`, native working directory, environment, output
-descriptors and inherited native jobserver descriptors. Default environment
-abbreviation remains enabled; do not turn a timing run into environment dumping.
+native working directory, environment, arguments, output descriptors and inherited
+native jobserver descriptors. The private exec-only bootstrap below preserves
+the existing initial-launch exception contract as well as normal native results.
 The selected process filter is `%process,chdir,fchdir`, with standard `-y` file
 descriptor path decoding for actual directory changes. Start qualification with
 `-s1048576` and retain explicit abbreviation as incomplete relevant context.
-The [execve decoder][strace-execve] keeps environment abbreviation separate;
+Use the [execve decoder's][strace-execve] standard `-v -xx` output in the private
+observation pipe to obtain the relevant per-child environment inputs below;
 `-s0` immediately abbreviates argv and is not an unlimited setting in6.8.
 Qualify the selected workload's complete printed arguments. T002 supplies the durable
 outer start before this existing launch, logical command identity and context.
@@ -489,6 +490,52 @@ Do not enable `--kill-on-exit`, introduce another process runner or replace the
 existing cancellation policy. Drain the observation stream after native cleanup;
 root return alone is not the end of descendant observation. A surviving owned
 descendant is still observed until its terminal or the actual interrupted cut.
+
+#### Initial exec and the existing caller contract
+
+Wrapping an arbitrary original executable directly is insufficient: strace's
+startup PATH/stat failures return its own exit1, while ordinary Popen raises an
+OSError. Do not parse that diagnostic into a fabricated native outcome or repeat
+the target invocation. At the same run_logged boundary, strace executes the
+already prepared QC Python with `-I -S -c` and a private exec-only bootstrap.
+That bootstrap calls the standard-library [os.execvpe][python-execvpe] on the
+unchanged original argument vector. It replaces itself; it neither forks a
+target, waits for it, schedules work nor owns cancellation. The target retains
+the existing Popen PID/parent, session, stdin, output and native exit/signal path.
+Before target exec, restore the same SIGPIPE/SIGXFZ/SIGXFSZ defaults (where
+available) as [Popen restore_signals=True][python-popen-signals]; Python startup
+otherwise ignores them. Use standard signal.signal, preserving the caller's
+existing policy rather than adding a signal handler or cancellation owner.
+
+Restore the environment actually supplied at bootstrap exec from Linux's
+[initial self environment][proc-environ], read privately before the target exec;
+Python startup can otherwise add LC_CTYPE. This is the bootstrap's own initial
+environment, not a later snapshot of another process. Pass it to os.execvpe so
+native PATH search and its error selection stay with Python's existing library.
+Use the same prepared Python as the command owner and qualify that actual tuple.
+
+An ordinary per-invocation launch-error pipe follows [Popen's existing error-pipe
+pattern][python-popen]. The bootstrap marks that descriptor close-on-exec. Only
+an OSError from the actual os.execvpe call writes its numeric errno and exits;
+bootstrap initialization failures are observer failures, not target errors.
+The existing reader associates this pipe with its logical command. After the
+existing cleanup/drain, the caller raises the corresponding standard
+OSError(errno, strerror(errno), original_filename), preserving its native
+exception subclass. This is error notification, with no acknowledgment or child
+release barrier. There is no second runner, public command or recording store.
+Bootstrap exec is observer setup; only a subsequent successful target exec is
+the original program body. No target exit1, duration or body is invented from
+observer admission failure or bootstrap exit. Keep observer diagnostics separate.
+
+Actual controlled probes compared direct Popen with this path for an absent
+absolute executable, absent PATH name, permission failure, invalid executable
+format, missing interpreter, a real target exit1, native SIGTERM and exact
+environment preservation under a C locale. All eight preserved the native
+exception/errno/filename or result/stdout/stderr, with both pipes drained. These
+decide the integration mechanism. An independent SIGPIPE comparison then
+reproduced the uncorrected Python-bootstrap difference and confirmed that the
+existing Popen signal restoration restores the native negative signal result.
+Full T011/native acceptance remains due.
 
 #### Observations and clocks
 
@@ -513,8 +560,9 @@ and repeated PID occurrences remain separate recorded invocations. Native exit
 and signal lines close the corresponding observed lifetime. A failed exec is an
 attempt with its native errno and cannot create an executed target body. A perf
 startup failure consequently has no fabricated target, while a target that ran
-has its own observed start, end and result. Preserve raw native evidence beside
-the normalized records so a parser decision is inspectable.
+has its own observed start, end and result. Preserve relevant native evidence
+with environment values removed before any persistent write, beside normalized
+records, so parser decisions are inspectable without publishing raw environments.
 
 The adapter normalizes the selected standard-tool output into T002's existing
 event model and reader; it does not own a new event store, scheduler or tracing
@@ -535,8 +583,36 @@ toolchain, prepared environment and actual command/input context. Root context
 comes from the execution owner. Actual child argv and observed directory changes
 identify the invoked build command; native CMake/Make configuration and generated
 rules supply source/target/flags, and existing native producers supply their own
-semantic operation IDs and relevant inputs when available. Record the selected
-prepared environment inputs that affect that workload through its normal owner.
+semantic operation IDs and relevant inputs when available. The standard `-v`
+exec decoder observes the child environment at the actual attempted invocation;
+`-xx` encodes string bytes in hexadecimal, including the environment entries.
+The existing reader decodes the selected entries with standard byte/hex and JSON
+utilities, associates them with that same native PID/exec occurrence and retains
+only the workload-relevant selected-input fingerprint. Native success/failure
+remains attached to the invocation; no kernel-committed vector is claimed.
+
+The actual native preparation owner declares the workload's relevant names in
+its existing command/context configuration. Cargo bootstrap includes OUT_DIR,
+HOST, TARGET, PROFILE, OPT_LEVEL, DEBUG, NUM_JOBS, CARGO_ENCODED_RUSTFLAGS,
+CARGO_CFG_*, CARGO_FEATURE_* and DEP_* plus its declared build/config inputs;
+the [actual custom-build owner][cargo-build-environment] supplies those per-child
+values before its future timing producer exists. Lean/CMake likewise declares
+the compiler/build environment inputs actually used by its pinned bootstrap.
+The observer obtains their actual child values through exec decoding, rather
+than assuming that each child inherited the root's values.
+
+Use the existing input-record encoding with standard JSON serialization and
+SHA256 for the selected name/value byte pairs; retain the selection and presence
+information so unset and empty differ. This is the relevant subset, not a hash
+or reconstruction of the entire ordered environment. The trusted reader drops
+all unselected environment bytes and raw selected values before any log, native
+evidence attachment or JSONL write, including diagnostics on parse failure.
+Truncated or undecodable relevant inputs fail completeness. The raw tracer
+stream exists only in the private pipe, never as an unfiltered trace file.
+Actual same-argv/same-cwd concurrent-child probes changed QC_BUILD_INPUT and
+OUT_DIR after fork: the selected decoder exposed A/B at the correct child PIDs,
+matching each independently observed native output. This establishes the missing
+information source without relying on an unbuilt Cargo/Lake producer.
 Preserve native overrides and distinct concurrent invocation occurrences.
 Qualification must vary real source, flags, target, working directory and a
 relevant environment input independently and show that the comparison records
@@ -572,6 +648,9 @@ implementation. They use actual prepared commands and independent known inputs:
    commands retain actual parentage, full relevant argv, directory changes and
    separate occurrences. Known input/source/flag/target/environment changes map
    to the correct invocation; an unrelated sibling is not attributed to it.
+   Include identical argv/cwd with independently varied relevant child environment
+   after fork, exact PID association, selected-input comparison and absence of raw
+   environment values from persisted records, attachments and error diagnostics.
 3. `test_native_process_observer_reader_delay`: delayed consumption preserves
    the captured stream's observation timestamps and intervals; only reader/
    delivery times change. Include immediate root/child completion and native
@@ -588,6 +667,11 @@ implementation. They use actual prepared commands and independent known inputs:
    tuple, concurrent callers, startup/exec failures and unsupported/missing tool
    cases preserve the existing command contract and separate recording result.
    Compare enabled/disabled native outputs, statuses and relevant artifacts.
+   Direct original launch cases cover absent absolute/PATH executable, permission,
+   invalid format and missing interpreter; preserve the actual OSError subclass,
+   errno and original filename. A real target exit1 is distinct from those launch
+   exceptions and from observer/bootstrap failure. Qualify exact environment,
+   descriptors, PID/parent and native signals across the exec-only bootstrap.
 
 The exact focused route remains `just test-file tests/test_focused_test.py CASE`
 for each selector. Explicit preparation and the existing full CI tier additionally
@@ -771,3 +855,9 @@ measurements remain required. Documentation does not close ai#84.
 [stracepy-parser]: https://github.com/bmwcarit/stracepy/blob/5db2ddc28bb6c6c507fa94eff8d9ca63fe005f14/stracepy/strace2csv.py
 [strace-tree-parser]: https://github.com/mgedmin/strace-process-tree/blob/c5624648334f5b423dbb1a610239053533f94b7f/strace_process_tree.py
 [strace-rust-parser]: https://github.com/rbtcollins/strace-parse.rs/blob/cefaee7c75e2a0f98bcf9372975807ead70432e4/src/lib.rs
+
+[python-execvpe]: https://github.com/python/cpython/blob/v3.12.3/Lib/os.py#L582-L622
+[proc-environ]: https://man7.org/linux/man-pages/man5/proc_pid_environ.5.html
+[python-popen]: https://github.com/python/cpython/blob/v3.12.3/Lib/subprocess.py#L1848-L1958
+[python-popen-signals]: https://github.com/python/cpython/blob/v3.12.3/Lib/subprocess.py#L1760-L1768
+[cargo-build-environment]: https://doc.rust-lang.org/cargo/reference/environment-variables.html#environment-variables-cargo-sets-for-build-scripts
