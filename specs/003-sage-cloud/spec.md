@@ -24,7 +24,17 @@ Independent test. Run Sage, Pandoc, Lean, Julia and Jupyter through the installe
 
 ## Design basis
 
-A direct lazy pull from GHCR omits Dropbox. A writable registry on a Dropbox S3 gateway failed on concurrent writes. Per-layer mounts require manual maintenance on each release. Immutable blobs behind a local read-only registry share the same data between machines. [SOCI v0.16.1](https://github.com/awslabs/soci-snapshotter/blob/v0.16.1/soci/soci_index.go) skips Zstandard layers. Its [v2 format](https://github.com/awslabs/soci-snapshotter/blob/v0.16.1/docs/soci-index-manifest-v2.md) links the seek index to the derivative. [Image removal](https://github.com/awslabs/soci-snapshotter/blob/v0.16.1/docs/debug.md) releases the associated snapshots.
+### Current deployment
+
+FR2 and FR3 place the indexed copy in Dropbox and leave GHCR unchanged. SOCI provides on-demand loading. Dropbox supplies storage for a second copy of the release.
+
+A writable registry on a Dropbox S3 gateway failed on concurrent writes. Per-layer mounts require manual maintenance on each release. Immutable blobs behind a local read-only registry share the same data between machines. [SOCI v0.16.1](https://github.com/awslabs/soci-snapshotter/blob/v0.16.1/soci/soci_index.go) skips Zstandard layers. Its [v2 format](https://github.com/awslabs/soci-snapshotter/blob/v0.16.1/docs/soci-index-manifest-v2.md) links the seek index to the derivative. [Image removal](https://github.com/awslabs/soci-snapshotter/blob/v0.16.1/docs/debug.md) releases the associated snapshots.
+
+### Alternative under consideration
+
+The Dockerfile describes how to reproduce the software. GHCR already distributes the built image. Publishing compatible gzip layers and the SOCI v2 index together in GHCR would let each host fetch the required ranges without a second publication, rclone mount or local Zot registry. The Zstandard limitation explains the conversion step, independent of where the result is stored.
+
+The architecture comparison in `~/coordinator/specs/004-shared-storage/plan.md`, section “Immutable releases”, recommends direct GHCR delivery. No measured registry cost or capacity limit currently justifies the extra copy. Verify index retention, remote snapshot use, cold and warm access times, transfer volume and physical disk use on both hosts before changing the publication contract. Both approaches need separate cache limits and a way to share edits to writable projects.
 
 ## Host behavior
 
