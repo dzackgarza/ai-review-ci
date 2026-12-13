@@ -2,10 +2,11 @@
 
 ## Task and completion conditions
 
-Provide one reusable Sage/CAS development environment for this host and CI.
-The image owns the Sage fork, language runtimes, research dependencies and Git
-checkouts. Host editors and Git commands access the same writable checkouts
-through links. Existing branches, worktrees and local files survive the move.
+Use one research environment across projects, hosts and CI. The image supplies
+compiled software and dependencies. Host editors, Git and the container share
+writable project directories. The [current mounts](#set-up-another-host) keep
+edits on the host. Cross-machine handoff and the direct GHCR trial have
+[separate acceptance checks](specs/003-sage-cloud/tasks.md#cross-machine-acceptance).
 
 | Requirement | Acceptance |
 | --- | --- |

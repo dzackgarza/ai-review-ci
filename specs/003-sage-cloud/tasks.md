@@ -1,5 +1,7 @@
 # Shared Sage runtime
 
+T001–T011 cover the original deployment and launcher checks. Their results concern the host paths used at the time. The cross-machine migration has separate acceptance below.
+
 ### Unit 1: T001
 
 Paths: scripts/sage-cloud.py, tests/test_sage_cloud.py, specs/003-sage-cloud/tasks.md
@@ -67,3 +69,9 @@ Paths: scripts/sage-docker, SAGE-CONTAINER.md, specs/003-sage-cloud/tasks.md
 Paths: justfile, specs/003-sage-cloud/tasks.md
 
 - [x] T011 Resolve the delivery install argument conflict. Refresh this checkout’s installed launchers on a no-argument workflow install and retain the existing QC provisioning interface. Verify the native install and launcher targets.
+
+### Cross-machine acceptance
+
+- [ ] T012 Compare [direct GHCR delivery](plan.md#direct-ghcr-trial) with the deployed registry and ordinary pull under coordinator T002. Include the smaller image comparison. Verify a failed candidate preserves the running release. Verify the installed computations on both hosts.
+- [ ] T013 Once coordinator T001 qualifies writable storage, verify FR5–FR6 under coordinator T003 and T007. Check the host and container see the same pending changes, including after a release refresh and peer handoff.
+- [ ] T014 Verify the combined disk budget, throttling and sleep checks under coordinator T005, T006 and T008. Use the coordinator T009 outage for activation and recovery. Verify new edits on the peer before retiring former volumes.
