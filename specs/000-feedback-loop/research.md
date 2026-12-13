@@ -161,8 +161,8 @@ observer is not its own bootstrap prerequisite.
 
 QC T002 acknowledges durable starts at its owned root/native-semantic invocation
 boundary and retains its actual result. Complete T011 asynchronously observes
-actual descendant creation, exec inputs and terminal clocks/results inside that
-owned tree. It does not acknowledge a per-child record before child continuation.
+actual descendant creation, observed command starts/ends, relevant inputs and
+native results inside that owned tree. It does not acknowledge a per-child record before child continuation.
 Loss, interruption or delivery failure prevents complete-history acceptance while
 preserving the native result and actual unmatched starts. Both releases precede
 the first native source build; the unbuilt Lean observer remains unnecessary.
@@ -418,7 +418,7 @@ producer; T005 publishes its tested source/interface/archive. The complete
 T001–T004 implementation and native-control acceptance is one bootstrap/producer
 unit. Its first command requires CAS T172 and the already independently published
 QC T002 interface and complete T011 adapter. Its ordinary source bootstrap records
-actual compiler/build-script process lifetimes, effective inputs and exits/signals
+actual compiler/build-script observed lifetimes, relevant native inputs and exits/signals
 without claiming the future in-process Cargo-unit producer already exists.
 
 The shared observer follows published QC T002 → complete QC T011 → native
@@ -437,402 +437,186 @@ neither nightly flags alone nor a successful outer Cargo command closes it.
 
 ### T011: shared process observation before native bootstrap
 
-The pre-core T002 command/native-event interface remains independently complete.
-Its durable start precedes release of the owned outer command. It does not
-promise an already implemented strace parser or whole-process-tree backend.
-The complete Linux adapter is T011: published T002 → complete T011 → native
-Lean001–007 → QC006/QC009 → CAS160–172. Cargo001 additionally requires CAS172;
-T011 → Cargo001–004 → Cargo005 → QC005. Full T010 still closes all original
-profile obligations. Moving the existing complete engineering task earlier
-adds no substantive mathematics or partial observer release before the core.
+The required measurements are the actual preparation, build, test, fixture,
+construction and nested-computation constituents in [the timing policy][timing-policy],
+with run/revision/environment/input context, causal association, native outcomes
+and durable comparison. Native in-process boundaries retain their own observers.
+The process adapter supplies the descendant command part of that requirement.
+Its acceptance comes from those actual workloads, including failed and interrupted
+commands. It does not impose a general operating-system execution audit.
 
-T011 uses the unmodified bpftrace v0.24.2 source 0e0c5cfcc7b1093b000cb516a121f21cd37a7143,
-[BTF-typed raw sched process tracepoints][bpftrace-language], and explicit [nsecs(monotonic)][bpftrace-clock]. The
-native semantic source is Linux v6.18 at 7d0a66e4bb9081d75c82ec4957c50034cb0ea449.
-[kernel/fork.c][kernel-fork] sets task start_time from ktime_get_ns and invokes the fork
-tracepoint before wake_up_new_task. [include/trace/events/sched.h][kernel-sched] gives actual
-parent/child task arguments, exec old_pid and exit group_dead. [kernel/exit.c][kernel-exit]
-sets exit_code before the exit tracepoint and defines the separate group/leader
-wait disposition. These are actual native clocks/identities, not timestamps
-assigned when a reader receives a line.
+The independently complete T002 command/native-event interface publishes first.
+Complete T011 then precedes native Lean T001–T007, QC T006/T009 and CAS T160–T172.
+Cargo T001–T004 consumes the same releases after CAS T172; Cargo T005 then feeds
+QC T005. Full T010 still includes every original profile. T011 contains no
+substantive mathematics and cannot be released as an unfinished bootstrap shim.
 
-The adapter consumes T002's published logical command identity at the existing
-Popen call boundary; it arms supported probes before release and sends events through the
-existing context, reader, single sink and durable publication. No new command
-CLI spelling, scheduler, semantic unit registry or recording store is invented.
-Descendant observations are asynchronous; no per-child sink acknowledgment
-barrier is added. An independent observer stays active after root exit while
-owned descendants remain. [bpftrace -c/-p][bpftrace-cli] alone stops at root exit, so that
-automatic stop cannot certify the complete descendant cut. Native loss and
-helper errors, corrupt/truncated output, observer death, incomplete drain and
-shared delivery failure all fail complete-history acceptance. This matters
-because [bpftrace's run/drain/loss path][bpftrace-lifecycle] can return 0 after warning about lost events.
+#### Supported tool and existing execution owner
 
-Alternative comparison is source-based. Existing QC T002 supplies the common
-command/ingestion contract, but not this native descendant backend. Stable
-Cargo JSON, wrappers and parent elapsed time do not provide failed nested
-native lifetimes. [strace cb7c37fcbd9c41a3a90379ae45dd7d86eddbffb0][strace-native] uses a global
-CLOCK_MONOTONIC printleader clock for -r, including terminal output; that is a
-tracer observation clock, not the kernel task clock, and fflush supplies no
-shared-sink acknowledgment. Raw perf sched payloads omit task exit_code.
-[Linux taskstats][kernel-taskstats] provides actual kernel elapsed accounting but needs a separate
-privileged exit-accounting/correlation channel and does not alone establish
-the complete owned fork/exec/start stream. The selected existing BTF/raw
-tracepoint path supplies these required native values in one bounded adapter
-without patching bpftrace, Cargo, Rust or the kernel.
+Use the unmodified installed strace6.8 process observer. Its [manual][strace-manual]
+documents follow-forks, separate tracer process groups and relative timestamps;
+its [source][strace-native] fixes their actual meanings. The inspected rack tuple
+is Linux6.8.0-147-generic, strace6.8, CMake3.28.3 and GNU Make4.3. Actual own-child
+probes succeeded with zero effective capabilities, Yama1 and no host change.
+The rejected Linux6.18/bpftrace0.24.2 design was not supported by that tuple.
+T011 records and qualifies the actual prepared tool/Python/platform tuple through
+the existing preparation owner; focused runs and hooks install nothing.
 
-Preparation/qualification must establish the exact supported kernel, BTF,
-bpftrace build and capability tuple. The source proof is not a claim that the
-current host is configured or that the adapter is implemented. Missing support
-rejects admission; no focused invocation installs tools or changes privileges.
-T011 owns fixed native controls, complete implementation, qualification and
-publication. Native Lean T001 consumes that actual release for its source
-bootstrap, nested CMake/Make/compiler/ccache work and actual perf targets.
-Cargo T001 consumes the same release after CAS172 and separately proves its
-real compiler/build-script bootstrap; neither native producer is presumed to
-exist during its bootstrap.
+Keep [run_logged][focused-owner] as the only command owner. It already creates
+the command with Popen(start_new_session=True), waits, keeps native exit status,
+maps timeout/keyboard interruption to124/130, kills that existing process group
+in finally and waits again. At that same boundary select strace's standard
+`-DD -f --relative-timestamps=ns` mode and send its single ordered observation
+stream through an inherited pipe to T002's existing reader. Keep the original
+command arguments after `--`, native working directory, environment, output
+descriptors and inherited native jobserver descriptors. Default environment
+abbreviation remains enabled; do not turn a timing run into environment dumping.
+The selected process filter is `%process,chdir,fchdir`, with standard `-y` file
+descriptor path decoding for actual directory changes. Start qualification with
+`-s1048576` and retain explicit abbreviation as incomplete relevant context.
+The [execve decoder][strace-execve] keeps environment abbreviation separate;
+`-s0` immediately abbreviates argv and is not an unlimited setting in6.8.
+Qualify the selected workload's complete printed arguments. T002 supplies the durable
+outer start before this existing launch, logical command identity and context.
 
+The `-DD` mode keeps the actual tracee as the caller's direct child and moves the
+tracer into a separate process group. The caller's native PID, wait result and
+group cleanup therefore retain their meanings. Actual capability probes at this
+boundary confirmed nested exits4/7, self-SIGTERM return−15, group-SIGKILL return−9,
+failed exec127, unchanged PID/parent and observation-pipe closure after terminals.
+These are source/capability evidence, not a claim that T011 is implemented.
+Do not enable `--kill-on-exit`, introduce another process runner or replace the
+existing cancellation policy. Drain the observation stream after native cleanup;
+root return alone is not the end of descendant observation. A surviving owned
+descendant is still observed until its terminal or the actual interrupted cut.
 
-#### Owned root admission at the actual command boundary
+#### Observations and clocks
 
-T002 provides the logical command/run identity and its acknowledged durable
-outer start. It cannot provide a kernel child PID before Popen creates the child.
-T011 therefore extends the existing [run_logged Popen boundary][focused-owner],
-without another process runner or child-release protocol.
+The [strace6.8 printleader source][strace-native] samples CLOCK_MONOTONIC for
+relative timestamps, including exit/signal output. Preserve the single stream's
+order and integer-nanosecond deltas, accumulating every prefixed fragment before
+unfinished/resumed joining. Summing those deltas supplies one observation
+clock; do not sort separate files by wall time or substitute reader-arrival time.
+Store the event endpoint meanings with each interval: observed process creation
+or command-exec start, observed subsequent exec/termination, and native status.
+These are durations measured under tracing, not kernel-internal birth clocks or
+an estimate of untraced runtime. Tool/observer identity belongs to comparison
+context. The native `-T` field measures a syscall and is not a compiler/test/body
+duration; a parent interval does not supply its children's durations.
 
-The qualified Linux path prepares the command, observer and reader first. Bind
-one observation instance to this logical command and the actual launching
-thread's native TID/TGID in the qualified PID-namespace view. The standard
-[threading.get_native_id][python-native-thread] identifies that live thread;
-it is not Python's interpreter-level ident. Start the independent bpftrace
-observer before the subject Popen, with fixed arguments naming that launching
-thread. Use its existing JSON output, line buffering and checked helper-error
-diagnostics. Require the complete declared probe attachment set with
-missing_probes=error. The native [attached_probes JSON record][bpftrace-json]
-is flushed with std::endl only after the [attachment loops][bpftrace-lifecycle].
-Receiving that exact complete record establishes readiness; BEGIN output,
-process creation or a nonzero aggregate attachment count does not.
+Use actual fork/vfork/clone results and native trace PIDs to associate descendants
+with this one command; retain clone/thread and successful/failed exec distinctions.
+An unfinished record and its resumed continuation belong to one native call.
+Retain its original observed start and associate the result when it arrives;
+children can emit output before the parent's resumed fork result. Repeated execs
+and repeated PID occurrences remain separate recorded invocations. Native exit
+and signal lines close the corresponding observed lifetime. A failed exec is an
+attempt with its native errno and cannot create an executed target body. A perf
+startup failure consequently has no fabricated target, while a target that ran
+has its own observed start, end and result. Preserve raw native evidence beside
+the normalized records so a parser decision is inspectable.
 
-After readiness and T002's durable outer start, the same live thread makes the
-one existing subject Popen call without an intervening helper-process launch.
-In the fork probe, the first new process whose actual parent is that thread
-is the candidate root; a CLONE_THREAD child sharing the parent's TGID is not.
-Install the root's ownership and immutable birth association in the native
-probe map before returning from that probe. [kernel_clone][kernel-fork]
-calls sched_process_fork(current,p) before wake_up_new_task(p); consequently,
-each further fork by that owned root/descendant inherits the same ownership
-before the new child can run. No reader receipt, Popen return or later PID
-polling supplies that association.
+The adapter normalizes the selected standard-tool output into T002's existing
+event model and reader; it does not own a new event store, scheduler or tracing
+framework. The inspected existing parser tools do not preserve this exact
+single relative-clock stream and all required terminal/lifecycle records. Use
+a bounded normalizer for the selected process filter inside the existing reader;
+keep general syscall decoding and tracing in strace. The source comparison below
+records the rejected parser paths. Unrecognized relevant output, truncation, missing starts or
+terminals, observer termination, a broken pipe or failed shared-sink delivery
+prevents complete-history acceptance. Preserve delivered observations, the native
+command result and a separate incomplete-recording disposition. Do not invent
+an end, zero duration or success for a missing event.
 
-This matches the current caller's real start_new_session=True path. The pinned
-[CPython Popen][python-popen] excludes posix_spawn for that option and assigns
-self.pid from _fork_exec. Its [native subprocess code][python-fork]
-performs fork/vfork on the calling thread, returns the PID to the parent and
-executes the existing child preparation. A successful Popen return must agree
-with the probe's claimed root PID and namespace; retain the captured root even
-if it exited before the return. A Popen exception/exec failure remains its
-actual command outcome; distinguish no-created-child failure from an observed
-failed child. A missing/multiple claim, unexpected intervening process launch,
-namespace mismatch or returned-PID mismatch rejects complete observation.
-Provisional associations cannot be published as validated owned history.
+#### Context required by the actual builds
 
-Simultaneous callers have distinct live launching TIDs and observation
-instances. The claim is one-shot for that observer, so a later launch by the
-same caller thread cannot become a second root while the previous observer
-drains surviving descendants. Other launching threads and unrelated siblings
-do not satisfy its root predicate. Observer death/readiness/delivery failure
-retains the real native outcome and failed recording disposition. The actual
-prepared Python build and launch path are part of compatibility qualification;
-the inspected host is CPython3.12.3, not evidence for an unqualified alternative
-runtime. This adds neither a global launch lock nor another scheduler.
+Bind each occurrence to the existing run, source/worktree revision, selected
+toolchain, prepared environment and actual command/input context. Root context
+comes from the execution owner. Actual child argv and observed directory changes
+identify the invoked build command; native CMake/Make configuration and generated
+rules supply source/target/flags, and existing native producers supply their own
+semantic operation IDs and relevant inputs when available. Record the selected
+prepared environment inputs that affect that workload through its normal owner.
+Preserve native overrides and distinct concurrent invocation occurrences.
+Qualification must vary real source, flags, target, working directory and a
+relevant environment input independently and show that the comparison records
+identify those changes. A bootstrap cannot require a future Cargo/Lake semantic
+producer that has not yet been built.
 
-#### Task occurrence and process identity through exec
+The earlier draft's reconstruction of kernel-committed argument/environment
+vectors, duplicate environment ordering, every loader/interpreter file, inode/
+mount generations, kernel task pointers and arbitrary nonleader-exec identity
+was added by the planner rather than required by this workload. Remove those
+requirements and their BPF probes. The required full constituent measurements,
+relevant inputs, native outcomes, interruption and durable history remain.
 
-The fork observation fixes an immutable task occurrence, its original native
-PID/TID and fork birth/start time, plus its continuous process identity. Keep
-the in-kernel ownership association on the live task_struct pointer, with that
-captured original occurrence data; a pointer is not a permanent public ID.
-A new thread inherits its parent's process identity; a new process gets its
-own actual fork occurrence. The existing recorder assigns run-local observation
-identities from those native events. Native current PID/start fields remain
-observations and are not used to reidentify an existing occurrence after exec.
+For Lean's actual non-Lake bootstrap, the complete native receiving task covers
+first configure, compiler identification and queries, try_compile, generated
+compile/link/custom work, archiver/ranlib, recursive Make, ccache miss children
+and actual perf targets. Native in-process acquisition/extraction, CTest fixtures,
+test bodies, Lake jobs and mathematical calls retain their separately specified
+start/end hooks. Process lifetimes cannot replace those semantic observations.
+Cargo's later receiving task similarly qualifies its actual compiler/build-script
+bootstrap, then its complete in-process unit producer. No compiler view or change
+to native scheduling, cache selection, jobserver or exit semantics is introduced.
 
-Linux [de_thread][kernel-exec] first ends the other threads, then for nonleader
-exec copies the old leader's start_time/start_boottime into the executing task,
-exchanges PIDs, transfers the process/group IDs and releases the old leader.
-The later [sched_process_exec][kernel-sched] supplies the same executing
-task_struct and old_pid. Look up its original occurrence through that live
-task association; require old_pid to agree with its preceding native identity,
-and record the new PID/birth aliases without overwriting its original fork
-start or creating another task occurrence. Preserve the former leader's actual
-earlier exit as that separate task's terminal. Its PID/birth alias now naming
-the executing thread does not reopen or duplicate the old leader.
+#### Fixed implementation controls and publication
 
-The process interval starts at its original process fork and continues across
-that transition. A leader/thread exit with group_dead=false is not process
-completion. Preserve the native exit_code, group-exit fields and group_dead;
-the actual kernel leader/group rules determine the eventual process outcome.
-The final task's process identity is unchanged by nonleader exec, while its
-task interval still starts at its own original thread fork. Clear/reuse native
-association state only at its actual lifecycle boundary, distinguish new
-fork occurrences on PID/pointer reuse, and check every ownership-state failure.
-Missing fork/transition/exit relations, duplicate terminals or loss cannot
-produce a complete history.
+The existing tests/test_focused_test.py owns six native controls, fixed before
+implementation. They use actual prepared commands and independent known inputs:
 
-The fixed T011 controls now include concurrent immediate fork/exec roots that
-exit before Popen returns, each with an immediate descendant and an unrelated
-sibling; readiness/claim mismatch and ordinary exec-failure controls; and a
-nonleader exec asserting both the original thread interval and continuous
-process interval, the earlier leader exit, old_pid transition and final native
-group disposition. Delay only the reader to prove that none of these native
-clocks or associations depends on receipt. Retain the existing outliving-child,
-real loss, observer/sink failure and unsupported-tuple checks. The six existing
-test_native_process_observer_* selectors own these stronger cases; no seventh
-task or new command contract is introduced. The existing complete T011
-engineering prerequisite precedes native Lean bootstrap.
+1. `test_native_process_observer_lifetimes`: overlapping already prepared native
+   commands, including successful, exit7 and signalled children, have their own
+   observed intervals and native outcomes. The focused case builds nothing.
+2. `test_native_process_observer_descendant_identity`: nested and concurrent
+   commands retain actual parentage, full relevant argv, directory changes and
+   separate occurrences. Known input/source/flag/target/environment changes map
+   to the correct invocation; an unrelated sibling is not attributed to it.
+3. `test_native_process_observer_reader_delay`: delayed consumption preserves
+   the captured stream's observation timestamps and intervals; only reader/
+   delivery times change. Include immediate root/child completion and native
+   unfinished/resumed output. Receipt time is never the measured start/end.
+4. `test_native_process_observer_finite_cut`: an owned grandchild outliving the
+   root remains represented through its native terminal and drained stream.
+   Preserve the existing cleanup result and distinguish actual perf target
+   execution from pre-target failure.
+5. `test_native_process_observer_loss_and_interruption`: actual command-group
+   cancellation, observer termination, truncated relevant output and shared-sink
+   failure retain native outcomes and delivered starts while rejecting incomplete
+   history. Native command cancellation does not prematurely kill the tracer.
+6. `test_native_process_observer_admission`: the actual unprivileged prepared
+   tuple, concurrent callers, startup/exec failures and unsupported/missing tool
+   cases preserve the existing command contract and separate recording result.
+   Compare enabled/disabled native outputs, statuses and relevant artifacts.
 
-The complete adapter belongs to the existing QC focused-command integration,
-context, reader and sink. Extend src/ai_review_ci/focused_test.py and its existing
-tests; the sole new native probe is
-tool-artifacts/scripts/qc_linux_process_observer.bt. Preserve separate task and
-whole-process meanings, actual PID/TID/TGID, parentage, task start_time,
-nonleader-exec identity changes and kernel group/leader exit disposition.
-Boot/PID-namespace identity plus task start_time distinguish PID reuse. An
-unrelated sibling is outside the accepted owned tree.
+The exact focused route remains `just test-file tests/test_focused_test.py CASE`
+for each selector. Explicit preparation and the existing full CI tier additionally
+qualify an independent tiny CMake/Make/compiler fixture, including a failed
+compile and a reused target; no build or installation is moved into a focused
+or staged/outgoing hook. The full native producer/control matrices remain
+additional acceptance. No synthetic event stream substitutes for real native conformance.
+T011 implements, qualifies and publishes the complete adapter through the existing
+QC release/evidence route before the separate Lean implementer starts T001.
+The separate Cargo implementer consumes that same release after CAS T172.
 
-Qualification records the actual kernel/build/BTF identity, bpftrace binary and
-probe digests, capabilities and released QC interface. Six fixed native controls
-in tests/test_focused_test.py establish kernel lifetimes and exit/signal values,
-descendant/thread/nonleader-exec/PID-reuse identity, invariance of native clocks
-under delayed reading, a grandchild outliving its root before the drained cut,
-real loss/observer/sink failures and unsupported-tuple admission. Their exact
-test_native_process_observer_* selectors are fixed in T011. The positive cases
-run the actual observer against independent owned input programs; an injected
-scenario-fed event stream cannot substitute for native conformance.
+Standard-tool comparison is tied to the required observations. CMake3.28.3 lacks
+the later native instrumentation API; the inspected later snippet path also
+publishes after return and cannot alone supply interrupted starts. Completion
+logs, syscall aggregates and outer timers do not cover the actual constituent
+work. Strace's standard own-child mode provides the missing process observations
+on the prepared host, while existing native hooks retain in-process semantics.
+No kernel/bpftrace upgrade, added privilege or new collector is prerequisite.
 
-T011 independently implements, qualifies and publishes that complete adapter
-before native Lean bootstrap and, later, Cargo bootstrap. T010 requires it in
-addition to every original profile. T002 supplies the common interface;
-T011 supplies the complete separately qualified descendant backend before the
-first native Lean source build. Cargo work remains after CAS T172.
-No prior T002 release, unimplemented probe or current host capability is assumed.
-
-
-#### Actual descendant command and input identity
-
-The lifetime record identifies a task occurrence, not its command arguments.
-The same observer therefore associates every exec attempt with that immutable
-task occurrence and a per-task attempt ordinal. The declared probe set includes
-the native execve/execveat syscall entry and return tracepoints as well as the
-existing fork/exec/exit probes. Entry fixes the requested filename, ordered
-argument vector, execveat directory descriptor/flags when applicable and native
-working-directory identity. A negative syscall return closes that attempted
-exec with its actual errno; it is never reported as execution of that program.
-A successful sched_process_exec attaches the committed command to the same
-attempt, including the existing old_pid/nonleader transition. No PID-only or
-reader-order join is permitted.
-
-For the qualified Linux ELF/interpreter build tuple, the authoritative executed
-argv is the actual `current->mm->arg_start..arg_end` byte range in the successful
-exec probe, before userspace resumes. The pinned [create_elf_tables][kernel-elf]
-writes one terminating NUL for each actual argument and fixes arg_end after the
-last; [exec_binprm][kernel-exec] emits sched_process_exec after loading the image.
-Capture `bprm->argc` and that byte count there. This also preserves the kernel's
-actual interpreter argument rewrite instead of treating a script filename as
-the executed ELF image.
-
-Use bpftrace's standard `buf(uptr(address), length)` in bounded range iterations;
-each emitted tuple carries the task/attempt identity, total byte count, chunk
-offset and exact chunk bytes. The [native buf implementation][bpftrace-codegen]
-limits payload to max_strlen minus the four-byte [Buf length field][bpftrace-events].
-The declared chunk capacity must respect that limit; a request above it is not
-silently accepted. The existing [JSON buffer output][bpftrace-json] emits byte
-arrays, so the one existing reader reconstructs the exact NUL-delimited vector,
-including empty arguments, spaces, quotes, newlines and non-ASCII bytes.
-Normalize signed char values modulo256. Require exactly the declared byte count,
-contiguous nonoverlapping offsets, final NUL and exactly argc arguments.
-Never use `join(argv)`, shell splitting, a truncated string or a later /proc read
-as the executed vector.
-
-The successful boundary also records the actual kernel-selected executable file,
-not merely the requested pathname, argv[0] or a numeric file descriptor. The
-native [execveat contract][execveat-contract] allows an empty pathname with
-AT_EMPTY_PATH: descriptor 42 can name /usr/bin/true in one invocation and
-/usr/bin/pwd in another, while argv, environment and successful exit status
-agree. Each still has its own invocation occurrence; those occurrences alone
-do not identify which executable ran.
-
-At sched_process_exec, capture the actual bprm->file and cross-check its live
-association with current->mm->exe_file. [begin_new_exec][kernel-exec] calls
-set_mm_exe_file(bprm->mm,bprm->file) before installing that mm; exec_binprm emits
-the successful event after loading the final image. Those file references,
-rather than a later /proc lookup, identify the selected image even after an
-immediate exit or an unlinked/renamed executable. Kernel pointers are temporary
-association keys only and never persistent public executable IDs.
-
-Use that actual file's f_inode/f_path and their pinned [file/inode definitions][kernel-file]
-to emit its image-file identity: prepared host/boot identity, actual mount
-namespace and the [mnt_id_unique value][kernel-mount] unique until reboot,
-filesystem/device identity, inode number and generation. Retain available
-filesystem UUID/length as observed data, not an invented UUID. Alongside it,
-record actual size and nanosecond mtime/ctime, masking I_CTIME_QUERIED from the
-ctime nanoseconds exactly as inode_get_ctime_nsec does. Repeat the identity and
-version-field reads and reject an inconsistent or failed capture. This is the
-resolved file and its observed version metadata; it is not a content digest.
-A raw i_version read cannot be called a reliable change query: the pinned
-[iversion contract][kernel-iversion] requires filesystem support and queried
-semantics, while [multigrain timestamps][kernel-multigrain] explain why metadata
-alone must not be used to assert byte-for-byte content equality. The existing
-prepared binary/toolchain digest and source/worktree/build-input context remain
-separate version evidence and are joined through actual file/version
-qualification, never by matching a command name. The reader preserves these
-different identity fields and comparison meanings rather than coalescing
-different programs or claiming content equality from a pathname or stat tuple.
-
-Keep the same observer, ownership map and task/attempt ordinal for interpreter
-inputs. Add the standard BTF fentry:security_bprm_check attachment: the
-[security hook][kernel-security-bprm] and search_binary_handler run before each
-binary-handler search. Capture bprm->file with the same file/version fields and
-a per-attempt stage ordinal. The [script handler][kernel-script] opens the
-interpreter and rewrites the argument vector; exec_binprm then replaces bprm->file
-before its next search. Retain each actual stage, so the original script input
-does not disappear when the final image is its interpreter.
-
-Also attach standard fexit:open_exec within the owned exec attempt. Its typed
-arguments and return value are available through the existing [bpftrace BTF
-function probes][bpftrace-language]. On a successful return capture the returned
-file's identity/version and the bounded requested interpreter name; on ERR_PTR
-retain the error without dereferencing it. This observes actual kernel-opened
-interpreter files, including [ELF PT_INTERP loading][kernel-elf], which does not
-become mm->exe_file. Preserve ordered binary-handler inputs, kernel-opened
-interpreter inputs and the final resolved image as distinct roles. The native
-successful event binds them to that exact task/exec attempt; earlier inputs of
-a failed attempt remain attempted inputs and never claim a successful image.
-Do not invent an executed image for an unsuccessful loader or infer one from a
-script name, fd number, process name or argv[0].
-
-The prepared kernel/BTF tuple must expose these exact standard attachments and
-file/mount layouts, including CONFIG_SECURITY's actual function. Include them
-in the complete checked attachment/readiness set. Bound stage/interpreter
-observations using the qualified native cases, preserve every stage/event
-association, and reject missing attachment, failed read, overflow or loss through
-the existing recording failure path. No compiler view, native-command wrapper,
-kernel modification, new collector or per-child durable-start barrier is added.
-All observations remain asynchronous and preserve the original command result.
-
-The existing descendant-identity control fixes descriptor 42 with AT_EMPTY_PATH
-to the two independently prepared executable files above while requested name,
-argv and environment remain equal; independent fstat/statx/reference evidence
-identifies the actual selected files and their native output. Add replacement
-of one requested path by a different inode, two path aliases to the same actual
-file, an independently changed executable version, a shebang interpreter chain,
-and an ELF PT_INTERP case. Verify requested names, all actual image/input roles,
-version metadata and occurrence identities separately. The existing reader-delay
-control repeats immediate exit and renamed/unlinked-file cases, and the existing
-loss/admission controls cover missing stage/identity events, inconsistent reads,
-capacity and unavailable attachments. Native failure/return values remain their
-own outcomes. These cases strengthen the same six T011 selectors; none adds a
-new task or asks an injected event stream to prove native conformance.
-
-The same successful-exec boundary captures the effective child environment from
-`current->mm->env_start..env_end` with `bprm->envc`. The same
-[create_elf_tables][kernel-elf] source fixes these bounds after copying the actual
-environment. Reuse the identical checked byte-chunk path; preserve the ordered
-NUL-delimited vector, duplicate entries and empty values, with exact envc, byte
-count, offsets and terminators; envc zero requires exactly zero environment bytes. Never substitute the root's environment, sort
-entries, collapse them into a dictionary or read a later /proc snapshot.
-
-The existing trusted reader validates the complete vector and computes its
-input fingerprint with standard [hashlib.sha256][python-hashlib]. The fixed
-encoding is the ASCII domain tag `qc-exec-environment-v1` followed by one NUL,
-then unsigned64-bit big-endian entry count and, for each entry in original order,
-unsigned64-bit big-endian byte length followed by those exact bytes excluding
-its terminating NUL. The published record contains the algorithm/encoding version,
-digest, original entry and byte counts, and complete-capture disposition tied to
-that task/exec attempt. Raw environment bytes travel only through the private
-observer pipe to this existing reader, are discarded after validation/hashing,
-and never enter JSONL publication, diagnostic logs, tee output or error messages.
-A malformed or incomplete vector yields failed recording, never the fingerprint
-of a substituted or partially captured environment. The digest supplies the
-standard input fingerprint; it is not an assertion of mathematically injective
-encoding by the digest.
-
-Actual child inputs can differ with identical executable, argv, cwd and root
-context: [Cargo's build-script owner][cargo-build-environment] supplies per-child OUT_DIR, TARGET, OPT_LEVEL,
-PROFILE, feature/configuration values, CARGO_ENCODED_RUSTFLAGS and dynamic DEP_*
-metadata. The full effective child vector captures these changes without requiring
-future Cargo semantic-unit identities. Independently fixed native controls change
-only effective child environment after fork and before exec, including dynamic
-build metadata; their actual program output identifies which input was used.
-The expected fingerprint is computed independently from each known ordered byte
-vector. Repeated identical inputs retain equal fingerprints and distinct actual
-invocation occurrences.
-
-Syscall-entry attempt metadata uses the same bpftrace pointer reads and standard
-`str(uptr(argv[i]), declared_limit)` for each argument, with a separately encoded
-index and explicit terminating-null pointer. Preserve JSON string boundaries
-and escaping, check the output encoding round trip, and conservatively reject
-an argument reaching the declared string limit. Bound and check the number of
-pointers and total captured bytes; a missing terminator, unreadable pointer,
-invalid output encoding, truncation or capacity exhaustion is incomplete
-observation, not an empty argument or successful capture. This entry snapshot is
-labelled as the attempted input. Apply the same checked entry capture to envp,
-but retain only its separately labelled attempted-environment fingerprint in
-ordinary records; use the same private reader path and never publish raw values.
-Only the successful kernel-committed argument/environment ranges
-are labelled as executed inputs; races or interpreter rewrites cannot silently
-substitute one for the other. Failed-attempt controls use actual syscall failures
-with valid independently known vectors.
-
-Capture the actual native cwd association from current fs/pwd and mount-namespace
-identity, with device/inode/generation and mount identity; [fs_struct][kernel-fs]
-is sequence-protected, so require an unchanged even sequence around the capture.
-A racing/unsupported association is incomplete, not the caller's assumed cwd.
-Retain these native identities together with the owned command's existing
-source/worktree/toolchain/input snapshot, actual argv and complete effective-child
-environment fingerprint. The native semantic
-producer adds its own operation IDs when available; Cargo bootstrap must work
-before those IDs exist. Repeated identical invocations remain distinct
-occurrences, and two same-executable invocations with different inputs cannot
-be combined. These are invocation/input observations, not a claim to discover
-every file read by an arbitrary process.
-
-The prepared tuple fixes and qualifies the actual argument/environment byte and
-entry capacities,
-kernel/BTF/ELF layout, pointer width and bpftrace configuration against the
-complete native bootstrap. No accepted bootstrap may contain an over-capacity
-or incomplete command. Source capabilities are not runtime qualification.
-Enable the existing helper-check level2: [native read helpers][bpftrace-ir]
-otherwise suppress some failed reads. Preserve every helper/loss diagnostic
-through the one reader and sink. Missing chunks/attempt links, native loss,
-observer failure, broken output or incomplete drain reject complete-history
-acceptance even when bpftrace or the measured command returns zero.
-
-The same six T011 tests add simultaneous executions of the same executable
-with independently known different source/flag vectors and cwd identities,
-then identical executable/argv/cwd/root context with only effective child
-environment changed after fork. Include duplicate environment names, empty values,
-non-ASCII bytes and dynamic build metadata, with no raw environment values in
-published or diagnostic output. Retain empty/escaped argument controls, changed
-source/input snapshots, immediate exits, failed exec and retry, nonleader exec,
-delayed reading, exact argument/environment boundary capture, deliberate
-over-capacity/truncation, real loss and sink/interruption failures.
-The independent inputs determine each expected argument vector and occurrence;
-test-generated observer events cannot substitute. A perf pre-target failure has
-no executed target event; actual target success/failure has its own observed
-lifetime and input vector. Existing compiler/ccache paths and environment remain
-the native ones.
-
-The standard-tool comparison also examined [Bear's raw event format][bear-events]
-at b2c3e7d0d0ffdd4bc1c81cca1a3b0b5d46049b96: its four fields contain no PID/TID or
-exec-attempt identity, so they cannot resolve the concurrent lifetime join.
-Its [report channel][bear-wire] also trims environment before transmission.
-Adding that separate preload/collector would not repair the selected native
-observer's identity contract. Retain the existing unmodified bpftrace dependency,
-standard helpers, native tracepoints and one shared recording/publication path.
-No new Cargo unit registry, scheduler, recorder, compiler wrapper or kernel
-implementation is introduced.
-
+The bounded parser comparison inspected [strace-graph][strace-graph] (wall-time
+patterns, omitted terminals and a3.5 elapsed scale), [strace-log-merge][strace-merge]
+(wall-time sorting, no lifecycle validation), [stracetools][stracetools-parser]
+(wall-time/now fallback and skipped parse errors), [stracepy][stracepy-parser]
+(resumed timestamps replace starts), [strace-process-tree][strace-tree-parser]
+(absolute floats, skipped orphan resumes and missing signal terminals), and
+[strace-parse.rs][strace-rust-parser] (microsecond scaling of nanosecond fractions
+and no killed-by-signal terminal). None fits this selected stream unchanged.
+These concrete mismatches justify the small existing-reader adapter, not a new
+general parser dependency or execution subsystem.
 
 ### T007: docs/configs, shared QC and CI preparation
 
@@ -970,42 +754,20 @@ measurements remain required. Documentation does not close ai#84.
 [lean-leanc]: https://github.com/leanprover/lean4/blob/97c12b4b3a30da846df0acb6ea9bedffa21428ea/src/Leanc.lean
 
 [cargo-design]: https://github.com/dzackgarza/cargo/blob/ec42565f3ccf8b83a2f9a6719e456982e78a54b0/specs/001-native-build-observations/research.md
-[bpftrace-language]: https://github.com/bpftrace/bpftrace/blob/0e0c5cfcc7b1093b000cb516a121f21cd37a7143/docs/language.md
-[bpftrace-clock]: https://github.com/bpftrace/bpftrace/blob/0e0c5cfcc7b1093b000cb516a121f21cd37a7143/docs/stdlib.md
-[bpftrace-lifecycle]: https://github.com/bpftrace/bpftrace/blob/0e0c5cfcc7b1093b000cb516a121f21cd37a7143/src/bpftrace.cpp
-[bpftrace-cli]: https://github.com/bpftrace/bpftrace/blob/0e0c5cfcc7b1093b000cb516a121f21cd37a7143/man/adoc/bpftrace.adoc
-[kernel-fork]: https://github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/kernel/fork.c
-[kernel-sched]: https://github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/include/trace/events/sched.h
-[kernel-exit]: https://github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/kernel/exit.c
-[kernel-taskstats]: https://github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/kernel/tsacct.c
-[strace-native]: https://github.com/strace/strace/blob/cb7c37fcbd9c41a3a90379ae45dd7d86eddbffb0/src/strace.c
+[strace-native]: https://github.com/strace/strace/blob/v6.8/src/strace.c
 [lakeprof-native]: https://github.com/Kha/lakeprof/blob/4b456daea316fae73974c468e52b9b1807f6007d/lakeprof.py
 [lakeprof-consumer]: https://github.com/leanprover/lean4/blob/97c12b4b3a30da846df0acb6ea9bedffa21428ea/tests/bench/build/README.md
 
-[kernel-exec]: https://github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/fs/exec.c
-[bpftrace-json]: https://github.com/bpftrace/bpftrace/blob/0e0c5cfcc7b1093b000cb516a121f21cd37a7143/src/output/json.cpp
-[python-native-thread]: https://github.com/python/cpython/blob/v3.12.3/Doc/library/threading.rst
-[python-popen]: https://github.com/python/cpython/blob/v3.12.3/Lib/subprocess.py
-[python-fork]: https://github.com/python/cpython/blob/v3.12.3/Modules/_posixsubprocess.c
 
-[kernel-elf]: https://github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/fs/binfmt_elf.c
-[kernel-fs]: https://github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/include/linux/fs_struct.h
-[bpftrace-codegen]: https://github.com/bpftrace/bpftrace/blob/0e0c5cfcc7b1093b000cb516a121f21cd37a7143/src/ast/passes/codegen_llvm.cpp
-[bpftrace-ir]: https://github.com/bpftrace/bpftrace/blob/0e0c5cfcc7b1093b000cb516a121f21cd37a7143/src/ast/irbuilderbpf.cpp
-[bpftrace-events]: https://github.com/bpftrace/bpftrace/blob/0e0c5cfcc7b1093b000cb516a121f21cd37a7143/src/ast/async_event_types.h
-[bear-events]: https://github.com/rizsotto/Bear/blob/b2c3e7d0d0ffdd4bc1c81cca1a3b0b5d46049b96/docs/requirements/input-events-format.md
-[bear-wire]: https://github.com/rizsotto/Bear/blob/b2c3e7d0d0ffdd4bc1c81cca1a3b0b5d46049b96/crates/intercept/src/wire.rs
-
-[python-hashlib]: https://github.com/python/cpython/blob/v3.12.3/Doc/library/hashlib.rst
 [lake-cli]: https://github.com/leanprover/lean4/blob/97c12b4b3a30da846df0acb6ea9bedffa21428ea/src/lake/Lake/CLI/Main.lean
 [lake-env]: https://github.com/leanprover/lean4/blob/97c12b4b3a30da846df0acb6ea9bedffa21428ea/src/lake/Lake/Config/Env.lean
 
-[cargo-build-environment]: https://github.com/rust-lang/cargo/blob/7eba9fe95aa9abbde5f1b15cdb27cc7e7e8d6e4e/src/compiler/custom_build.rs
 
-[execveat-contract]: https://man7.org/linux/man-pages/man2/execveat.2.html
-[kernel-file]: https://github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/include/linux/fs.h
-[kernel-mount]: https://github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/fs/mount.h
-[kernel-iversion]: https://github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/include/linux/iversion.h
-[kernel-multigrain]: https://github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/Documentation/filesystems/multigrain-ts.rst
-[kernel-security-bprm]: https://github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/security/security.c
-[kernel-script]: https://github.com/torvalds/linux/blob/7d0a66e4bb9081d75c82ec4957c50034cb0ea449/fs/binfmt_script.c
+[strace-manual]: https://github.com/strace/strace/blob/v6.8/doc/strace.1.in
+[strace-execve]: https://github.com/strace/strace/blob/v6.8/src/execve.c
+[strace-graph]: https://github.com/strace/strace/blob/v6.8/src/strace-graph
+[strace-merge]: https://github.com/strace/strace/blob/v6.8/doc/strace-log-merge.1.in
+[stracetools-parser]: https://github.com/Alex-XJK/stracetools/blob/5978a73e81fa2d13eb6a992e5348ee1abe9a7001/stracetools/parser.py
+[stracepy-parser]: https://github.com/bmwcarit/stracepy/blob/5db2ddc28bb6c6c507fa94eff8d9ca63fe005f14/stracepy/strace2csv.py
+[strace-tree-parser]: https://github.com/mgedmin/strace-process-tree/blob/c5624648334f5b423dbb1a610239053533f94b7f/strace_process_tree.py
+[strace-rust-parser]: https://github.com/rbtcollins/strace-parse.rs/blob/cefaee7c75e2a0f98bcf9372975807ead70432e4/src/lib.rs
