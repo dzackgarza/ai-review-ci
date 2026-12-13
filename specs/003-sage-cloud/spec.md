@@ -2,7 +2,7 @@
 
 The cross-machine architecture and acceptance criteria live in `~/coordinator/specs/004-shared-storage/spec.md`. This feature owns image publication, launchers and the container’s access to writable projects.
 
-FR1–FR4 describe the deployed image path on bahamut. Their conversion, Dropbox and loopback registry requirements apply only to that path. The target is a single indexed release on GHCR. The [direct GHCR trial](plan.md#direct-ghcr-trial) must preserve release identity, integrity, remote loading and failed update recovery. FR5–FR6 apply to either image source. Workspace implementation is blocked on the parent design's T001 feasibility check.
+FR1–FR4 describe the deployed image path on bahamut. Their conversion, Dropbox and loopback registry requirements apply only to that path. The target is a single indexed release on GHCR. The [direct GHCR trial](plan.md#direct-ghcr-trial) must preserve release identity, integrity, remote loading and failed update recovery. FR5–FR6 apply to either image source.
 
 ## P1. Publish once for both machines
 
@@ -20,7 +20,7 @@ The operator configures system containerd, SOCI with background fetch disabled, 
 
 - FR4. Pull the immutable derivative in the Sage namespace using remote snapshots. Validate the candidate with Sage before replacing the active runtime. Incomplete publication, checkout conflicts or failed startup must leave the previous runtime usable. Repeating the update retains the active snapshot. After promotion remove only the superseded Sage container and its old image reference to release unused snapshots. Preserve unrelated Docker services.
 - FR5. Migrate the writable Sage and research trees and Julia package data into the container workspace. Preserve history, branches, worktrees, uncommitted edits, untracked files and user data. Host tools and container tools must see the same files. Run commands with the host UID and GID and a writable home. Preserve arguments, standard streams, terminal selection, cancellation, exit status, environment forwarding, working directory and Jupyter loopback access on port 8888.
-- FR6. Dropbox stores workspace changes. An off-the-shelf client must propagate them automatically, including uncommitted work. Bound local storage on each host, protect pending writes and reclaim inactive data automatically. Measure containerd, SOCI, registry caches, writable layers, build outputs and former volumes together. Verify active reads and saves remain local during throttling.
+- FR6. Use standard Dropbox desktop selective sync for writable projects. Each selected checkout occupies its full local size and Dropbox propagates changes automatically. Preserve pending writes, edits and results. Limit disposable [local build output](plan.md#runtime) separately. Measure selected folders, containerd, SOCI, registry caches, writable layers, build outputs and former volumes together. Verify active reads and saves remain local during throttling.
 
 Independent test. Run Sage, Pandoc, Lean, Julia and Jupyter through the installed launchers. Check every [host computation](../../SAGE-CONTAINER.md#verified-computations), including GAP, Singular, Macaulay2, Oscar/Hecke, the Sage Julia bridge and the Lake import of Mathlib. Check host file ownership and checkout identity. Exercise failed and successful replacement and repeated update. Inspect old image references, active mounts and database service continuity.
 
@@ -52,7 +52,7 @@ Keep one canonical, attached develop checkout in the container. Fetch the fork's
 
 Expose the shared writable projects under /sage and /repos. The image supplies matching compiled products. Before activation verify that the migrated work matches the original, including ignored user data. Preserve the original until recovery from Dropbox is proven. On failure restore the previous runtime and revision.
 
-Independent test. Edit through the host and the container. Confirm that each sees the other's changes. Recover those changes from Dropbox on the second machine with an empty local cache. Exercise real applications after reboot and during a Dropbox delay. Verify that the former full host checkouts and duplicate builds no longer occupy local storage.
+Independent test. Edit through the host and the container. Confirm each sees the same files. Select the project on a second machine and verify its full state. Verify later edits propagate automatically. Exercise real applications after reboot and during a Dropbox delay. Confirm one replica per selected host, no redundant checkouts and no replication of disposable build output.
 
 Pass PYTHONPATH, MYPYPATH, TMPDIR, SAGE_STARTUP_FILE, SAGE_CATEGORIES_GAP_PACKAGE_DIR, RESEARCH_EXPERIMENTS, RESEARCH_ARCHIVES and RESEARCH_SOURCE to Sage, Python, Jupyter and CAS commands. Document tools inherit exported variables except PATH, HOME, JULIA_DEPOT_PATH, PYTHONNOUSERSITE, PWD, OLDPWD, SHLVL, _, HOSTNAME, USER, LOGNAME, SHELL, DOCKER_HOST, LANG, LANGUAGE and LC_*.
 

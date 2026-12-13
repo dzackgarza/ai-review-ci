@@ -14,7 +14,9 @@ Use the Sage fork's image build to emit compatible gzip layers and the native SO
 
 ## Runtime
 
-Keep the existing launcher names and select the immutable release by digest. The current launcher binds local Docker volume directories. Leave these bindings intact during the image trial. FR5–FR6 require the coordinator's verified T001 design for the writable paths shared by host tools and the container. Preserve Julia data, environment forwarding, process cancellation and port 8888. Verify peer recovery before retiring old storage.
+Keep the existing launcher names and select the immutable release by digest. The installed launcher binds local Docker volume directories. Leave those bindings intact during the image trial. At cutover use standard Dropbox selective sync and bind the real directories under `~/Dropbox/repos/NAME` at `/repos/NAME`. For Sage bind editable directories and `.git` under `/sage` while keeping the release's `.venv` and `builddir`. Link the ordinary host paths into the same selected folders. Reject missing sources. Preserve Julia data, environment forwarding, process cancellation and port 8888. Verify peer recovery before retiring old storage.
+
+Use `~/.cache/sage-build/<release>/<project>/<worktree>/` on each host for reproducible build scratch. Redirect generated subdirectories such as `.lake/build` and Cargo's `target` there inside the container. Preserve edited dependencies and research results in Dropbox. Apply the quota and retirement checks in coordinator T005. CI owns compiler and BuildKit caches. The shared image supplies the prebuilt environment.
 
 ## Acceptance and delivery
 
