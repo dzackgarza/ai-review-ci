@@ -54,6 +54,18 @@ receiving tasks specified below under their actual producer prerequisites.
 6. A native descendant that legitimately survives its root remains durably pending through its actual terminal and capture completion. Each native caller retains its original return, bound where applicable, and cancellation policy; it does not wait for that descendant. Interruption, observer or sink failure retains native outcomes and delivered starts while rejecting incomplete history.
 7. The existing focused and CI callers retain their distinct native signal results, process-group behavior and launch-error handling under the same observation capability. CI receives no new focused timeout or cleanup policy.
 
+### User Story 5 — Select one prepared native Rust case (Priority: P2, after CAS T172)
+
+A contributor uses the existing focused entry to run one exact case from an already prepared native libtest executable. Existing private Rust/CI recipes use the same entry's report-only validation while retaining their own execution policies. The exact public command forms belong to [the canonical consumer contract](../002-qc-contract/spec.md#planned-prepared-libtest-interface-after-the-core-gate).
+
+**Independent acceptance**:
+1. On an independently privately prepared real rustc/libtest fixture, the ordinary focused entry verifies the executable digest, runs one exact native case without preparing its harness or producer, retains the native result/output/context and accepts only one matching nonignored dispatch/terminal with a complete consistent suite/process result. Its registered live native source records actual native case exec_time, separate suite duration and real owned setup/nested observations from first use through the existing reader; dispatch is not a body-start timestamp.
+2. Actual expected/wrong panic, zero/ignored/wrong/multiple selection, malformed/missing/inconsistent report and wrong-digest controls cannot silently pass. The existing lock, timeout, interruption and native outcome behavior remains required.
+3. Before execution, the actual private Rust/CI recipe registers its live native source with the existing reader and records verified source/compiler/harness identity. It then executes under its original policy, retains its native report/status and calls the same validator through report-only mode. That mode rejects execution-only inputs, launches/prepares nothing, creates no observations and never duplicates history; it does not impose the focused bound on private full acceptance.
+4. This complete common capability is independently published after T002/T011 and CAS T172, before Cargo001 T001; its fixture does not require the future Cargo producer or QC T005. All original native suites and the five unchanged non-skipped Cargo jobserver controls remain required at their actual owners.
+
+5. A real latched fixture exposes its dispatch and already-completed owned setup/nested observations before it finishes; the terminal case duration is checked only afterward against native exec_time. Interruption retains available unmatched observations without invented duration. Cargo T001 supplies its existing macro/test-support attachments before the first affected case; later QC T005 cannot supply missing earlier observations.
+
 ### Edge Cases
 
 - Two dirty input states at the same base revision remain distinguishable, as do concurrent invocations and repeated execution of the same operation.
@@ -123,6 +135,8 @@ receiving tasks specified below under their actual producer prerequisites.
 
 - **FR-011** When a feedback loop becomes slow, use its retained measurements to build the existing triage table before optimizing: operation, cost per call, actual multiplicative factors, aggregate cost, priority, proposed remedy and remaining measured cost. Account for calls, examples, fixtures and repetitions; address measured dominant or compounding costs and compare the same relevant workload after the repair. This carries forward the [standing timing-triage policy][timing-policy] and adds no new runtime threshold.
 
+- **FR-012** The existing focused entry MUST provide the prepared-libtest execution and mutually exclusive report-only interface specified by the canonical consumer contract. It MUST bind the actual prepared executable to its expected digest, use one literal full native case name, and require one matching nonignored native dispatch/terminal plus consistent suite/process outcome. Missing, malformed, mismatched, ignored-only or empty selection MUST NOT pass; native expected-panic classification and native results remain authoritative. Public execution retains its original policies and performs no harness/producer preparation. The same public report-validation interface MUST be used by existing private Rust/CI acceptance without replacing that owner's execution policy; report-only mode MUST reject execution-only inputs and launch/prepare nothing. Public and private execution MUST attach the same live native source before invocation, record actual case exec_time separately from dispatch/suite duration and include real owned setup/nested observations from first use. The pure report-only check MUST NOT create or duplicate history; absent terminal observations MUST NOT acquire invented durations. Actual Cargo test-support attachment precedes its first affected case and does not wait for QC T005.
+
 ### Key Entities
 
 - **Feedback run:** one focused, hook, CI or explicitly prepared invocation, with its caller, source/input and environment context and actual native outcome.
@@ -137,6 +151,8 @@ receiving tasks specified below under their actual producer prerequisites.
 
 - **SC-003** A contributor in a fresh checkout can recover and compare every required finalized observation from the published fixture runs, with source/input/environment identity and actual native outcomes.
 - **SC-004** The complete caller matrix distinguishes actual execution, prepared reuse, interruption and recording failure without changing native selectors, capture, process bounds or hook/CI tiers.
+
+- **SC-005** The complete real prepared-libtest fixture matrix and actual private Rust/CI reuse pass before Cargo001 T001 consumes the published T012 capability, with the same exact native result, actual first-use case/fixture/nested history and shared caller context, interrupted-run evidence without fabricated time, and no future Cargo dependency.
 
 ## Open decisions
 
@@ -154,7 +170,7 @@ this feature remains this repository's one feedback-loop/timing specification.
 All tasks in [tasks.md](tasks.md) depend on `ai` feature000 T001's complete
 shared contract and their actual local prerequisites. Independent feedback work
 follows those dependencies. Producers required by the core precede [T172][cas-gate];
-complete T011 precedes native Lean bootstrap; Cargo and the resulting Rust/full-profile closure follow T172.
+complete T011 precedes native Lean bootstrap; QC T012, Cargo and the resulting Rust/full-profile closure follow T172.
 T009, after T001/T002/T003/T006/T008, supplies the complete shared publication
 interface and selected Lean/Lake plus Python/Sage/libgap coverage before the first
 core feedback invocation. Contract001 T036 owns actual local adoption on its
@@ -165,7 +181,7 @@ invocation; contract001 T003 and leaves000 T001 retain their later full integrat
 fixtures, constructors/maps, returned-map continuations and nested service work.
 QC T002 publishes its complete common recording/reading/durable-publication base
 independently of profile adapters; the separate native source bootstrap consumes it.
-Producer fixtures use actual native operations independently of future core implementations. T010 retains all T001–T009, T011 and the complete profile matrix;
+Producer fixtures use actual native operations independently of future core implementations. T010 retains all T001–T009, T011/T012 and the complete profile matrix;
 unselected Bun/Rust/docs-only adapters do not block T009 or the core mechanism.
 
 | Owner | Responsibility |
@@ -174,9 +190,10 @@ unselected Bun/Rust/docs-only adapters do not block T009 or the core mechanism.
 | Separate `ai-review-ci` implementer, T001/T002/T003/T006/T008/T009 | Publish the complete shared durability mechanism and actual first-core profile capability |
 | Separate `lean4` implementer, [feature001 T001–T007][native-tasks] | Consume the independently published QC T002 base and complete T011 observer, perform the supported recorded source bootstrap and publish the complete tested native observation interface/archive before QC T006; T008 qualifies notebook compiler lines before their own uses |
 | Separate `ai-review-ci` implementer, T011 | After QC T002, publish the complete native process-observation adapter and its caller qualification before native Lean T001, then reuse it for Cargo T001 after CAS T172; use the shared recorder, reader and publication interface |
-| Separate `cargo` implementer, [feature001 T001–T005][cargo-tasks] | Start after QC T002, T011 and CAS T172; publish its complete tested native lifecycle/delivery release before QC T005 |
+| Separate `ai-review-ci` implementer, T012 | After T002/T011 and CAS T172, independently qualify and publish the complete prepared-libtest execution/report-validation interface before Cargo001 T001; no future Cargo producer is needed |
+| Separate `cargo` implementer, [feature001 T001–T005][cargo-tasks] | Start after QC T002, T011, T012 and CAS T172; publish its complete tested native lifecycle/delivery release before QC T005 |
 | Separate contract001 T036, leaves089 T001, formal010 T001 and cas001 T160 local-adoption implementers | Adopt the exact release before their own first setup/build/check. T036 on existing T022 precedes contract001 T001/T002 and contract002 T001/T007; contract001 T003 and leaves000 T001 retain later complete harness/adapter acceptance. No consumer supplies the producer's fixtures |
-| Separate `ai-review-ci` implementer, all T001–T011 | Complete every remaining profile and the entire original caller-tested matrix |
+| Separate `ai-review-ci` implementer, all T001–T012 | Complete every remaining profile and the entire original caller-tested matrix |
 | Separate `ai` implementer, [feature000 T002–T003][ai-tasks] | Integrate its own recipes and finalize coherent shared delivery |
 | Separate `lean-cas-dsl-leaves` implementer, [feature000 T003][leaves-tasks] | Consume the exact published capability for original FR-007 |
 | Separate `lean-cas-dsl-leaf-contracts` implementer, [feature001 T035][contract-tasks] | Integrate the shared recorder and normalized publication after its existing T003 harness; preserve raw capture separately |
