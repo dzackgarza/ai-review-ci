@@ -468,8 +468,9 @@ maps timeout/keyboard interruption to124/130, kills that existing process group
 in finally and waits again. At that same boundary select strace's standard
 `-DD -f --relative-timestamps=ns` mode and send its single ordered observation
 stream through an inherited pipe to T002's existing reader. Keep the original
-native working directory, environment, arguments, output descriptors and inherited
-native jobserver descriptors. The private exec-only bootstrap below preserves
+native working directory, environment, arguments and standard descriptors under
+the original close_fds command contract. Native jobserver inheritance inside the
+subsequent process tree stays with its existing native launchers. The private exec-only bootstrap below preserves
 the existing initial-launch exception contract as well as normal native results.
 The selected process filter is `%process,chdir,fchdir`, with standard `-y` file
 descriptor path decoding for actual directory changes. Start qualification with
@@ -555,8 +556,9 @@ unexpected failure after stderr restoration restores that diagnostic descriptor
 and re-raises, preserving the actual failure. Only the actual os.execvpe OSError
 uses the numeric native-error notification above. Standard os.close, os.dup2 and
 os.set_inheritable supply these operations. Every observer-owned target-side
-descriptor is closed before or by successful exec; native inherited descriptors
-remain unchanged. A native program or descendant cannot retain or write the
+descriptor is closed before or by successful exec. The initial native descriptors
+are exactly those admitted by the original command owner, as fixed below; actual
+native descendant descriptor inheritance remains unchanged. A native program or descendant cannot retain or write the
 private trace transport.
 
 After Popen, the parent closes its copies of all private write ends, retaining
@@ -570,15 +572,66 @@ private channels after the existing cleanup. Error-pipe EOF alone is not proof
 of target execution; the tracer may retain a copy, and the actual successful
 exec observation identifies the target body.
 
-An independent enabled/disabled probe matched the actual native descriptor set
-(including two deliberately inherited native pipe descriptors), merged native
-stdout/stderr and native result exactly. The target had no private writer. The
-same corrected bootstrap preserved the direct missing-executable exception and
-SIGPIPE result. Controlled observer-output-open and bootstrap-initialization
-failures left native output empty, produced separate diagnostics and drained
-all channels. These five source/capability cases are in the current native run's
-artifacts/exec-bootstrap-descriptor-facts/results.json; implementation and the
-complete admission controls remain due.
+#### Actual initial boundary and native descendant ownership
+
+The [original focused owner][focused-owner] and [original CI ingress][triage-owner]
+launch with Python's [close_fds=True, pass_fds=() defaults][python-launch-defaults].
+Neither exposes a caller-supplied descriptor-list API. Preserve that exact boundary:
+the observer's Popen also closes nonstandard caller descriptors, and its pass_fds
+contains only the private observation/error transport descriptors. The bootstrap
+removes those descriptors before the original target exec as specified above.
+Do not add inheritance of arbitrary caller descriptors to this existing API.
+
+This fixes the tracer side too. In the [selected strace source][strace-native],
+startup_child forks at1743; the tracer branch calls redirect_standard_fds at1844.
+That helper replaces its descriptors0 and1 with /dev/null and retains stderr2,
+which is already the separate observer diagnostic pipe. Since the original QC
+boundary admits no native descriptor above2, the tracer retains no native pipe
+endpoint or native jobserver token endpoint. Its remaining descriptors belong
+to observation. The native target keeps its original standard descriptors.
+
+Put the one observer outside the selected configure/build/test/direct-entry
+process tree. Native entries and nested CTest/Lake/helper calls attach their
+semantic events through T002's existing inherited run/parent/context ingress;
+they never start another tracer or route native child creation through a new
+Python launcher. A Make, Cargo or test process creates its own jobserver and
+other pipes after the tracer fork. Those descriptors are inherited only within
+the actual native process tree; they are absent from the tracer's descriptor
+table. Their original native closure, EOF, SIGPIPE, jobserver sharing and
+process-group cleanup therefore remain under the same native owners.
+
+This requirement includes real descriptor-bearing native children. Preserve
+[Lean's '+' recursive Make recipes][lean-jobserver-native] and the existing
+current-shell [with_env entry][lean-test-env-native]. Cargo's
+[global jobserver acquisition][cargo-jobserver-owner] and
+[child process builder][cargo-child-command] really use inherited descriptors;
+retain those implementations and their native launch/configuration unchanged.
+The existing [Cargo controls][cargo-jobserver-tests] jobserver_exists,
+external_subcommand_inherits_jobserver, runner_inherits_jobserver,
+makes_jobserver_used and jobserver_and_j remain mandatory under the outer
+observer, with their original selection, inputs, expectations and results.
+The selected Lean owner also qualifies its actual recursive parallel build.
+
+The previous proposal passed additional native descriptors into the *initial*
+strace invocation; its descriptor-set check did not prove lifetime preservation.
+The independent review correctly demonstrated that strace retains such a pipe
+writer and prevents EOF. Retain that failure as a regression against adding
+that extra launch API. The corrected integration preserves the actual original
+root closure rule and moves no native descendant into that closing boundary.
+It adds neither a descriptor-transfer protocol nor a release/acknowledgment
+barrier. No actual native jobserver workload is removed or reclassified.
+
+The source/capability checks in the current run's
+artifacts/existing-ingress-native-pipe-facts/results.json exercise that concrete
+placement. The same EOF-sensitive body inherits a pipe opened in the observed
+native tree, closes its writer and receives EOF with the original output and
+exit0. A real GNU Make4.3 -j2 recursive '+' recipe acquires and returns the
+actual native jobserver token, with identical output/exit0 and drained channels.
+A deliberately inheritable descriptor opened outside the original QC boundary
+is closed in both direct and observed calls, producing the same native EBADF
+result; the adapter does not silently add a new inherited input. Earlier actual
+launch-error, signal, target-side isolation and diagnostic-separation controls
+remain required. Complete native qualification and implementation remain due.
 
 #### Observations and clocks
 
@@ -719,6 +772,10 @@ implementation. They use actual prepared commands and independent known inputs:
    trace/error/diagnostic descriptor survives target exec. Exercise early observer
    admission, bootstrap initialization and original native launch failure, with
    separate diagnostics and complete channel closure.
+   Preserve the original root close_fds rule and qualify the EOF-sensitive body
+   with pipes inherited inside the native tree. Run actual recursive Make
+   jobserver participation and the original Cargo jobserver controls under one
+   outer observer; no nested launcher/tracer may alter their descriptors.
 
 The exact focused route remains `just test-file tests/test_focused_test.py CASE`
 for each selector. Explicit preparation and the existing full CI tier additionally
@@ -908,3 +965,10 @@ measurements remain required. Documentation does not close ai#84.
 [python-popen]: https://github.com/python/cpython/blob/v3.12.3/Lib/subprocess.py#L1848-L1958
 [python-popen-signals]: https://github.com/python/cpython/blob/v3.12.3/Lib/subprocess.py#L1760-L1768
 [cargo-build-environment]: https://doc.rust-lang.org/cargo/reference/environment-variables.html#environment-variables-cargo-sets-for-build-scripts
+
+[python-launch-defaults]: https://github.com/python/cpython/blob/v3.12.3/Lib/subprocess.py#L807-L814
+[lean-jobserver-native]: https://github.com/leanprover/lean4/blob/97c12b4b3a30da846df0acb6ea9bedffa21428ea/src/stdlib.make.in#L64-L103
+[lean-test-env-native]: https://github.com/leanprover/lean4/blob/97c12b4b3a30da846df0acb6ea9bedffa21428ea/tests/with_env.sh.in
+[cargo-jobserver-owner]: https://github.com/dzackgarza/cargo/blob/7eba9fe95aa9abbde5f1b15cdb27cc7e7e8d6e4e/src/context/mod.rs#L249-L291
+[cargo-child-command]: https://github.com/dzackgarza/cargo/blob/7eba9fe95aa9abbde5f1b15cdb27cc7e7e8d6e4e/crates/cargo-util/src/process_builder.rs#L219-L225
+[cargo-jobserver-tests]: https://github.com/dzackgarza/cargo/blob/7eba9fe95aa9abbde5f1b15cdb27cc7e7e8d6e4e/tests/testsuite/jobserver.rs
