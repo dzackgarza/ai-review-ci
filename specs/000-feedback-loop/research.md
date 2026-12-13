@@ -417,13 +417,13 @@ T003 completes checked incremental delivery; T004 qualifies the combined complet
 producer; T005 publishes its tested source/interface/archive. The complete
 T001–T004 implementation and native-control acceptance is one bootstrap/producer
 unit. Its first command requires CAS T172 and the already independently published
-QC T002 interface and complete T011 adapter. Its ordinary source bootstrap records
+QC T002 interface, complete T011 adapter and complete T012 prepared-libtest entry. Its ordinary source bootstrap records
 actual compiler/build-script observed lifetimes, relevant native inputs and exits/signals
 without claiming the future in-process Cargo-unit producer already exists.
 
 The shared observer follows published QC T002 → complete QC T011 → native
 Lean T001–T007 → QC T006/T009 → CAS T172. Cargo's separate chain is
-{CAS T172, published QC T002, complete QC T011} → Cargo T001–T004 →
+{CAS T172, published QC T002, complete QC T011} → complete QC T012 → Cargo T001–T004 →
 Cargo T005 → QC T005. Cargo publication never waits for its QC profile consumer.
 The Cargo producer and Rust profile stay after the demonstrated mathematical core;
 the same complete process observer is required before the selected Lean bootstrap.
@@ -447,8 +447,8 @@ commands. It does not impose a general operating-system execution audit.
 
 The independently complete T002 command/native-event interface publishes first.
 Complete T011 then precedes native Lean T001–T007, QC T006/T009 and CAS T160–T172.
-Cargo T001–T004 consumes the same releases after CAS T172; Cargo T005 then feeds
-QC T005. Full T010 still includes every original profile. T011 contains no
+Cargo T001–T004 consumes the same releases plus complete T012 after CAS T172; Cargo T005 then feeds
+QC T005. Full T010 still includes T012 and every original profile. T011 contains no
 substantive mathematics and cannot be released as an unfinished bootstrap shim.
 
 #### Supported tool and existing execution owner
@@ -1002,14 +1002,14 @@ core002 T007; leaves000 T001 completes its adapter after the first compatible
 [timing graph][graph] records these acyclic dependencies.
 
 T004/T005/T007 complete the remaining profiles through the same shared publication
-interface, consuming the same complete T011 native observer. T010 retains the
+interface, consuming the same complete T011 native observer and, for Rust, complete T012 prepared native selection. T010 retains T012 and the
 entire current profile/work-kind matrix, failed,
 interrupted and concurrent runs, source/input comparison and fresh-checkout durability.
 Its full release feeds AI000 T002–T003, leaves000 T003 and contract
 [feature001 T035][contract-tasks] after T003's full harness reuses T036's first adoption, governed by the
 contract repository's sole feedback specification. Cas T056 consumes both complete
 integrations. No producer required to complete T172 may depend on T172. Cargo T001
-and the resulting Rust/full-profile closure follow T172; complete T011 precedes
+and its QC T012 prerequisite and resulting Rust/full-profile closure follow T172; complete T011 precedes
 native Lean001 because that selected build needs actual descendant observation.
 No unselected adapter becomes
 an accidental core prerequisite. No original all-profile obligation is omitted or marked complete.
@@ -1120,3 +1120,43 @@ measurements remain required. Documentation does not close ai#84.
 [cargo-jobserver-tests]: https://github.com/dzackgarza/cargo/blob/7eba9fe95aa9abbde5f1b15cdb27cc7e7e8d6e4e/tests/testsuite/jobserver.rs
 
 [lean-process-spawn]: https://github.com/leanprover/lean4/blob/97c12b4b3a30da846df0acb6ea9bedffa21428ea/tests/elab/ProcessSpawn.lean
+
+## T012 design: prepared libtest through the existing public focused entry
+
+### Actual source and user-facing need
+
+The current shared runner at focused_test.py blob `da24de2401b09f9c5bb089e22759fc7438dc5974` exposes only bun, pytest, mocha, vitest, playwright and node-script; its `--launcher` belongs to prepared Mocha. Its existing file checks admit Python or JavaScript/TypeScript according to those modes. It has no prepared native Rust entry. The existing `run_logged` owns the focused process bound, retained output and native outcome; the later report checks already reject missing or empty native reports. Extend those actual owners.
+
+The receiving Cargo plan at `117b56394b63c7710981451087add51c6727f329`, [feature001 tasks](https://github.com/dzackgarza/cargo/blob/117b56394b63c7710981451087add51c6727f329/specs/001-native-build-observations/tasks.md), now assigns actual compiler-artifact harness discovery, fixed native selectors and verified archive consumers. This is a local task-bearing candidate awaiting publication, not an existing product capability. Its independent plan review `1fe7fe9e` identified the earlier false prepared-entry assumption. Its native source evidence is `f751bd70/cargo-plan1-native-harness-source-evidence.json` (SHA256 `8be42fee4c284091ba80af5ec6afffc45de3e3158af90625aa252ec990a67a49`). The compiled harness can embed its Cargo fixture path, nightly eligibility and temporary-root configuration; the outer driver is insufficient identity evidence. Cargo owns preparation and those bindings; the common focused owner must accept the actual prepared executable.
+
+An ordinary developer prepares the native harness through its private owner, then names one exact native case through the existing shared focused entry. The entry runs that existing binary once, preserves the native result and complete output, and records the actual caller/context. A private Cargo qualification command can use the same native-report validation after its own execution without acquiring a new focused timeout or execution policy. Neither interaction asks the developer to run another scheduler, recompile inside the focused command, or manually reconstruct a report.
+
+Primary native authority is [the Rust compiler test-harness documentation](https://doc.rust-lang.org/rustc/tests/): `rustc --test` builds an executable linked to libtest; `--exact` matches the complete native test name. Native JSON is line-delimited and its reporter and `--report-time` require `-Z unstable-options`. Qualify the already declared dated nightly compiler tuple independently; do not infer compatibility from another compiler/channel or use a stable-channel override as qualification. The native report is stdout output; deprecated `--logfile` is not the selected JSON-report contract.
+
+### Selected public interface and ownership
+
+T012 extends the existing installed `ai-test-focus` entry with one native mode, rather than adding a new command or Cargo-specific dispatcher:
+
+`ai-test-focus --runner libtest --file <repo-local.rs> --case <literal-native-name> --prepared-executable <absolute-binary> --prepared-executable-sha256 <expected-digest>`
+
+The source file remains literal existing caller-repository provenance and is not advertised as a native file filter. Exactly one nonempty literal case and an existing digest-matching prepared executable are required. Pass the name as one native argument with `--exact` and the qualified native JSON/time options. Reject incompatible current-runner options; retain the existing caller lock, focused default60s bound, full native output, native status, timeout/interrupt behavior and cleanup owner. Preparation, build and installation of the harness or producer are absent from this entry. A selected native case's intrinsic fixture operation is not hidden harness preparation; the five Cargo jobserver build/install controls stay under their post-core private preparation/CI owner and governed budgets.
+
+A single pure report validator in the same existing module consumes the retained native stream and actual native status. It requires exactly one matching nonignored native start and terminal plus a complete consistent native suite/process outcome. Native expected-panic and wrong-panic classifications remain authoritative. Missing/malformed or inconsistent events, no case, multiple cases, another case and ignored-only output cannot establish successful focused execution. Preserve native reporter data separately from QC-owned log header/footer metadata, using the existing output/record ownership; no second general parser, test registry or store is introduced.
+
+The same installed entry exposes a mutually exclusive report-only mode:
+
+`ai-test-focus --runner libtest --file <repo-local.rs> --case <literal-native-name> --check-libtest-report <captured-native-report> --native-status <actual-status>`
+
+This mode rejects execution-only inputs and performs no preparation or process launch. It uses the identical pure validator, signals invalid/incomplete selection or native failure, and does not replace the native result already retained in the caller's existing evidence. Existing private Rust/CI acceptance executes its own command under its own native policy, records its actual report/status and verified source/compiler/harness identity, and invokes this report-only entry. It is not required to import a Python package from an isolated tool environment or inherit the focused60s policy. Public and private users therefore share the report contract without sharing inappropriate execution policy.
+
+### Alternatives compared
+
+A bare prepared harness already supports native exact selection but does not implement this repository's shared lock, logs, context and selected-result validation. A Cargo-specific wrapper would duplicate those existing shared owners. Using ordinary `cargo test` as the focused entry would permit harness preparation in the focused invocation and would not prove which compiled executable its fixtures exercise. Keep Cargo's ordinary complete native suite at its existing private/CI boundary.
+
+[cargo2junit0.1.15](https://docs.rs/crate/cargo2junit/0.1.15/source/README.md) is an existing JSON-to-JUnit command; its published package [is not a library](https://docs.rs/crate/cargo2junit/0.1.15). It is appropriate for report conversion. That conversion alone does not supply the requested prepared-executable identity, expected exact case, native status agreement or native start/terminal qualification; these remain this entry's acceptance obligations. Converting first would still require native lifecycle validation for the shared history and an additional prepared conversion command. Retain the actual native JSON, use the standard JSON decoder, and keep this bounded validation beside the existing JUnit/native result checks. This is a selected integration design, not a new reporting framework or a claim that a converter is generally unsuitable.
+
+### Independent qualification and dependency order
+
+A small real Rust libtest fixture, privately prepared with the declared compiler using `rustc --test`, qualifies this entire interface independently of Cargo's future producer. Complete controls cover exact pass/fail, expected/wrong panic, ignored/zero/wrong/multiple selections, literal metacharacter negative selection, malformed/missing/inconsistent reports, correct/wrong digest, timeout/signal, lock behavior, absence of preparation inside focused execution, report-only option rejection and absence of launch, and real private Rust/CI reuse under its original policy. Retain every complete native suite and all five unchanged non-skipped Cargo jobserver controls at their assigned owners. The focused fixture does not close that later full qualification.
+
+The separately allocated QC implementer publishes complete T012 after published QC T002/T011 and CAS T172, before the separate Cargo001 T001 implementer begins. Cargo T001–T004 then completes its whole producer unit; Cargo T005 publishes the tested release; QC T005 consumes it; full QC T010 retains T012 and every original profile/work-kind obligation. Neither future Cargo nor QC T005 is needed to qualify T012. The first-core T009 capability and CAS T172 have no dependency on T012. The governing AI spec/research/graph and actual receiving Cargo task source must reflect this independently accepted decision before full planning delivery.
