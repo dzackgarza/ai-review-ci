@@ -17,7 +17,7 @@
 - [x] FR-001–FR-010 and SC-001–SC-002 retain their original requirements; FR-011 states the existing sourced timing-triage procedure.
 - [x] Requirements and success criteria have observable independent outcomes.
 - [x] Every user story has independent acceptance; complete constituent work and fresh-checkout retention remain required.
-- [x] Dirty inputs, concurrency, interruption, reuse, legacy context, recording failure and publication cuts are explicit.
+- [x] Dirty inputs, actual selected child-environment fingerprints/presence (unset distinct from empty), raw-value exclusion including parse failures, concurrency, interruption, reuse, legacy context, recording failure and publication cuts are explicit.
 - [x] The original 60-second focused bound is preserved; no new product performance target is introduced.
 - [x] Native runners, process outcomes, capture and hook/CI tiers retain their existing authority.
 - [x] Complete T011 follows T002 and precedes native Lean bootstrap and first core use. Cargo and remaining Rust/full-profile closure follow CAS T172; every actual local first-use adoption has a receiving owner.

@@ -48,7 +48,7 @@ receiving tasks specified below under their actual producer prerequisites.
 1. After an authorized publication, a contributor uses a fresh checkout to read the same complete finalized run and child records, compare matched operations across source/input revisions and identify actual preparation, fixture, build and computation costs.
 2. Failed, interrupted and concurrent runs retain their actual distinct identities, starts and outcomes. Reused work is identified as reuse; missing observations are diagnosed without fabricated durations. Later publication-hook events remain durable pending records.
 
-3. Real nested build and test commands retain their own measured intervals and outcomes. Independently varied source, flags, target, working directory and relevant prepared environment inputs remain associated with the correct actual invocation. This includes distinct child inputs for identical arguments and working directories before a future native producer exists. Initial original-executable launch failures preserve their native exception subclass, errno and filename, separately from a genuine target exit and observation failure.
+3. Real nested build and test commands retain their own measured intervals and outcomes. Independently varied source, flags, target, working directory and relevant prepared environment inputs remain associated with the correct actual invocation. This includes independently varied actual child-environment inputs for identical arguments and working directories before a future native producer exists. Declared selected inputs retain their correct presence and value fingerprints, distinguishing unset from empty. Raw environment values captured by observation are absent from persisted records, evidence attachments and observer/normalizer diagnostics, including an independently exercised parse-failure path. Initial original-executable launch failures preserve their native exception subclass, errno and filename, separately from a genuine target exit and observation failure.
 4. A failed native exec retains its requested command, context and actual error without inventing a target body. An actual successful target has its own observed interval and native result.
 5. Concurrent and repeated commands retain distinct occurrences and actual descendant associations. Delayed reading preserves the captured observation clock and intervals; reader receipt is not the measured command time.
 6. A native descendant that legitimately survives its root remains durably pending through its actual terminal and capture completion. Each native caller retains its original return, bound where applicable, and cancellation policy; it does not wait for that descendant. Interruption, observer or sink failure retains native outcomes and delivered starts while rejecting incomplete history.
@@ -80,6 +80,10 @@ receiving tasks specified below under their actual producer prerequisites.
 - **FR-007** Each record MUST preserve run and child identities, caller revision
   and dirty input state, environment/tool versions, command or native operation
   identity, relevant input identity, actual duration, result and interruption.
+  Declared relevant environment inputs MUST come from the actual child invocation.
+  Their selected-input fingerprints and presence information MUST distinguish
+  unset from empty. Raw environment values captured by observation MUST NOT enter
+  persisted records, evidence attachments or diagnostics, including parse failures.
   Missing child records MUST be diagnosed without inventing durations.
   Actual descendant commands MUST retain their observed start/end meanings,
   command and relevant native input/context, causal association and native
