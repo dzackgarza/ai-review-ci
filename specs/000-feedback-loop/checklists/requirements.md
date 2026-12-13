@@ -6,7 +6,7 @@
 
 ## Content Quality
 
-- [x] Observable run, record, publication and failure behavior is specified; implementation choices remain in the accepted research and plan.
+- [x] Observable run, record, publication and failure behavior is specified; implementation choices remain in the accepted research and the prepared technical plan.
 - [x] User scenarios describe the developer's existing focused, hook and history-comparison flows.
 - [x] Existing public commands, native profiles and repository paths are retained as actual interface constraints.
 - [x] All mandatory template sections are present, including edge cases, entities, success criteria and assumptions.
@@ -25,9 +25,9 @@
 
 ## Feature Readiness
 
-- [x] The complete specification is checked against accepted independent design review `abd453d2` on candidate `4c5e9148e54533ba9dfc4ddbddc29acd4d81fdc3`, request `.specify/workflows/runs/6a595422/reviews/7d8dc8d05b3f448293bf1e5a879cd866`. Its actual-executable, lifetime, input/environment and core-first producer obligations are retained. Independent specification review remains required.
+- [x] The complete specification is checked against accepted independent design review `a35afdd2` on candidate `a80f36ad9e271b23d1347e660e9e7f46bee07ddf`, request `.specify/workflows/runs/d1d9680d/reviews/dbdddd080bd049168c902186b0263e51`. Its distinct focused/CI execution owners, pending reader lifetime, actual constituent input/context and core-first producer obligations are retained. Independent specification review remains required.
 - [x] Complete command/native-event recording, native-source qualification and every remaining profile obligation are retained.
-- [x] Specification repair for review `6c267f42` / SPC-01 explicitly preserves ordered binary-handler/interpreter/image roles, separate attempted and committed inputs including failed execs, positive native-identity reuse versus invalid logical aliasing, and complete observation/drain of descendants outliving the root. User Story4 scenarios3–6 fix the observable acceptance using the existing T011 controls.
+- [x] The PD04/PD05 design correction preserves actual full constituent measurements, native input/context, outcomes and interruption while removing unsupported BPF and planner-added exec/loader forensics. User Story4 scenarios3–7 and FR007 describe the workload; research.md fixes the supported existing-command integration and full native controls.
 - [x] Planning and source checks do not claim implementation, benchmark or runtime completion.
 - [x] Native independent specification and plan review remain required.
 
