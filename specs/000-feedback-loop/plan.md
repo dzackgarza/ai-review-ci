@@ -8,7 +8,7 @@ ai#84 through the existing timing owner. This is not a second feedback spec.
 
 ## Technical Context
 
-Python and the existing native profile runtimes remain the implementation languages; exact versions are the prepared project/profile tuples fixed in research.md and the receiving owners. Dependencies reuse the established OpenTelemetry Python SDK, each native runner and the selected unmodified bpftrace adapter for T011. Storage remains one run-owned JSONL file plus ordinary tracked publication. Tests use the existing fixture-caller pytest owners and native profile conformance. The initial native Linux kernel/BTF/capability tuple is explicitly qualified by T011; this adds no unsupported-platform coverage claim. No new performance, load or scale target is stated; preserve the existing focused bound and gate tiers.
+Python and the existing native profile runtimes remain the implementation languages; exact versions are the prepared project/profile tuples fixed in research.md and the receiving owners. Dependencies reuse the established OpenTelemetry Python SDK, each native runner and the selected unmodified strace6.8 adapter for T011. Storage remains one run-owned JSONL file plus ordinary tracked publication. Tests use the existing fixture-caller pytest owners and native profile conformance. The actual prepared Linux/strace/Python tuple is explicitly qualified by T011; this adds no unsupported-platform coverage claim. No new performance, load or scale target is stated; preserve the existing focused bound and gate tiers.
 
 ## Constitution Check
 
@@ -62,8 +62,9 @@ or CI boundary, never in focused or hook tiers.
 ## Concrete native producers and bootstrap
 
 T002 first publishes the complete common command/native-event recorder, context,
-reader and ordinary durable publication interface independently of T003/T006/T009.
-The separately allocated [lean4 feature001 implementer][native-tasks] consumes that
+reader and ordinary durable publication interface independently of T003/T006/T009. Its same pending-history reader/writer can own
+a run beyond native caller return; the consumer neither replaces that owner nor
+adds a recording store. The separately allocated [lean4 feature001 implementer][native-tasks] consumes that
 base and complete QC T011 for the supported non-Lake T001 bootstrap. T002–T005
 form one complete assignable producer unit at actual execution, monitor and action
 owners; every Lake/TOML/focused entry requires the combined candidate. No constituent
@@ -76,7 +77,7 @@ interface with acknowledged starts at owned root/native-semantic invocations and
 complete T011 asynchronous descendant observations, without per-child durable barriers, preserving compiler identity, flags,
 Make jobserver descriptors and native results. Required interrupted constituent starts
 cannot depend on completion-only CMake snippets or unchecked ingestion/deletion.
-The existing T011 probe also records the ordered original/intermediate binary-handler inputs, kernel-opened script/ELF interpreters and successful resolved image at the source-backed exec/BTF boundaries, with exact attempt roles and observed file/version fields. Attempted and committed argument/environment inputs remain separate, including failed attempts. Common prepared binary/toolchain/source context remains separate evidence; metadata is not a content digest. The same six native controls cover the descriptor42 counterexample, aliases, replacement, changed versions and interpreter chains.
+T011 uses standard strace6.8 -DD follow-forks at each existing native execution boundary. The shared observation adapter supplies only prepared argv/private descriptors and the common context/reader/publication interface. run_logged retains its Popen/new-session/bounded-wait/killpg/124/130/143 policy; ci-triage.run retains its subprocess.run, inherited stdin/cwd/group, no focused timeout or added cleanup, raw-15 and existing OSError-to-log/127 handling. Their actual merged native log policies are restored by the same exec-only bootstrap. One outer observer encloses a selected tree; nested entries use inherited observation context. It preserves the original root close_fds/no-native-pass_fds contract, passing only private observer descriptors and keeping observer diagnostics separate. One observer encloses the native tree; nested entries attach semantic events through the inherited common context and retain their native launchers and actual jobserver/pipe inheritance. Its single ordered relative-monotonic stream is normalized by the existing reader; native in-process work retains its own hooks. Actual command/source/target/flags/directory and selected per-child environment inputs identify the workload, including child changes before the future native producers exist; standard -v -xx decoding stays in the private pipe and only selected context fingerprints survive persistence. The private exec-only bootstrap delegates actual PATH/exec behavior to os.execvpe and restores the existing Popen signal defaults and preserves initial target-launch exceptions through a standard close-on-exec error pipe; it closes all observer-owned target-side descriptors and separates observer diagnostics while restoring the original native output policy. It adds no runner, scheduler or cancellation owner. The same T002 run-owned reader/normalizer and single JSONL writer run outside the native command group, draining trace/diagnostic channels independently. Native caller return retains its original wait/status/killpg boundary and never joins the reader. Legitimately surviving descendants remain durably pending until their actual terminal and capture closure; reader/sink failure leaves incomplete history. The parent alone decodes the bounded atomic errno record after root reap, without waiting for tracer-held error-pipe EOF; empty data never certifies target exec. The reader owns no native output/pipe endpoint and no native scheduling or cancellation. Missing or truncated relevant observations fail complete-history acceptance separately from native outcomes. The six source-fixed controls include both actual command owners and prepared EOF/GNU Make checks; real CMake/compiler builds remain in preparation/full CI. Every original Cargo jobserver build/install control remains mandatory unchanged at post-T172 Cargo T004/QC T005, and cannot become a pre-core focused prerequisite. These actual native qualifications replace the former unsupported BPF and author-added exec/loader-forensic requirements.
 The source owner fixes the actual configure/compile/link/custom/nested-Make attachment
 points and complete controls. No second recorder, replacement scheduler or source edit
 to a bootstrap compiler supplies this boundary; an unbuilt observer is not its own input.
@@ -93,7 +94,7 @@ after QC T002, the complete T011 process-observer publication and CAS T172. Its
 complete assignable T001–T004 producer unit extends existing all-result unit lifecycle
 and checked incremental delivery and proves the combined native controls. T005 then
 publishes the tested source/tag/archive before QC T005. The actual source and published nightly tuple are
-fixed in research.md. T011 qualifies and publishes the standard Linux descendant-process observation adapter at T002's existing command/native-event boundary. Native Lean T001 first consumes that exact kernel/BTF/bpftrace/probe/QC tuple; Cargo T001 later reuses it after CAS T172 for its ordinary source bootstrap without invented native unit identities. Cargo never waits for the later QC T005 profile consumer.
+fixed in research.md. T011 qualifies and publishes the standard Linux descendant-process observation adapter at T002's existing command/native-event boundary. Native Lean T001 first consumes that exact prepared Linux/strace/Python/QC tuple; Cargo T001 later reuses it after CAS T172 for its ordinary source bootstrap without invented native unit identities. Cargo never waits for the later QC T005 profile consumer.
 
 T004 keeps every actual installed Bun/Vitest/Mocha/Playwright/Node runner and uses
 the native worker/report boundaries selected in research.md, with standard tracing at
@@ -143,7 +144,7 @@ with its actual missing context, never retroactively upgraded measurements.
 | Milestone | Tasks | Complete result |
 | --- | --- | --- |
 | Complete common base | T001–T002 | Fixed complete acceptance matrix and independent common-interface controls; published recorder/context/reader/durable-publication interface |
-| Native process observer | Complete T011, after published T002 and before native Lean T001 | Exact owned-tree native clocks/results/command and effective-environment inputs, loss controls and tested publication; Cargo reuses it after T172 |
+| Native process observer | Complete T011, after published T002 and before native Lean T001 | Actual descendant observation clocks/results/commands and relevant native input context, interruption controls and tested publication; Cargo reuses it after T172 |
 | Python/Sage events | T003, after T002 | Actual preparation, fixtures, construction and nested libgap work |
 | Native Lean release and integration | Separate Lean001 T001–T007, then QC T006 | Supported recorded bootstrap, tested native observer/archive and compatible actual consumer tuple |
 | First-core durable release | T008–T009 | Actual focused/hook/CI paths and every current-core constituent event survive normal publication and fresh checkout before first core feedback |
