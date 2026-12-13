@@ -1,5 +1,7 @@
 # Shared Sage runtime with Dropbox storage
 
+The cross-machine architecture and acceptance criteria live in `~/coordinator/specs/004-shared-storage/spec.md`. This feature owns image publication, launchers and the container’s access to writable projects.
+
 ## P1. Publish once for both machines
 
 A researcher invokes `sage-docker-update` on a configured laptop or rack host. The command resolves the Linux amd64 manifest of `ghcr.io/dzackgarza/sage:develop` once. It reports publication progress and the selected immutable release digest. No manual layer selection or separate upload command is required.
