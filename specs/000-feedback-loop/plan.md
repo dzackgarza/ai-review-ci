@@ -3,7 +3,7 @@
 
 **Status**: Planned; current recorder gaps remain open.
 
-**Scope**: Existing FR-004–FR-005 and complete shared FR-006–FR-012, resolving
+**Scope**: Existing FR-004–FR-005 and complete shared FR-006–FR-013, resolving
 ai#84 through the existing timing owner. This is not a second feedback spec.
 
 ## Technical Context
@@ -65,7 +65,7 @@ T002 first publishes the complete common command/native-event recorder, context,
 reader and ordinary durable publication interface independently of T003/T006/T009. Its same pending-history reader/writer can own
 a run beyond native caller return; the consumer neither replaces that owner nor
 adds a recording store. The separately allocated [lean4 feature001 implementer][native-tasks] consumes that
-base and complete QC T011 for the supported non-Lake T001 bootstrap. T002–T005
+base and complete QC T011 for the supported non-Lake T001 bootstrap. Native T011 then publishes the complete tag-policy producer before T002–T005
 form one complete assignable producer unit at actual execution, monitor and action
 owners; every Lake/TOML/focused entry requires the combined candidate. No constituent
 child completes before that combined acceptance. T006 proves native controls; T007 publishes its
@@ -87,7 +87,7 @@ Mathlib9f5e3ee2890d150b4b0cd169c90365256c03287b tuple is qualified using the sup
 separate-installation interface with the released Lake and its own libraries.
 If actual library/import/build controls fail, qualify and adopt the explicit affected
 rebuilt tuple; version text or rewritten githashes do not establish compatibility.
-Native T008 qualifies notebook4.32/4.36.0-rc2 before those respective uses.
+After CAS T172, native T009 publishes the complete4.32 archive for Notebook001 T003 and current G12; native T010 publishes the separate4.36.0-rc2 historical archive for Notebook001 T004/T012/T014. Native T008 retains the complete historical aggregate without adding a current-G12 prerequisite.
 
 The separately allocated [Cargo feature001 implementer][cargo-tasks] starts T001
 after published QC T002/T011 and CAS T172, co-developing complete qualification with the separate QC T012 implementer. Its
