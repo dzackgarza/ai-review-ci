@@ -34,7 +34,9 @@ A writable registry on a Dropbox S3 gateway failed on concurrent writes. Per-lay
 
 The Dockerfile describes how to reproduce the software. GHCR already distributes the built image. Publishing compatible gzip layers and the SOCI v2 index together in GHCR would let each host fetch the required ranges without a second publication, rclone mount or local Zot registry. The Zstandard limitation explains the conversion step, independent of where the result is stored.
 
-The architecture comparison in `~/coordinator/specs/004-shared-storage/plan.md`, section “Immutable releases”, recommends direct GHCR delivery. No measured registry cost or capacity limit currently justifies the extra copy. Verify index retention, remote snapshot use, cold and warm access times, transfer volume and physical disk use on both hosts before changing the publication contract. Both approaches need separate cache limits and a way to share edits to writable projects.
+The parent plan in `~/coordinator/specs/004-shared-storage/plan.md`, section “Immutable releases”, uses an ordinary GHCR pull as the baseline. FR1–FR4 describe the existing SOCI design. Its successful operation alone cannot justify wider deployment. No measured benefit currently justifies the second registry copy.
+
+Before extending SOCI, apply parent task T002. Estimate and then verify the net GiB saved on each host after normal work, updates and restarts, including all caches and staging. Require a substantial, sustained saving that closes the measured disk shortfall for builds and release updates. Account for index production, snapshotter maintenance, mount recovery and cold read delays. Verify index retention and remote reads separately for direct GHCR delivery. Neither distribution method synchronizes writable projects.
 
 ## Host behavior
 
