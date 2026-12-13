@@ -537,6 +537,49 @@ reproduced the uncorrected Python-bootstrap difference and confirmed that the
 existing Popen signal restoration restores the native negative signal result.
 Full T011/native acceptance remains due.
 
+#### Descriptor ownership and diagnostic separation
+
+The existing run_logged source sends stdout to its open native log and merges
+stderr into it. Keep that same stdout file for the observed invocation, but
+send the tracer's stderr through a separate private diagnostic pipe to the
+existing reader. Before original exec, the private bootstrap restores the
+native merged policy with os.dup2(1,2). No tracer diagnostic enters the native
+command log. This is routing at the existing Popen boundary, not another logger
+or command runner.
+
+The bootstrap closes its inherited observation-pipe write descriptor immediately;
+the tracer keeps its own writer. It marks the launch-error writer close-on-exec.
+Before restoring native stderr, it duplicates the diagnostic descriptor and marks
+that backup close-on-exec too. Setup errors still use the diagnostic pipe; an
+unexpected failure after stderr restoration restores that diagnostic descriptor
+and re-raises, preserving the actual failure. Only the actual os.execvpe OSError
+uses the numeric native-error notification above. Standard os.close, os.dup2 and
+os.set_inheritable supply these operations. Every observer-owned target-side
+descriptor is closed before or by successful exec; native inherited descriptors
+remain unchanged. A native program or descendant cannot retain or write the
+private trace transport.
+
+After Popen, the parent closes its copies of all private write ends, retaining
+only the reader ends and existing native output file. Early observer admission
+failure closes the trace/error writers with the observer and reports through its
+separate diagnostic pipe. Original target-exec failure reports its actual errno,
+closes the bootstrap descriptors, and leaves the native output empty. Success
+leaves the target only its native descriptors, while the tracer retains its
+observation and diagnostic writers until its own completion. Drain all three
+private channels after the existing cleanup. Error-pipe EOF alone is not proof
+of target execution; the tracer may retain a copy, and the actual successful
+exec observation identifies the target body.
+
+An independent enabled/disabled probe matched the actual native descriptor set
+(including two deliberately inherited native pipe descriptors), merged native
+stdout/stderr and native result exactly. The target had no private writer. The
+same corrected bootstrap preserved the direct missing-executable exception and
+SIGPIPE result. Controlled observer-output-open and bootstrap-initialization
+failures left native output empty, produced separate diagnostics and drained
+all channels. These five source/capability cases are in the current native run's
+artifacts/exec-bootstrap-descriptor-facts/results.json; implementation and the
+complete admission controls remain due.
+
 #### Observations and clocks
 
 The [strace6.8 printleader source][strace-native] samples CLOCK_MONOTONIC for
@@ -672,6 +715,10 @@ implementation. They use actual prepared commands and independent known inputs:
    errno and original filename. A real target exit1 is distinct from those launch
    exceptions and from observer/bootstrap failure. Qualify exact environment,
    descriptors, PID/parent and native signals across the exec-only bootstrap.
+   Match the enabled/disabled native descriptor set and merged output; no private
+   trace/error/diagnostic descriptor survives target exec. Exercise early observer
+   admission, bootstrap initialization and original native launch failure, with
+   separate diagnostics and complete channel closure.
 
 The exact focused route remains `just test-file tests/test_focused_test.py CASE`
 for each selector. Explicit preparation and the existing full CI tier additionally
