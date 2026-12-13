@@ -2,7 +2,7 @@
 
 The cross-machine architecture and acceptance criteria live in `~/coordinator/specs/004-shared-storage/spec.md`. This feature owns image publication, launchers and the container’s access to writable projects.
 
-FR1–FR4 describe the deployed image path on bahamut. For the next release, use an ordinary GHCR pull by digest when it meets the requirements on both hosts. Only an image capacity shortfall warrants the [direct GHCR trial](plan.md#direct-ghcr-trial). Preserve release identity, integrity, failed update recovery and FR5–FR6 with either method.
+The Sage container provides the complete reproducible research environment. Use the same release across projects and hosts. FR1–FR4 describe how the installed system makes that release available on demand. The storage goal is to keep only the data needed for active work on each disk.
 
 ## P1. Publish once for both machines
 
@@ -20,7 +20,7 @@ The operator configures system containerd, SOCI with background fetch disabled, 
 
 - FR4. Pull the immutable derivative in the Sage namespace using remote snapshots. Validate the candidate with Sage before replacing the active runtime. Incomplete publication, checkout conflicts or failed startup must leave the previous runtime usable. Repeating the update retains the active snapshot. After promotion remove only the superseded Sage container and its old image reference to release unused snapshots. Preserve unrelated Docker services.
 - FR5. Migrate the writable Sage and research trees and Julia package data into the container workspace. Preserve history, branches, worktrees, uncommitted edits, untracked files and user data. Host tools and container tools must see the same files. Run commands with the host UID and GID and a writable home. Preserve arguments, standard streams, terminal selection, cancellation, exit status, environment forwarding, working directory and Jupyter loopback access on port 8888.
-- FR6. Use standard Dropbox desktop selective sync for writable projects. Each selected checkout occupies its full local size and Dropbox propagates changes automatically. Preserve pending writes, edits and results. Limit disposable [local build output](plan.md#runtime) separately. Measure selected folders, containerd, SOCI, registry caches, writable layers, build outputs and former volumes together. Verify active reads and saves remain local during throttling.
+- FR6. Use Dropbox desktop selective sync for writable projects. Mount each selected checkout once so host and container share edits and results. Keep disposable builds local.
 
 Independent test. Run Sage, Pandoc, Lean, Julia and Jupyter through the installed launchers. Check every [host computation](../../SAGE-CONTAINER.md#verified-computations), including GAP, Singular, Macaulay2, Oscar/Hecke, the Sage Julia bridge and the Lake import of Mathlib. Check host file ownership and checkout identity. Exercise failed and successful replacement and repeated update. Inspect old image references, active mounts and database service continuity.
 
@@ -32,11 +32,9 @@ FR2 and FR3 place the indexed copy in Dropbox and leave GHCR unchanged. SOCI pro
 
 A writable registry on a Dropbox S3 gateway failed on concurrent writes. Per-layer mounts require manual maintenance on each release. Immutable blobs behind a local read-only registry share the same data between machines. [SOCI v0.16.1](https://github.com/awslabs/soci-snapshotter/blob/v0.16.1/soci/soci_index.go) skips Zstandard layers. Its [v2 format](https://github.com/awslabs/soci-snapshotter/blob/v0.16.1/docs/soci-index-manifest-v2.md) links the seek index to the derivative. [Image removal](https://github.com/awslabs/soci-snapshotter/blob/v0.16.1/docs/debug.md) releases the associated snapshots.
 
-### Target image delivery
+### Disk savings
 
-The Dockerfile describes how to reproduce the software. GHCR already distributes the built image. Publishing compatible gzip layers and the SOCI v2 index together in GHCR would let each host fetch the required ranges without a second publication, rclone mount or local Zot registry. The Zstandard limitation explains the conversion step, independent of where the result is stored.
-
-Coordinator T002 accepts the ordinary pull of a reduced image when the complete environment fits both hosts through builds, updates and recovery. If it falls short, require SOCI to close the gap and save sustained space on both hosts, accounting for caches, staging, publication, cold reads and recovery. Neither delivery method synchronizes writable projects.
+Reuse the installed environment across projects. Keep unused image contents remote where the existing runtime supports it. Reclaim redundant copies and obsolete builds. Compare disk use for the same work with the complete toolchain available. Include retained image caches and any copies hidden by mounts.
 
 ## Host behavior
 

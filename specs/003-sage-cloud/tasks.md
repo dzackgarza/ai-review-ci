@@ -72,6 +72,6 @@ Paths: justfile, specs/003-sage-cloud/tasks.md
 
 ### Cross-machine acceptance
 
-- [ ] T012 Verify the ordinary pull under coordinator T002. Check the complete runtime and failed update recovery on both hosts. Only if image storage exceeds the budget, compare [direct GHCR delivery with SOCI](plan.md#direct-ghcr-trial) against the same reduced image.
-- [ ] T013 Verify the selected Dropbox folders under coordinator T001, T003 and T007. Check FR5–FR6 through host links and container mounts, including staged and unstaged work after a release refresh, peer handoff, exclusion and reselection. Confirm generated build scratch stays local.
-- [ ] T014 Verify the combined disk budget, throttling and sleep checks under coordinator T005, T006 and T008. Use the coordinator T009 outage for activation and recovery. Verify new edits on the peer before retiring former volumes.
+- [ ] T012 Run research commands from different projects on both hosts. Confirm they use the same complete Sage release.
+- [ ] T013 Edit a selected project through the host and the container. After sync, continue on the peer with the same Git state and results.
+- [ ] T014 Compare local disk use for the same work before and after reclaiming redundant copies and obsolete builds. Include the image, its caches and the project files. Verify the work still runs.
