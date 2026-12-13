@@ -3,7 +3,7 @@
 
 **Status**: Planned; current recorder gaps remain open.
 
-**Scope**: Existing FR-004–FR-005 and complete shared FR-006–FR-011, resolving
+**Scope**: Existing FR-004–FR-005 and complete shared FR-006–FR-012, resolving
 ai#84 through the existing timing owner. This is not a second feedback spec.
 
 ## Technical Context
@@ -96,7 +96,7 @@ and checked incremental delivery and proves the combined native controls. T005 t
 publishes the tested source/tag/archive before QC T005. The actual source and published nightly tuple are
 fixed in research.md. T011 qualifies and publishes the standard Linux descendant-process observation adapter at T002's existing command/native-event boundary. Native Lean T001 first consumes that exact prepared Linux/strace/Python/QC tuple; Cargo T001 later reuses it after CAS T172 for its ordinary source bootstrap without invented native unit identities. Cargo never waits for the later QC T005 profile consumer.
 
-After T172, T012 extends the existing public focused entry with the concrete prepared-libtest execution and validation-only spellings in feature002 and tasks.md. A privately rustc-prepared fixture qualifies the exact-case/native-JSON route without requiring Cargo's future producer. The same pure native-report validator serves public execution and existing private Rust/CI acceptance; validation-only launches nothing and does not import the focused60s policy into private/full acceptance. Public execution retains its existing lock/output/status/history and verifies the prepared executable digest. All jobserver build/install controls stay post-core. No extra dispatcher, executable registry or test runner is introduced.
+After T172, T012 extends the existing public focused entry with the concrete prepared-libtest execution and validation-only spellings in feature002 and tasks.md. A privately rustc-prepared fixture qualifies the exact-case/native-JSON route without requiring Cargo's future producer. Public and private execution attach the native stream to the existing T002 reader before invocation; it retains dispatch, actual native case exec_time separately from suite duration, native outcomes and real owned fixture/nested observations from first use. The same decoder serves live normalization and pure report validation; report-only launches/prepares nothing and never creates or duplicates history. Existing private full acceptance retains its policy, budget, native concurrency and every case; exact-one validation applies to designated single-case controls. Real latched/interrupted and setup/nested controls prove this before Cargo001 T001's already assigned macro/test-support hooks and first C01. Public execution retains its lock/output/status/history and verifies the prepared executable digest. All jobserver build/install controls stay post-core. No new reader, dispatcher, store, registry, tracing framework or test runner is introduced.
 
 T004 keeps every actual installed Bun/Vitest/Mocha/Playwright/Node runner and uses
 the native worker/report boundaries selected in research.md, with standard tracing at
@@ -150,7 +150,7 @@ with its actual missing context, never retroactively upgraded measurements.
 | Python/Sage events | T003, after T002 | Actual preparation, fixtures, construction and nested libgap work |
 | Native Lean release and integration | Separate Lean001 T001–T007, then QC T006 | Supported recorded bootstrap, tested native observer/archive and compatible actual consumer tuple |
 | First-core durable release | T008–T009 | Actual focused/hook/CI paths and every current-core constituent event survive normal publication and fresh checkout before first core feedback |
-| Prepared native libtest | T012, after T002/T011 and CAS T172; before Cargo001 T001 | Exact prepared native selection and shared report validation through the existing public entry, including real private/CI reuse |
+| Prepared native libtest | T012, after T002/T011 and CAS T172; before Cargo001 T001 | Exact prepared native selection, live first-use case/fixture/nested history and pure shared report validation through the existing entry, including real private/CI reuse |
 | Remaining profile coverage | T004, T005, T007 | Complete Bun/Playwright, Rust, docs/config and QC tooling work, including preparation/nested execution, through the same shared publication interface |
 | Full caller release | T010, after all T001–T009 and T011/T012 | Every original profile/work-kind assertion passes; complete tuple supplied to full downstream integrations |
 
