@@ -129,6 +129,8 @@ The rclone cache has a size target. Open files can exceed it. SOCI also retains 
 
 ## Launcher behaviour
 
+Edit project files directly in the writable checkout. Saving an edit does not rebuild the image. Run `sage-docker-update` to check the published image and fast-forward Sage to the fork’s default branch, `develop`. Git keeps unrelated working changes and stops if the update would overwrite local files, including ignored files. The release check compares committed source and build inputs to the published revision.
+
 The container uses the release's Julia environments, Sage Julia bridge manifest and Lake project settings. The updater keeps these files and Lake dependencies under `~/.local/state/sage-cloud/environments` by release digest. Mathlib stays in the image. The container mounts these settings over the host versions. Edits to the host toolchain, Lake files and manifests remain on disk and do not change the running environment.
 
 The host links in `~/gitclones` point to the writable checkouts. A conflicting real directory stops the update. Commands use the corresponding physical path inside `/sage`, `/repos` or `/julia`. The host home and `/tmp` retain their paths. The container uses a private writable home under `~/.local/state/sage-cloud`. Host files retain the invoking UID and GID.

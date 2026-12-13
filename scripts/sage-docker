@@ -76,10 +76,6 @@ if [[ "$mode" == sage-docker-update ]]; then
     release=$(python3 "$(dirname "$(realpath "$0")")/sage-cloud.py" "$old_image")
     read -r image revision <<< "$release"
     previous=$(git -C "$tree" rev-parse HEAD)
-    if [[ "$previous" != "$revision" && -n $(git -C "$tree" status --porcelain) ]]; then
-        printf 'Commit local Sage changes before updating %s\n' "$tree" >&2
-        exit 1
-    fi
     metadata="$state/environments/${image##*@sha256:}"
     bridge=/repos/sage-julia-bridge/src/sage_julia_bridge/julia_env
     if [[ "$old_image" != "$image" || ! -d "$metadata/lean" ]]; then
@@ -160,7 +156,7 @@ if [[ "$mode" == sage-docker-update ]]; then
         if [[ "$previous" == "$revision" ]]; then
             "${runtime[@]}" exec "$candidate" "$sage_bin/sage" -c 'print(1)'
         else
-            git -C "$tree" merge --ff-only "$revision"
+            git -C "$tree" merge --ff-only --no-overwrite-ignore "$revision"
         fi
         if [[ -n "$active" ]]; then
             "${runtime[@]}" rm "$container"
@@ -175,7 +171,7 @@ if [[ "$mode" == sage-docker-update ]]; then
             "${runtime[@]}" start "$container"
         fi
         if [[ "$previous" != "$revision" ]]; then
-            git -C "$tree" merge --ff-only "$revision"
+            git -C "$tree" merge --ff-only --no-overwrite-ignore "$revision"
         fi
     fi
     for path in "$checkout_root"/*; do
