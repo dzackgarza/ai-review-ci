@@ -63,9 +63,21 @@ ambient:
 test-gh-boundary:
     just -f {{repo}}/justfiles/python.just -d . test-gh-boundary
 
+[doc("Refresh this checkout's installed Sage launchers or provision a target repository with QC arguments.")]
+[private]
+[script("bash")]
+[positional-arguments]
+install *args:
+    if (( $# )); then
+        exec just install-qc "$@"
+    fi
+    if [[ "$HOME/.local/bin/sage" -ef "{{repo}}/scripts/sage-docker" ]]; then
+        exec just install-sage-launchers
+    fi
+
 [doc("Install the complete QC enforcement surface into a target repo.")]
 [private]
-install repo branch profile target=".":
+install-qc repo branch profile target=".":
     uv run ai-review-ci install --target {{target}} --repo {{repo}} --branch {{branch}} --profile {{profile}}
 
 [doc("Create/update the canonical label taxonomy on a target repo (idempotent).")]
