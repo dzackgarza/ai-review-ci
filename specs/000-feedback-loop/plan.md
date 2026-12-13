@@ -1,0 +1,166 @@
+# Implementation Plan: Shared timing implementation
+**Feature**: `specs/000-feedback-loop`
+
+**Status**: Planned; current recorder gaps remain open.
+
+**Scope**: Existing FR-004–FR-005 and complete shared FR-006–FR-011, resolving
+ai#84 through the existing timing owner. This is not a second feedback spec.
+
+## Technical Context
+
+Python and the existing native profile runtimes remain the implementation languages; exact versions are the prepared project/profile tuples fixed in research.md and the receiving owners. Dependencies reuse the established OpenTelemetry Python SDK, each native runner and the selected unmodified bpftrace adapter for T011. Storage remains one run-owned JSONL file plus ordinary tracked publication. Tests use the existing fixture-caller pytest owners and native profile conformance. The initial native Linux kernel/BTF/capability tuple is explicitly qualified by T011; this adds no unsupported-platform coverage claim. No new performance, load or scale target is stated; preserve the existing focused bound and gate tiers.
+
+## Constitution Check
+
+Before and after design, R1 is preserved by completing the requested behavior without adding stabilization work. R2/R3/R4 retain the central owner and thin consumers with no silencing or relaxed gate. R5 keeps installation/preparation out of focused/commit/push tiers and preserves native outcomes. R6 uses independent real caller fixtures. R7/R8 ground external-framework and source claims in the actual owners. R9 reuses standard SDK/native observation and analysis tools. E2 keeps feature000 the sole timing specification; feature002 links to its canonical contract. No constitution exception is required.
+
+## Existing design artifacts
+
+The shared data contract belongs to ai feature000 T001; this specification's Key Entities and this plan's Record and publication model give its local use. The public consumer contract remains specs/002-qc-contract/spec.md. Existing README focused/history instructions and each task's actual focused route form the validation guide. Extend these existing owners; no duplicate interface, model registry or second feedback specification is created.
+
+## Entry and completion order
+
+Require the separate ai worker's complete [feature000 T001][ai-tasks] contract.
+Implement the shared context and actual Python/Sage/libgap, Lean/Lake and hook/focused
+paths in T001/T002/T003/T006/T008, then publish T009's complete shared durability
+interface and tested current-core profile/work-kind matrix. Contract001 T036
+adopts it on the existing compatible T022 baseline before its own first setup/check
+and before contract001 T001/T002 or contract002 T001/T007. Leaves089 T001,
+formal010 T001 and cas001 T160 own their actual first local native-check adoption.
+Contract001 T003 reuses T036 after core002 T007; leaves000 T001 completes its adapter
+after the first compatible089 T001 port. Neither supplies T009 producer fixtures. Preparation, build, fixtures, constructors,
+returned-map continuations and nested native service work are included from the start.
+
+Every producer required for T009 precedes [cas-dsl T172][cas-gate]. Existing independent native
+fixture callers prove the producer without requiring the future CAS, contract or leaf
+implementation. T004/T005/T007 then complete the remaining native profiles using the
+same published interface. Complete T011 precedes native Lean T001; Cargo T001
+and the Rust T005 integration follow T172,
+so T010 follows that gate while still requiring all T001–T009, T011 and the full original
+acceptance matrix. Publish its complete tuple before ai T002–T003, leaves000 T003
+and contract [feature001 T035][contract-tasks] consume that full followthrough;
+contract T035 also uses its existing T003 first-core harness under the sole contract
+feedback specification. No producer waits for its downstream consumer.
+
+## Existing implementation to extend
+
+| Surface | Existing owner paths | Required completion |
+| --- | --- | --- |
+| Pytest events/history | `tool-artifacts/pytest_plugins/qc_test_history.py`, `tool-artifacts/scripts/pytest_history.py` | Preserve started/finished/interrupted semantics; retain phase, fixture and nested work rather than only an accumulated test duration |
+| Focused and hook runs | `src/ai_review_ci/focused_test.py` via `scripts/test-focus.py`, `scripts/hook-timing.py`, `repo-hooks/hook-timing.sh` | Shared run/revision/environment/input context and durable publication, preserving native status and bounds |
+| Central recipe execution | `justfiles/*.just`, `scripts/ci-triage.py`, `ci/runner.just` | Native profile reports plus build/setup/construction/nested events from the actual caller root |
+| CI and acceptance | `.github/workflows/_qc.yml`, `.github/workflows/_acceptance.yml`, existing templates | Deliver completed/interrupted records to normal repository publication; artifact expiry no longer defines retention |
+| Behavioral proof | `tests/test_python_gate_history.py`, `tests/test_hook_timing.py`, `tests/test_focused_test.py`, `tests/test_development_tiers.py`, canonical fixture callers | Demonstrate complete caller records, native outcomes, cross-run comparison and fresh-checkout durability |
+
+Extend/reuse those owners. Shared record production and reading belong here;
+consumers retain thin delegations. A general archive service, new runner,
+database, dashboard or separately managed retention subsystem is outside this
+work. Use native runner reports/events; do not install pytest for Lean, Rust or
+Bun merely to obtain timing. Setup/build work stays at its existing preparation
+or CI boundary, never in focused or hook tiers.
+
+## Concrete native producers and bootstrap
+
+T002 first publishes the complete common command/native-event recorder, context,
+reader and ordinary durable publication interface independently of T003/T006/T009.
+The separately allocated [lean4 feature001 implementer][native-tasks] consumes that
+base and complete QC T011 for the supported non-Lake T001 bootstrap. T002–T005
+form one complete assignable producer unit at actual execution, monitor and action
+owners; every Lake/TOML/focused entry requires the combined candidate. No constituent
+child completes before that combined acceptance. T006 proves native controls; T007 publishes its
+exact tested source/interface/tag/archive through its qualified recorded Linux construction and packaging route, independently of later Cargo or additional-platform producers. The maintained fork is based on
+97c12b4b3a30da846df0acb6ea9bedffa21428ea; an upstream merge is not a prerequisite.
+
+The supported CMake/Unix Make source bootstrap uses the released common lifecycle
+interface with acknowledged starts at owned root/native-semantic invocations and
+complete T011 asynchronous descendant observations, without per-child durable barriers, preserving compiler identity, flags,
+Make jobserver descriptors and native results. Required interrupted constituent starts
+cannot depend on completion-only CMake snippets or unchecked ingestion/deletion.
+The existing T011 probe also records the ordered original/intermediate binary-handler inputs, kernel-opened script/ELF interpreters and successful resolved image at the source-backed exec/BTF boundaries, with exact attempt roles and observed file/version fields. Attempted and committed argument/environment inputs remain separate, including failed attempts. Common prepared binary/toolchain/source context remains separate evidence; metadata is not a content digest. The same six native controls cover the descriptor42 counterexample, aliases, replacement, changed versions and interpreter chains.
+The source owner fixes the actual configure/compile/link/custom/nested-Make attachment
+points and complete controls. No second recorder, replacement scheduler or source edit
+to a bootstrap compiler supplies this boundary; an unbuilt observer is not its own input.
+
+Native T007 precedes QC T006 and then T009. The initial original Lean4.37.0-rc2 /
+Mathlib9f5e3ee2890d150b4b0cd169c90365256c03287b tuple is qualified using the supported
+separate-installation interface with the released Lake and its own libraries.
+If actual library/import/build controls fail, qualify and adopt the explicit affected
+rebuilt tuple; version text or rewritten githashes do not establish compatibility.
+Native T008 qualifies notebook4.32/4.36.0-rc2 before those respective uses.
+
+The separately allocated [Cargo feature001 implementer][cargo-tasks] starts T001
+after QC T002, the complete T011 process-observer publication and CAS T172. Its
+complete assignable T001–T004 producer unit extends existing all-result unit lifecycle
+and checked incremental delivery and proves the combined native controls. T005 then
+publishes the tested source/tag/archive before QC T005. The actual source and published nightly tuple are
+fixed in research.md. T011 qualifies and publishes the standard Linux descendant-process observation adapter at T002's existing command/native-event boundary. Native Lean T001 first consumes that exact kernel/BTF/bpftrace/probe/QC tuple; Cargo T001 later reuses it after CAS T172 for its ordinary source bootstrap without invented native unit identities. Cargo never waits for the later QC T005 profile consumer.
+
+T004 keeps every actual installed Bun/Vitest/Mocha/Playwright/Node runner and uses
+the native worker/report boundaries selected in research.md, with standard tracing at
+actual owned preparation/fixture/public-operation bodies. T005 preserves native
+Cargo/libtest/rustdoc and expected-panic/ignored/doctest semantics. T007 records actual
+delegated Check.command and explicit preparation phases. Parent message arrival,
+aggregate profiles and sampled output cannot supply required execution measurements.
+
+## Record and publication model
+
+Use the source comparison and selected boundary in [research.md](research.md):
+native event surfaces plus standard OpenTelemetry context/SDK at Python-owned
+execution, adapted to the existing JSONL producer/reader. Declare and prepare the
+central dependencies before focused/hook use; do not add a custom parent stack,
+collector or second store. Native contexts and actual execution events are distinct:
+SDK context does not automatically observe fixtures, collection, engine calls or
+compiler jobs. Durable start/interruption records remain required even when a
+span never ends; sampling or exporter loss cannot establish complete coverage.
+
+One run owns one JSONL history file. Its events identify parent/child work,
+caller/source revision and dirty input state, environment/tool versions, actual
+operation and input, measured duration and result. Started but unfinished work
+is retained as interrupted or still open, never zero duration. A surrounding
+command timer coexists with individually exercised native steps and does not
+stand in for missing fixture/construction or nested work. Preserve per-phase
+pytest observations and actual shared-fixture execution, pre-pytest Sage import
+and collection, focused-run plugin loading, and fresh native build action versus
+cache reuse/replayed logs. Aggregated or sampled native profiles must not be
+relabeled as individual operation measurements.
+
+Coverage follows actual tests, build steps and instrumented public/nested
+feedback computations. It does not require tracing every runtime function or
+machine instruction. Each required executed boundary must have its own actual
+observations; sampling an engine or timing only a parent cannot stand in for it.
+
+Live stores reuse current run/Git-common-directory locations. Finalized history
+ships in the caller's tracked `records/timing/` through existing authorized
+workflow publication, with a declared evidence cut and later hook observations
+pending for the next publication. CI artifacts transfer records into that
+publication; no 90-day-only history, autonomous recorder commits or rerunning
+tests to publish observations. Concurrent runs use distinct files and preserve
+their own caller inputs. Existing history remains readable as legacy evidence
+with its actual missing context, never retroactively upgraded measurements.
+
+## Milestones
+
+| Milestone | Tasks | Complete result |
+| --- | --- | --- |
+| Complete common base | T001–T002 | Fixed complete acceptance matrix and independent common-interface controls; published recorder/context/reader/durable-publication interface |
+| Native process observer | Complete T011, after published T002 and before native Lean T001 | Exact owned-tree native clocks/results/command and effective-environment inputs, loss controls and tested publication; Cargo reuses it after T172 |
+| Python/Sage events | T003, after T002 | Actual preparation, fixtures, construction and nested libgap work |
+| Native Lean release and integration | Separate Lean001 T001–T007, then QC T006 | Supported recorded bootstrap, tested native observer/archive and compatible actual consumer tuple |
+| First-core durable release | T008–T009 | Actual focused/hook/CI paths and every current-core constituent event survive normal publication and fresh checkout before first core feedback |
+| Remaining profile coverage | T004, T005, T007 | Complete Bun/Playwright, Rust, docs/config and QC tooling work, including preparation/nested execution, through the same shared publication interface |
+| Full caller release | T010, after all T001–T009 and T011 | Every original profile/work-kind assertion passes; complete tuple supplied to full downstream integrations |
+
+These are components of one complete existing requirement. T010 cannot close on
+pytest-only, parent-only or artifact-only coverage. The separate ai, leaf and
+contract workers receive the actual full support matrix, revision and public command/API;
+they do not receive permission to silently omit unfinished profiles.
+
+[cas-gate]: https://github.com/dzackgarza/cas-dsl/blob/main/specs/001-categorical-research-language/tasks.md#core-transport-gate
+[ai-tasks]: https://github.com/dzackgarza/ai/blob/main/specs/000-feedback-loop/tasks.md
+
+The [checked dependency graph](https://github.com/dzackgarza/ai/blob/main/specs/000-feedback-loop/timing-dependencies.dot) records the exact owner-task prerequisites. The existing Spec Kit task files remain the allocation and completion authority.
+
+[contract-tasks]: https://github.com/dzackgarza/lean-cas-dsl-leaf-contracts/blob/main/specs/001-released-contract-v2/tasks.md
+
+[native-tasks]: https://github.com/dzackgarza/lean4/blob/cas-native-build-observations/specs/001-native-build-observations/tasks.md
+[cargo-tasks]: https://github.com/dzackgarza/cargo/blob/cas-native-build-observations/specs/001-native-build-observations/tasks.md
