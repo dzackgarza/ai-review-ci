@@ -488,9 +488,70 @@ boundary confirmed nested exits4/7, self-SIGTERM return−15, group-SIGKILL retu
 failed exec127, unchanged PID/parent and observation-pipe closure after terminals.
 These are source/capability evidence, not a claim that T011 is implemented.
 Do not enable `--kill-on-exit`, introduce another process runner or replace the
-existing cancellation policy. Drain the observation stream after native cleanup;
-root return alone is not the end of descendant observation. A surviving owned
-descendant is still observed until its terminal or the actual interrupted cut.
+existing cancellation policy. Native cleanup and caller return do not wait for
+whole-stream drainage. The existing common reader owns observation through the
+actual descendant terminals or an explicitly incomplete interrupted cut, as below.
+
+#### Bounded caller return and surviving native work
+
+The pinned [Lean ProcessSpawn controls][lean-process-spawn] exercise separately
+session-owned children and groups whose leaders have exited. The original
+run_logged kills only its original process group. A surviving descendant can
+therefore outlive both a successful root and its configured wait budget. Waiting
+for the tracer's writers to close before returning would change that real native
+behavior; the independent review's one-second-budget control took3.255seconds.
+
+Prepare T002's single run-owned reader/normalizer as a process outside the native
+command group, before that command starts. This is the same reader and JSONL
+writer at its required lifetime, not a second collector, service, store or native
+runner. This is required T002 implementation work, not an existing baseline process. It receives the private trace and diagnostic read ends, closes all copies
+of their write ends and native output descriptors, and persists only the already
+selected normalized observations. Its own standard descriptors are private. The
+native command still starts, waits, cancels and returns only through run_logged.
+The parent transfers no native launch or cancellation responsibility to the reader.
+
+On root return or timeout, preserve the original wait result,124/130 mapping,
+original-group cleanup and return boundary. Do not join the reader, await trace or
+diagnostic EOF, kill additional groups, or reinterpret native success as timeout.
+The root's actual outcome and still-open descendant observations use T002's same
+run/context/pending-history interface. A publication cut cannot call that capture
+finalized while its required observations are pending. The reader continues to
+the actual survivor terminal and all trace/diagnostic closure, then finalizes that
+same run. It exits when its actual observation work ends, with no polling service
+or scheduler. Legitimately continuing work remains pending until it actually ends.
+
+Actual reader, tracer or sink interruption leaves the existing durable starts and
+explicit incomplete capture; it never creates a descendant finish, zero duration
+or successful complete history. Reader termination must not signal native groups.
+The common owner records admission/start before native launch so missing capture
+completion remains detectable even if the reader itself cannot write a failure.
+Native return is not a claim that this asynchronous history is already complete.
+
+The parent alone owns the initial target-launch error read end. After the original
+root has been reaped, decode its one atomic bounded numeric-errno record without
+blocking or waiting for EOF. The bootstrap writes that record before it exits on
+exec OSError, so tracer-retained writer copies cannot prolong caller completion.
+The reader must not compete for those bytes. An empty error pipe is not proof of
+a successful target exec: the actual root exec observation remains the body
+classifier, and unread evidence remains pending. Bootstrap/observer failure and
+native outcome remain distinct. No descendant acknowledgment barrier is added.
+
+Source/capability evidence is the separate AI owner run f843d457 artifact
+native-observation-facts/reader-lifetime-probe/probe-v2.py
+(SHA2566dd2c586933008a5ba2ec4ab7f2b5d3e2aba2a9ce94b54b196fe5f03358b92ec)
+and run-2/results.json
+(SHA2561153e575c63e7dc3abb3ce865c74af772979daa5ebbc822fa009029dbddbdcc4).
+Using the exact existing bootstrap and selected strace flags, all four native
+controls passed: success returned0 at0.270seconds, timeout124 at1.004seconds,
+interruption130 at0.506seconds, and missing-executable retained FileNotFoundError,
+errno2 and the original filename with empty native output. The native wait budget
+was one second; reader preparation precedes that same invocation boundary. The
+single-writer JSONL retained pending observations before the detached child's
+actual later exit7 and trace/diagnostic EOF. Reader stdin/stdout were /dev/null,
+stderr was private, and an unrelated pipe reached EOF while the reader remained
+alive. No raw trace/environment was persisted. The probe qualifies this lifetime
+arrangement only: full timestamp accumulation, parser coverage and native/profile
+qualification remain the unchanged complete T011 implementation obligation.
 
 #### Initial exec and the existing caller contract
 
@@ -519,10 +580,10 @@ An ordinary per-invocation launch-error pipe follows [Popen's existing error-pip
 pattern][python-popen]. The bootstrap marks that descriptor close-on-exec. Only
 an OSError from the actual os.execvpe call writes its numeric errno and exits;
 bootstrap initialization failures are observer failures, not target errors.
-The existing reader associates this pipe with its logical command. After the
-existing cleanup/drain, the caller raises the corresponding standard
-OSError(errno, strerror(errno), original_filename), preserving its native
-exception subclass. This is error notification, with no acknowledgment or child
+The parent associates this pipe with its logical command. After the
+existing root wait/cleanup, its bounded nonblocking errno-record decoding raises
+the corresponding standard OSError(errno, strerror(errno), original_filename),
+preserving its native exception subclass; it never waits for tracer-owned EOF. This is error notification, with no acknowledgment or child
 release barrier. There is no second runner, public command or recording store.
 Bootstrap exec is observer setup; only a subsequent successful target exec is
 the original program body. No target exit1, duration or body is invented from
@@ -561,16 +622,20 @@ are exactly those admitted by the original command owner, as fixed below; actual
 native descendant descriptor inheritance remains unchanged. A native program or descendant cannot retain or write the
 private trace transport.
 
-After Popen, the parent closes its copies of all private write ends, retaining
-only the reader ends and existing native output file. Early observer admission
+Before native Popen, the separately owned common reader receives only the trace
+and diagnostic read ends. After Popen, the parent closes its copies of those ends
+and all private write ends, retaining only its launch-error read end and existing
+native output file. The reader holds no native log or native pipe/jobserver end. Early observer admission
 failure closes the trace/error writers with the observer and reports through its
 separate diagnostic pipe. Original target-exec failure reports its actual errno,
 closes the bootstrap descriptors, and leaves the native output empty. Success
 leaves the target only its native descriptors, while the tracer retains its
-observation and diagnostic writers until its own completion. Drain all three
-private channels after the existing cleanup. Error-pipe EOF alone is not proof
-of target execution; the tracer may retain a copy, and the actual successful
-exec observation identifies the target body.
+observation and diagnostic writers until its own completion. The common reader
+drains those two channels through actual capture completion without delaying the
+native caller. The parent decodes the launch-error record at root return and
+closes its own read end without waiting for EOF. Empty error data alone is not
+proof of target execution; the actual successful exec observation identifies the
+target body, and evidence not yet normalized remains pending.
 
 #### Actual initial boundary and native descendant ownership
 
@@ -751,14 +816,22 @@ implementation. They use actual prepared commands and independent known inputs:
    the captured stream's observation timestamps and intervals; only reader/
    delivery times change. Include immediate root/child completion and native
    unfinished/resumed output. Receipt time is never the measured start/end.
-4. `test_native_process_observer_finite_cut`: an owned grandchild outliving the
-   root remains represented through its native terminal and drained stream.
-   Preserve the existing cleanup result and distinguish actual perf target
-   execution from pre-target failure.
+4. `test_native_process_observer_finite_cut`: a separately session-owned native
+   descendant outlives its root and original one-second budget, then exits7 after
+   three seconds. Direct and observed callers retain the same root result/output
+   and original bounded return before that survivor ends. The same run initially
+   retains pending observations, then its actual child terminal and capture closure;
+   only the independent test harness waits for that later completion. Preserve
+   the existing cleanup result and distinguish actual original-target execution
+   from pre-target failure. Keep the pinned native ProcessSpawn controls unchanged.
 5. `test_native_process_observer_loss_and_interruption`: actual command-group
    cancellation, observer termination, truncated relevant output and shared-sink
    failure retain native outcomes and delivered starts while rejecting incomplete
-   history. Native command cancellation does not prematurely kill the tracer.
+   history. Exercise both timeout124 and interruption130 while a separately
+   session-owned child survives; only the original native group is cancelled, and
+   caller return does not join observation drainage. The existing reader retains
+   the actual later terminal, or explicit incomplete capture on actual reader/sink
+   failure. No command cancellation prematurely kills the tracer or reader.
 6. `test_native_process_observer_admission`: the actual unprivileged prepared
    tuple, concurrent callers, startup/exec failures and unsupported/missing tool
    cases preserve the existing command contract and separate recording result.
@@ -972,3 +1045,5 @@ measurements remain required. Documentation does not close ai#84.
 [cargo-jobserver-owner]: https://github.com/dzackgarza/cargo/blob/7eba9fe95aa9abbde5f1b15cdb27cc7e7e8d6e4e/src/context/mod.rs#L249-L291
 [cargo-child-command]: https://github.com/dzackgarza/cargo/blob/7eba9fe95aa9abbde5f1b15cdb27cc7e7e8d6e4e/crates/cargo-util/src/process_builder.rs#L219-L225
 [cargo-jobserver-tests]: https://github.com/dzackgarza/cargo/blob/7eba9fe95aa9abbde5f1b15cdb27cc7e7e8d6e4e/tests/testsuite/jobserver.rs
+
+[lean-process-spawn]: https://github.com/leanprover/lean4/blob/97c12b4b3a30da846df0acb6ea9bedffa21428ea/tests/elab/ProcessSpawn.lean
