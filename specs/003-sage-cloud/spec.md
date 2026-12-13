@@ -4,15 +4,11 @@ The cross-machine architecture and acceptance criteria live in `~/coordinator/sp
 
 The Sage container provides the complete reproducible research environment. Use the same release across projects and hosts. Start with a standard GHCR pull by digest. Retain on-demand delivery only if the full image takes too much space and the savings remain substantial after normal work, including caches.
 
-## Existing publication on bahamut (FR1–FR3)
+## Image delivery
 
-A researcher invokes `sage-docker-update` on a configured laptop or rack host. The command resolves the Linux amd64 manifest of `ghcr.io/dzackgarza/sage:develop` once. It reports publication progress and the selected immutable release digest. No manual layer selection or separate upload command is required.
+When the complete image fits alongside active projects and builds, pull the same GHCR digest on both hosts. This satisfies image delivery.
 
-- FR1. Use that source manifest digest as the shared release key. On a miss, process one layer at a time. Verify each compressed source digest and each uncompressed tar SHA-256 against the corresponding ordered DiffID in the original config. Recompress Zstandard as gzip without modifying tar bytes. Check each emitted gzip stream against the same DiffID. Preserve the exact config blob and layer order, including repeated layers.
-- FR2. Package the derivative and its seek indexes together as SOCI v2. Store immutable content by digest in Dropbox under `Cloud Archive/sage-oci-registry`. Publish release metadata only after verifying all referenced objects. Reuse existing content across updates. Keep temporary storage proportional to the largest layer. Release staging space after use.
-- FR3. A second host resolving that manifest must get the same derivative digest without downloading a full image. A failed transfer or identity mismatch must fail the command visibly before promotion. Do not modify GHCR.
-
-Independent test. Publish the current production Sage manifest on bahamut, verify config, all ordered DiffIDs and the packaged indexes, then resolve the release again through the read-only registry. Independently resolve the shared release from Dropbox on rack. Compare both hosts' source and derivative digests and bytes transferred. Rack must obtain the same identities using metadata alone.
+The [original publication requirements and test (FR1–FR3)](https://github.com/dzackgarza/ai-review-ci/blob/d58905067c3d59dc6ca9fa644985f53d42bc2f3d/specs/003-sage-cloud/spec.md#p1-publish-once-for-both-machines) document the deployed system on bahamut. They apply only to that on-demand system.
 
 ## P1. Run research commands
 
