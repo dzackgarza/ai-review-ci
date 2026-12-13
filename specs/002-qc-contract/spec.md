@@ -80,7 +80,7 @@ A red proof test may carry `@pytest.mark.xfail(reason="... #N", strict=True)` wh
 
 The public timing interface consumed by governed repositories is specified once
 in [feature000 FR-004–FR-010](../000-feedback-loop/spec.md#completing-the-shared-timing-requirement).
-Its concrete implementation decomposition is [feature000 T001–T011](../000-feedback-loop/tasks.md).
+Its concrete implementation decomposition is [feature000 T001–T012](../000-feedback-loop/tasks.md).
 That owner covers all current native profiles and all actual test, build, setup,
 fixture, construction and nested feedback work, with source/input/environment
 context and durable repository-carried history. The focused runner, hooks and
@@ -98,3 +98,14 @@ Cargo and the Rust/full-profile closure follow it. T010 retains the complete
 all-profile matrix and later full consumer integrations. Unselected profile
 adapters do not block the first-core capability. This product contract references
 that one timing authority rather than restating a separate rule.
+
+
+## Planned prepared-libtest interface after the core gate
+
+Feature000 T012, after CAS T172 and the published T002/T011 base, extends the same focused entry for Cargo's real prepared native cases. It publishes:
+
+`ai-test-focus --runner libtest --file <repo-local.rs> --case <literal-native-name> --prepared-executable <absolute-binary> --prepared-executable-sha256 <expected-digest>`
+
+The source file supplies provenance; native `--exact` selects the literal case. The verified prepared executable runs directly with the qualified nightly native JSON reporter, retaining the existing lock,60s default, native output/status and shared history. Exactly one nonignored matching native start/terminal plus a complete consistent suite/process result is required; malformed, missing, zero, multiple, ignored or wrong-case reports cannot pass. Native expected-panic classification is preserved. Harness/producer preparation occurs privately before this entry.
+
+The same report validator is publicly reusable without launch through `ai-test-focus --runner libtest --file <repo-local.rs> --case <literal-native-name> --check-libtest-report <captured-native-report> --native-status <actual-status>`. This mutually exclusive mode rejects execution-only options and performs no preparation or process launch. Existing private Rust/CI acceptance retains its own native execution policy/budget and verified harness/source/compiler identity, then validates the retained report/status through this same entry. A small privately rustc-prepared fixture proves the capability before Cargo001 T001 consumes it; there is no future Cargo or QC T005 prerequisite. This is planned implementation, not baseline functionality.

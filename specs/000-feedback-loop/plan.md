@@ -35,8 +35,8 @@ Every producer required for T009 precedes [cas-dsl T172][cas-gate]. Existing ind
 fixture callers prove the producer without requiring the future CAS, contract or leaf
 implementation. T004/T005/T007 then complete the remaining native profiles using the
 same published interface. Complete T011 precedes native Lean T001; Cargo T001
-and the Rust T005 integration follow T172,
-so T010 follows that gate while still requiring all T001–T009, T011 and the full original
+consumes complete T012 after T172, and the Rust T005 integration follows them,
+so T010 follows that gate while still requiring all T001–T009, T011/T012 and the full original
 acceptance matrix. Publish its complete tuple before ai T002–T003, leaves000 T003
 and contract [feature001 T035][contract-tasks] consume that full followthrough;
 contract T035 also uses its existing T003 first-core harness under the sole contract
@@ -90,11 +90,13 @@ rebuilt tuple; version text or rewritten githashes do not establish compatibilit
 Native T008 qualifies notebook4.32/4.36.0-rc2 before those respective uses.
 
 The separately allocated [Cargo feature001 implementer][cargo-tasks] starts T001
-after QC T002, the complete T011 process-observer publication and CAS T172. Its
+after QC T002, the complete T011 process-observer publication, CAS T172 and the complete T012 prepared-libtest release. Its
 complete assignable T001–T004 producer unit extends existing all-result unit lifecycle
 and checked incremental delivery and proves the combined native controls. T005 then
 publishes the tested source/tag/archive before QC T005. The actual source and published nightly tuple are
 fixed in research.md. T011 qualifies and publishes the standard Linux descendant-process observation adapter at T002's existing command/native-event boundary. Native Lean T001 first consumes that exact prepared Linux/strace/Python/QC tuple; Cargo T001 later reuses it after CAS T172 for its ordinary source bootstrap without invented native unit identities. Cargo never waits for the later QC T005 profile consumer.
+
+After T172, T012 extends the existing public focused entry with the concrete prepared-libtest execution and validation-only spellings in feature002 and tasks.md. A privately rustc-prepared fixture qualifies the exact-case/native-JSON route without requiring Cargo's future producer. The same pure native-report validator serves public execution and existing private Rust/CI acceptance; validation-only launches nothing and does not import the focused60s policy into private/full acceptance. Public execution retains its existing lock/output/status/history and verifies the prepared executable digest. All jobserver build/install controls stay post-core. No extra dispatcher, executable registry or test runner is introduced.
 
 T004 keeps every actual installed Bun/Vitest/Mocha/Playwright/Node runner and uses
 the native worker/report boundaries selected in research.md, with standard tracing at
@@ -117,7 +119,7 @@ span never ends; sampling or exporter loss cannot establish complete coverage.
 One run owns one JSONL history file. Its events identify parent/child work,
 caller/source revision and dirty input state, environment/tool versions, actual
 operation and input, measured duration and result. Started but unfinished work
-is retained as interrupted or still open, never zero duration. A surrounding
+is retained as genuinely interrupted or legitimately pending/open according to actual capture state; missing finish alone does not prove interruption, and no zero duration is invented. A surrounding
 command timer coexists with individually exercised native steps and does not
 stand in for missing fixture/construction or nested work. Preserve per-phase
 pytest observations and actual shared-fixture execution, pre-pytest Sage import
@@ -130,7 +132,7 @@ feedback computations. It does not require tracing every runtime function or
 machine instruction. Each required executed boundary must have its own actual
 observations; sampling an engine or timing only a parent cannot stand in for it.
 
-Live stores reuse current run/Git-common-directory locations. Finalized history
+The same existing positional reader at caller records/timing discovers both local live/pending observations and retained published history. Two ordinary runs with distinct source/input revisions are comparable before the next publication without rerun, manual archive or forced publication. Stable run/event identities preserve that view exactly once through normal publication and fresh checkout. Live stores reuse current run/Git-common-directory locations. Finalized history
 ships in the caller's tracked `records/timing/` through existing authorized
 workflow publication, with a declared evidence cut and later hook observations
 pending for the next publication. CI artifacts transfer records into that
@@ -148,8 +150,9 @@ with its actual missing context, never retroactively upgraded measurements.
 | Python/Sage events | T003, after T002 | Actual preparation, fixtures, construction and nested libgap work |
 | Native Lean release and integration | Separate Lean001 T001–T007, then QC T006 | Supported recorded bootstrap, tested native observer/archive and compatible actual consumer tuple |
 | First-core durable release | T008–T009 | Actual focused/hook/CI paths and every current-core constituent event survive normal publication and fresh checkout before first core feedback |
+| Prepared native libtest | T012, after T002/T011 and CAS T172; before Cargo001 T001 | Exact prepared native selection and shared report validation through the existing public entry, including real private/CI reuse |
 | Remaining profile coverage | T004, T005, T007 | Complete Bun/Playwright, Rust, docs/config and QC tooling work, including preparation/nested execution, through the same shared publication interface |
-| Full caller release | T010, after all T001–T009 and T011 | Every original profile/work-kind assertion passes; complete tuple supplied to full downstream integrations |
+| Full caller release | T010, after all T001–T009 and T011/T012 | Every original profile/work-kind assertion passes; complete tuple supplied to full downstream integrations |
 
 These are components of one complete existing requirement. T010 cannot close on
 pytest-only, parent-only or artifact-only coverage. The separate ai, leaf and
