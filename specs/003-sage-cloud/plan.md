@@ -1,5 +1,7 @@
 # Publish and run the shared Sage image
 
+Use the ordinary GHCR pull when the complete image fits alongside active projects and builds. Compare the deployed system below only if image storage prevents that. Count retained snapshots and caches when deciding whether it saves enough space.
+
 ## Deployed publication on bahamut
 
 The installed updater resolves the platform manifest with Skopeo. Python 3.14 supplies gzip, Zstandard, HTTP and hashing. Fetch layers by digest and reuse verified staged source blobs where present. The source of truth is the original config's ordered DiffIDs. Stream each tar through deterministic gzip and check both streams. Use the installed SOCI v0.16.1 converter on a single-layer OCI layout at a time. Collect its native zTOC descriptors in image order and use the [v2 manifest and annotation rules](https://github.com/awslabs/soci-snapshotter/blob/v0.16.1/soci/soci_convert.go) and the [OCI layout](https://github.com/opencontainers/image-spec/blob/v1.1.0/image-layout.md) for publication. Keep small layers locally readable under the SOCI threshold.

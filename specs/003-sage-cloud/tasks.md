@@ -72,6 +72,6 @@ Paths: justfile, specs/003-sage-cloud/tasks.md
 
 ### Cross-machine acceptance
 
-- [ ] T012 Run research commands from different projects on both hosts. Confirm they use the same complete Sage release.
+- [ ] T012 Check the complete Sage release pulled by digest against the space available on each host. If it falls short, verify sustained savings from on-demand delivery. Run research commands from different projects on both hosts with the same release.
 - [ ] T013 Edit a selected project through the host and the container. After sync, continue on the peer with the same Git state and results.
 - [ ] T014 Compare local disk use for the same work before and after reclaiming redundant copies and obsolete builds. Include the image, its caches and the project files. Verify the work still runs.

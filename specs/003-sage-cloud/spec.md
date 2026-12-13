@@ -2,9 +2,9 @@
 
 The cross-machine architecture and acceptance criteria live in `~/coordinator/specs/004-shared-storage/spec.md`. This feature owns image publication, launchers and the container’s access to writable projects.
 
-The Sage container provides the complete reproducible research environment. Use the same release across projects and hosts. FR1–FR4 describe how the installed system makes that release available on demand. The storage goal is to keep only the data needed for active work on each disk.
+The Sage container provides the complete reproducible research environment. Use the same release across projects and hosts. Start with a standard GHCR pull by digest. Retain on-demand delivery only if the full image takes too much space and the savings remain substantial after normal work, including caches.
 
-## P1. Publish once for both machines
+## Existing publication on bahamut (FR1–FR3)
 
 A researcher invokes `sage-docker-update` on a configured laptop or rack host. The command resolves the Linux amd64 manifest of `ghcr.io/dzackgarza/sage:develop` once. It reports publication progress and the selected immutable release digest. No manual layer selection or separate upload command is required.
 
@@ -16,9 +16,7 @@ Independent test. Publish the current production Sage manifest on bahamut, verif
 
 ## P1. Run research commands
 
-The operator configures system containerd, SOCI with background fetch disabled, namespace-scoped nerdctl invocation, the read-only Dropbox mount and a loopback Zot registry once per machine. This assignment deploys on bahamut. The same launcher and publication must be usable on rack without a host-specific layer list.
-
-- FR4. Pull the immutable derivative in the Sage namespace using remote snapshots. Validate the candidate with Sage before replacing the active runtime. Incomplete publication, checkout conflicts or failed startup must leave the previous runtime usable. Repeating the update retains the active snapshot. After promotion remove only the superseded Sage container and its old image reference to release unused snapshots. Preserve unrelated Docker services.
+- FR4. Run the selected immutable release. Validate it with Sage before replacing the active runtime. Preserve the previous runtime on failure and release obsolete snapshots after a successful update. Keep unrelated Docker services intact.
 - FR5. Migrate the writable Sage and research trees and Julia package data into the container workspace. Preserve history, branches, worktrees, uncommitted edits, untracked files and user data. Host tools and container tools must see the same files. Run commands with the host UID and GID and a writable home. Preserve arguments, standard streams, terminal selection, cancellation, exit status, environment forwarding, working directory and Jupyter loopback access on port 8888.
 - FR6. Use Dropbox desktop selective sync for writable projects. Mount each selected checkout once so host and container share edits and results. Keep disposable builds local.
 
@@ -34,7 +32,7 @@ A writable registry on a Dropbox S3 gateway failed on concurrent writes. Per-lay
 
 ### Disk savings
 
-Reuse the installed environment across projects. Keep unused image contents remote where the existing runtime supports it. Reclaim redundant copies and obsolete builds. Compare disk use for the same work with the complete toolchain available. Include retained image caches and any copies hidden by mounts.
+Reuse installed tools across projects. Reclaim redundant copies and obsolete builds. Compare disk use for the same work with the complete toolchain available. Include retained image caches and copies hidden by mounts.
 
 ## Host behavior
 
