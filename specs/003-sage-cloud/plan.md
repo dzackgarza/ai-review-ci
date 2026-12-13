@@ -8,9 +8,9 @@ Size temporary storage from the selected manifest's largest layer. Per-layer con
 
 ## Direct GHCR trial
 
-The estimate in `~/coordinator/specs/004-shared-storage/research.md` supports lazy loading for this release. Parent T002 compares the cost of an ordinary pull, a smaller build and SOCI. Compare the two registries with identical indexed content to isolate the cost of the Dropbox relay.
+Start with the smaller complete image. An ordinary pull that passes coordinator T002 completes T012. The remaining trial applies only if image storage breaches the required reserve on either host.
 
-Use the Sage fork's image build to emit compatible gzip layers and the native SOCI v2 index. Publish under a separate trial reference on GHCR. Verify the intended platform, source revision, config, ordered DiffIDs and index after publication. Resolve the same digest on both hosts and exercise remote snapshots directly from GHCR with background fetch disabled. Leave the active release intact. Compare cold and warm reads, restoration, upgrades and peak and retained space. Parent T002 verifies direct delivery. Production replacement and retirement belong to the combined T009 cutover.
+Publish the same build with compatible gzip layers and a SOCI v2 index under a trial reference. Verify the platform, source revision, config, ordered DiffIDs and index. Resolve the same digest on both hosts and verify direct remote reads with background fetch disabled. Compare cold and warm reads, restoration, upgrades and peak and retained space with the ordinary pull. Leave the active release intact until the combined T009 cutover.
 
 ## Runtime
 
@@ -20,7 +20,7 @@ Use `~/.cache/sage-build/<release>/<project>/<worktree>/` on each host for repro
 
 ## Acceptance and delivery
 
-Use the existing focused test-file recipe on a small real compressed OCI fixture for publication. Exercise the host update on bahamut at the delivery boundary. The production transfer is an explicit deployment, separate from test discovery. Compare source and release identities and transfer sizes on rack and bahamut. Inspect actual remote snapshot events and physical allocation. Check the installed commands, checkout ownership and unrelated services against both independent tests in spec.md. A failed activation preserves the former runtime. Record live evidence privately in the workflow run.
+For either path, compare release identities and physical allocation on both hosts. Verify installed commands, checkout ownership and unrelated services. A failed activation preserves the former runtime. Keep live evidence in the private run. For indexed publication, use the existing focused test-file recipe on a small compressed OCI fixture and inspect actual remote snapshot events.
 
 Dropbox synchronization runs independently of image publication. Verify handoff of staged, unstaged and untracked work in both directions without rebuilding or issuing synchronization commands. Test the application with delayed storage and a cold cache.
 

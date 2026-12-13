@@ -2,7 +2,7 @@
 
 The cross-machine architecture and acceptance criteria live in `~/coordinator/specs/004-shared-storage/spec.md`. This feature owns image publication, launchers and the container’s access to writable projects.
 
-FR1–FR4 describe the deployed image path on bahamut. Their conversion, Dropbox and loopback registry requirements apply only to that path. The target is a single indexed release on GHCR. The [direct GHCR trial](plan.md#direct-ghcr-trial) must preserve release identity, integrity, remote loading and failed update recovery. FR5–FR6 apply to either image source.
+FR1–FR4 describe the deployed image path on bahamut. For the next release, use an ordinary GHCR pull by digest when it meets the requirements on both hosts. Only an image capacity shortfall warrants the [direct GHCR trial](plan.md#direct-ghcr-trial). Preserve release identity, integrity, failed update recovery and FR5–FR6 with either method.
 
 ## P1. Publish once for both machines
 
@@ -36,9 +36,7 @@ A writable registry on a Dropbox S3 gateway failed on concurrent writes. Per-lay
 
 The Dockerfile describes how to reproduce the software. GHCR already distributes the built image. Publishing compatible gzip layers and the SOCI v2 index together in GHCR would let each host fetch the required ranges without a second publication, rclone mount or local Zot registry. The Zstandard limitation explains the conversion step, independent of where the result is stored.
 
-The parent plan in `~/coordinator/specs/004-shared-storage/plan.md`, section “Immutable releases”, uses an ordinary GHCR pull as the baseline. FR1–FR4 describe the existing SOCI design. Its successful operation alone cannot justify wider deployment. No measured benefit currently justifies the second registry copy.
-
-Before extending SOCI, apply parent task T002. Estimate and then verify the net GiB saved on each host after normal work, updates and restarts, including all caches and staging. Require a substantial, sustained saving that closes the measured disk shortfall for builds and release updates. Account for index production, snapshotter maintenance, mount recovery and cold read delays. Verify index retention and remote reads separately for direct GHCR delivery. Neither distribution method synchronizes writable projects.
+Coordinator T002 accepts the ordinary pull of a reduced image when the complete environment fits both hosts through builds, updates and recovery. If it falls short, require SOCI to close the gap and save sustained space on both hosts, accounting for caches, staging, publication, cold reads and recovery. Neither delivery method synchronizes writable projects.
 
 ## Host behavior
 
