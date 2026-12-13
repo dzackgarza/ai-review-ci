@@ -462,8 +462,9 @@ The rejected Linux6.18/bpftrace0.24.2 design was not supported by that tuple.
 T011 records and qualifies the actual prepared tool/Python/platform tuple through
 the existing preparation owner; focused runs and hooks install nothing.
 
-Keep [run_logged][focused-owner] as the only command owner. It already creates
-the command with Popen(start_new_session=True), waits, keeps native exit status,
+Keep each existing command owner and its native execution policy. The focused
+[run_logged][focused-owner] boundary creates the command with
+Popen(start_new_session=True), waits, keeps native exit status,
 maps timeout/keyboard interruption to124/130, kills that existing process group
 in finally and waits again. At that same boundary select strace's standard
 `-DD -f --relative-timestamps=ns` mode and send its single ordered observation
@@ -482,8 +483,8 @@ Qualify the selected workload's complete printed arguments. T002 supplies the du
 outer start before this existing launch, logical command identity and context.
 
 The `-DD` mode keeps the actual tracee as the caller's direct child and moves the
-tracer into a separate process group. The caller's native PID, wait result and
-group cleanup therefore retain their meanings. Actual capability probes at this
+tracer into a separate process group. The focused caller's native PID, wait result
+and group cleanup therefore retain their meanings. Actual capability probes at this
 boundary confirmed nested exits4/7, self-SIGTERM return−15, group-SIGKILL return−9,
 failed exec127, unchanged PID/parent and observation-pipe closure after terminals.
 These are source/capability evidence, not a claim that T011 is implemented.
@@ -491,6 +492,64 @@ Do not enable `--kill-on-exit`, introduce another process runner or replace the
 existing cancellation policy. Native cleanup and caller return do not wait for
 whole-stream drainage. The existing common reader owns observation through the
 actual descendant terminals or an explicitly incomplete interrupted cut, as below.
+
+#### Existing CI execution owner
+
+The actual [CI Check.command ingress][triage-owner] is independent of run_logged.
+At c93e0e6714d40037ee617af5a91a52df4f510927, scripts/ci-triage.py250-264
+(blob169e573a1da545528815155e500c612c12c33230) opens its own logfile and calls
+subprocess.run(command, env=env, stdout=stream, stderr=subprocess.STDOUT,
+check=False). It inherits its caller's cwd, stdin and process group, supplies no
+focused timeout or new-session policy, and preserves the raw returncode. Its
+existing OSError handler writes the actual error to that log and returns127.
+A signalled native target therefore yields-15 here, whereas the focused owner
+maps the same SIGTERM to143. These are different required caller results.
+
+Share only T011's prepared observer argument vector/private descriptors and T002's
+observation, normalization, native-context and publication interface. CI still
+performs its own subprocess.run with its original kwargs and return/error path;
+it never delegates execution to run_logged. Do not add start_new_session, a
+focused timeout, killpg cleanup or signal-code conversion at this boundary. The
+common adapter starts no native subprocess and selects no caller cancellation
+policy. After the original caller's actual wait, it supplies the existing bounded
+initial-exec-error notification before that caller's own error/result handling.
+Only the native owner launches and waits for its command.
+
+CI's actual stdout/stderr are merged into the same open logfile, so the existing
+private bootstrap's dup2(1,2) restores this original policy too. The native stdin
+and inherited process group remain unchanged. The tracer and the same common
+reader retain only observation-owned channels; no native descriptor-transfer
+protocol, second runner or second recorder is needed. One outer observer follows
+the actual Check.command tree. Nested focused/native entries reuse the inherited
+T002 observation context rather than start a second tracer. If CI's native work
+outlives its root, its original return and lack of extra group cleanup remain;
+the same reader retains pending history and the eventual actual terminal.
+
+T011's existing admission/lifetime controls must exercise the actual ci-triage.run
+entry through its existing fixture-caller CI recipe/CLI using already prepared
+commands, including merged output, inherited stdin
+and group, raw-15 signal result, exit7 and the original missing-command log/127
+handling. These initial owner controls precede the selected-core CI use. T007
+later retains every docs/config/QC profile and its real Check.command delegation;
+qualifying this shared ingress does not move all of T007 ahead of the core.
+
+The repository-local capability source
+`.specify/workflows/runs/d1d9680d/artifacts/ci-entry-capability/probe-v2.py`
+(SHA256549486c2b0286e989347bcfcc7533ae49b8e1cb5f1b2418909b3284e0564b39a)
+imports that unchanged CI module after checking its exact Git blob and invokes
+its actual run function through the existing caller_checks input. Its
+`results-v2.json` (SHA2565eff9e376e58599905f6903d2f373ccf7e943832ed279291cc3ca81f74e54346)
+records four real direct/observed comparisons: native output/exit0, self-SIGTERM
+raw-15, a1.25s native body/exit4 without a focused cutoff, and original missing
+executable FileNotFoundError/errno2/log127. Logs and CI enforcement agree; the
+native programs independently assert parent, group, stdin and triage environment.
+The same reader/writer and bootstrap retain their qualified ownership, and the
+caller never waits for launch-error EOF. The source note in the same directory
+records both exact original owners and the reused source hashes. This establishes
+CI-entry policy/descriptor/outcome capability; the actual public recipe/CLI,
+full parser, clock normalization, profile and interruption acceptance remain T011
+work. The fixture PID is an independent test witness, not a production PID-file
+mechanism. The earlier failed harness is preserved and is not acceptance.
 
 #### Bounded caller return and surviving native work
 
@@ -536,10 +595,10 @@ a successful target exec: the actual root exec observation remains the body
 classifier, and unread evidence remains pending. Bootstrap/observer failure and
 native outcome remain distinct. No descendant acknowledgment barrier is added.
 
-Source/capability evidence is the separate AI owner run f843d457 artifact
-native-observation-facts/reader-lifetime-probe/probe-v2.py
+Source/capability evidence is copied byte-for-byte under this repository at
+.specify/workflows/runs/d1d9680d/artifacts/reader-lifetime-capability/probe-v2.py
 (SHA2566dd2c586933008a5ba2ec4ab7f2b5d3e2aba2a9ce94b54b196fe5f03358b92ec)
-and run-2/results.json
+and .specify/workflows/runs/d1d9680d/artifacts/reader-lifetime-capability/results.json
 (SHA2561153e575c63e7dc3abb3ce865c74af772979daa5ebbc822fa009029dbddbdcc4).
 Using the exact existing bootstrap and selected strace flags, all four native
 controls passed: success returned0 at0.270seconds, timeout124 at1.004seconds,
@@ -671,11 +730,16 @@ current-shell [with_env entry][lean-test-env-native]. Cargo's
 [global jobserver acquisition][cargo-jobserver-owner] and
 [child process builder][cargo-child-command] really use inherited descriptors;
 retain those implementations and their native launch/configuration unchanged.
-The existing [Cargo controls][cargo-jobserver-tests] jobserver_exists,
-external_subcommand_inherits_jobserver, runner_inherits_jobserver,
-makes_jobserver_used and jobserver_and_j remain mandatory under the outer
-observer, with their original selection, inputs, expectations and results.
-The selected Lean owner also qualifies its actual recursive parallel build.
+The selected Lean owner qualifies its actual recursive parallel build in its
+existing preparation/CI tiers. The original [Cargo controls][cargo-jobserver-tests]
+jobserver_exists, external_subcommand_inherits_jobserver, runner_inherits_jobserver,
+makes_jobserver_used and jobserver_and_j remain unchanged and mandatory in the
+separate post-T172 Cargo feature001 T004 full native qualification and QC T005
+followthrough. Cargo T001 prepares and records actual Make; T004 requires actual
+execution of all five controls, not early returns when Make is absent. Their
+pinned bodies perform cargo check and cargo install of
+fixture projects; they are not pre-core prerequisites or focused no-build cases.
+A prepared generic pipe/Make check does not establish Cargo-specific acceptance.
 
 The previous proposal passed additional native descriptors into the *initial*
 strace invocation; its descriptor-set check did not prove lifetime preservation.
@@ -834,8 +898,11 @@ implementation. They use actual prepared commands and independent known inputs:
    failure. No command cancellation prematurely kills the tracer or reader.
 6. `test_native_process_observer_admission`: the actual unprivileged prepared
    tuple, concurrent callers, startup/exec failures and unsupported/missing tool
-   cases preserve the existing command contract and separate recording result.
-   Compare enabled/disabled native outputs, statuses and relevant artifacts.
+   cases preserve each existing command owner's contract and separate recording
+   result. Exercise actual ci-triage.run as well as run_logged: retain the former's
+   inherited cwd/stdin/group, merged logfile, raw-15 and OSError-to-log/127 path,
+   and the latter's distinct focused wait/cancellation/status behavior. Compare
+   enabled/disabled native outputs, statuses and relevant artifacts.
    Direct original launch cases cover absent absolute/PATH executable, permission,
    invalid format and missing interpreter; preserve the actual OSError subclass,
    errno and original filename. A real target exit1 is distinct from those launch
@@ -847,15 +914,20 @@ implementation. They use actual prepared commands and independent known inputs:
    separate diagnostics and complete channel closure.
    Preserve the original root close_fds rule and qualify the EOF-sensitive body
    with pipes inherited inside the native tree. Run actual recursive Make
-   jobserver participation and the original Cargo jobserver controls under one
-   outer observer; no nested launcher/tracer may alter their descriptors.
+   jobserver participation under one
+   outer observer using a prepared Make recipe whose child only exercises the
+   token and performs no compilation or installation; no nested launcher/tracer
+   may alter those descriptors. The original Cargo jobserver controls run unchanged
+   in post-T172 Cargo T004 preparation/full CI, not this focused pre-core case.
 
 The exact focused route remains `just test-file tests/test_focused_test.py CASE`
 for each selector. Explicit preparation and the existing full CI tier additionally
 qualify an independent tiny CMake/Make/compiler fixture, including a failed
 compile and a reused target; no build or installation is moved into a focused
-or staged/outgoing hook. The full native producer/control matrices remain
-additional acceptance. No synthetic event stream substitutes for real native conformance.
+or staged/outgoing hook. Each native producer's complete controls stay at its
+actual position: Lean qualification precedes selected-core use; all original
+Cargo build/install and jobserver cases remain in its post-T172 receiving unit.
+The full native producer/control matrices remain additional acceptance. No synthetic event stream substitutes for real native conformance.
 T011 implements, qualifies and publishes the complete adapter through the existing
 QC release/evidence route before the separate Lean implementer starts T001.
 The separate Cargo implementer consumes that same release after CAS T172.
@@ -886,7 +958,8 @@ staged/outgoing checks delegate to the shared `_local-check`, and CI delegates
 to `ci-triage.py`. The [QC-tooling profile][tooling-owner] already uses the native
 Python checks and pytest, plus its configured analysis commands. Select T002's
 ordinary command-boundary recording at each actual Check.command execution,
-preserving caller `-d .`, arguments and native result; use T003/T004/T005/T006
+using the CI-specific native policy above and preserving caller `-d .`, arguments,
+inherited group/stdin, raw result and existing error handling; use T003/T004/T005/T006
 when that command delegates to their actual native work. Explicit preparation
 and owned in-process analysis phases use their existing execution boundaries.
 One outer `just` or CI job interval is not credited for its separately executed
