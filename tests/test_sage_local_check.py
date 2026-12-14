@@ -57,9 +57,11 @@ def test_sage_gate_checks_candidate_not_worktree(tmp_path: Path, mode: str) -> N
     bad = check(INVALID, VALID)
     assert bad.returncode == 1, bad.stdout + bad.stderr
     assert source.name in bad.stderr
+    assert "2 file(s) checked; 1 syntax error(s)" in bad.stdout
+    assert "environment is unavailable" not in bad.stderr
     good = check(VALID, INVALID)
     assert good.returncode == 0, good.stdout + good.stderr
-    assert "2 file(s) checked" in good.stdout
+    assert "2 file(s) checked; 0 syntax error(s)" in good.stdout
 
 
 @pytest.mark.sage_boundary
@@ -91,7 +93,49 @@ def test_sage_gate_fails_if_configured_runtime_missing(tmp_path: Path) -> None:
         capture_output=True, text=True,
     )
     assert result.returncode != 0, result.stdout
-    assert "SAGE_BIN" in result.stderr
+    assert "SAGE_BIN environment is unavailable" in result.stderr
+    assert "0 file(s) checked; 0 syntax error(s); 1 file(s) not checked" in result.stdout
+
+
+@pytest.mark.parametrize("tier", ["test-commit", "test-push"])
+@pytest.mark.parametrize("launcher_status", [0, 1])
+def test_sage_gate_distinguishes_unavailable_runtime_from_source_errors(
+    tmp_path: Path, tier: str, launcher_status: int,
+) -> None:
+    git(tmp_path, "init", "-q", "-b", "main")
+    git(tmp_path, "commit", "--allow-empty", "-qm", "base")
+    base = git(tmp_path, "rev-parse", "HEAD")
+    (tmp_path / "valid.sage").write_text(VALID)
+    (tmp_path / "valid.py").write_text("value = 1\n")
+    git(tmp_path, "add", "valid.sage", "valid.py")
+    launcher = tmp_path / "unavailable-sage"
+    launcher.write_text(
+        "#!/bin/sh\n"
+        "echo 'editable Sage rebuild failed' >&2\n"
+        f"exit {launcher_status}\n"
+    )
+    launcher.chmod(0o755)
+    env = os.environ | {"SAGE_BIN": str(launcher)}
+    env.pop("AI_REVIEW_CI_PRE_PUSH_REMOTE", None)
+    refs = ""
+    if tier == "test-push":
+        git(tmp_path, "commit", "-qm", "candidate")
+        head = git(tmp_path, "rev-parse", "HEAD")
+        env["AI_REVIEW_CI_PRE_PUSH_REMOTE"] = "origin"
+        refs = f"refs/heads/main {head} refs/heads/main {base}\n"
+    result = subprocess.run(
+        ["just", "-f", str(SAGE_JUSTFILE), "-d", ".", tier],
+        cwd=tmp_path, env=env, input=refs, capture_output=True, text=True,
+    )
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "editable Sage rebuild failed" in result.stderr
+    assert "SAGE_BIN environment is unavailable" in result.stderr
+    assert "retry" in result.stderr.lower()
+    assert "red-commit" not in result.stderr
+    assert "Checked: valid.py" in result.stdout
+    assert "Checked: valid.sage" not in result.stdout
+    assert "Not checked (Sage runtime unavailable): valid.sage" in result.stdout
+    assert "1 file(s) checked; 0 syntax error(s); 1 file(s) not checked" in result.stdout
 
 
 @pytest.mark.sage_boundary
@@ -190,6 +234,75 @@ def test_sage_mypy_declared_package_layout(tmp_path: Path, layout: str) -> None:
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Success: no issues found" in result.stdout
+
+
+@pytest.mark.sage_boundary
+@pytest.mark.parametrize("mixed", [False, True], ids=["python-only", "mixed"])
+def test_sage_mypy_excludes_imported_archive_diagnostics(tmp_path: Path, mixed: bool) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "qc-archive-proof"\nversion = "0.0.0"\n'
+        '[tool.sage-mypy-category-plugin]\npackages = ["sage.categories.sets_cat"]\n'
+    )
+    archive = tmp_path / "computations" / "archives"
+    archive.mkdir(parents=True)
+    (archive.parent / "__init__.py").write_text("")
+    (archive / "__init__.py").write_text("")
+    historical = archive / "historical.py"
+    archive_source = 'def historical() -> int:\n    return "archive debt"\n'
+    historical.write_text(archive_source)
+    historical_stub = archive / "interface.pyi"
+    stub_source = 'archived_value: int = "archive stub debt"\n'
+    historical_stub.write_text(stub_source)
+    active = tmp_path / "active.py"
+    active.write_text("def active() -> int:\n    return 1\n")
+    caller = tmp_path / "caller.py"
+    caller.write_text(
+        "from computations.archives.historical import historical\n"
+        "from computations.archives.interface import archived_value\n"
+        "from active import active\n"
+        "value: int = historical() + active() + archived_value\n"
+    )
+    if mixed:
+        (tmp_path / "extra.sage").write_text("other: int = 1r\n")
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-qm", "fixture")
+    sage = shutil.which("sage")
+    assert sage is not None
+    env = os.environ | {"SAGE_BIN": sage, "QC_TIER": "ambient"}
+    env.pop("SAGE_PYTHON_BIN", None)
+    command = ["just", "-f", str(SAGE_JUSTFILE), "-d", ".", "_sage-mypy"]
+
+    clean = subprocess.run(
+        command, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=300,
+    )
+    output = clean.stdout + clean.stderr
+    assert clean.returncode == 0, output
+    assert "Success: no issues found" in output
+    assert historical.read_text() == archive_source
+    assert historical_stub.read_text() == stub_source
+
+    caller.write_text(
+        caller.read_text() + "wrong: str = historical()\nwrong_stub: str = archived_value\n"
+    )
+    git(tmp_path, "add", "caller.py")
+    if mixed:
+        (tmp_path / "extra.sage").write_text("other: int = 2r\n")
+        git(tmp_path, "add", "extra.sage")
+    active.write_text('def active() -> int:\n    return "active debt"\n')
+    broken = subprocess.run(
+        command, cwd=tmp_path, env=env | {"QC_TIER": "development"},
+        capture_output=True, text=True, timeout=300,
+    )
+    output = broken.stdout + broken.stderr
+    assert broken.returncode != 0, output
+    assert "active.py:2: error: Incompatible return value type" in output
+    assert "caller.py:5: error: Incompatible types in assignment" in output
+    assert "caller.py:6: error: Incompatible types in assignment" in output
+    assert "historical.py:" not in output
+    assert "interface.pyi:" not in output
+    assert historical.read_text() == archive_source
+    assert historical_stub.read_text() == stub_source
 
 
 @pytest.mark.sage_boundary

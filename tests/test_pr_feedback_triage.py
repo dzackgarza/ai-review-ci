@@ -501,3 +501,45 @@ def test_collector_keeps_repositories_and_worktrees_isolated(tmp_path: Path) -> 
     assert json.loads(result.stdout)["state_path"] is None
     assert first_path.read_bytes() == first_bytes
     assert not any((checkout / ".pr").exists() for checkout in (first, second, linked))
+
+
+def test_replied_thread_is_pending_until_resolved(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    triage = load_triage_state()
+    (tmp_path / "proof.py").write_text("")
+    commit = "c" * 40
+    reply = f"""\
+Disposition: Accepted as written
+Policy basis: POLICY.NO_ERROR_DISCARD
+Pre-filter: Gate 1 correctness defect -> current-PR remediation
+Claim: Read failures are discarded.
+Remediation: Propagate the read error.
+Code/action taken or explicit non-change: Propagate the read error.
+Proof: Boundary test rejects partial success.
+Commit: {commit}
+Audit anchor: proof.py
+Deleted artifact: None
+"""
+    monkeypatch.setattr(triage, "resolve_target", lambda repo, pr: ("owner/repo", 7, tmp_path))
+    monkeypatch.setattr(triage, "state_path", lambda repo, pr, root: tmp_path / "state.json")
+    monkeypatch.setattr(triage, "fetch_pr_commit_shas", lambda repo, pr: {commit})
+    monkeypatch.setattr(sys, "argv", ["triage_state.py", "--json", "--no-write"])
+
+    counts = {}
+    for resolved in (False, True):
+        monkeypatch.setattr(
+            triage,
+            "fetch_threads",
+            lambda repo, pr, resolved=resolved: (
+                "a" * 40,
+                [thread("Read failures are discarded.", reply, resolved=resolved)],
+            ),
+        )
+        triage.main()
+        counts[resolved] = json.loads(capsys.readouterr().out)["counts"]
+
+    assert counts[False] == {"OPEN-PENDING": 1}
+    assert counts[True] == {"CLOSED": 1}

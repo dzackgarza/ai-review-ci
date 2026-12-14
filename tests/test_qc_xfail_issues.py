@@ -5,6 +5,7 @@ whose origin is this repository on GitHub, so issue states come from the live pu
 #188 (the work-tree ledger) is open and #1 is closed.
 """
 
+import os
 import pathlib
 import subprocess
 import sys
@@ -24,10 +25,11 @@ def project(tmp_path: pathlib.Path) -> pathlib.Path:
 
 def _run(project: pathlib.Path, body: str) -> subprocess.CompletedProcess[str]:
     (project / "test_case.py").write_text("import pytest\n\n" + body)
+    env = {key: os.environ[key] for key in ("GITHUB_ACTIONS", "GITHUB_REPOSITORY", "QC_TIER", "RUNNER_TEMP") if key in os.environ}
     return subprocess.run(
         [sys.executable, "-m", "pytest", "-p", "qc_xfail_issues", "-p", "no:cacheprovider", "-q", str(project)],
         cwd=project,
-        env={"PYTHONPATH": str(PLUGINS), "PATH": "/usr/bin:/bin"},
+        env=env | {"PYTHONPATH": str(PLUGINS), "PATH": "/usr/bin:/bin"},
         text=True,
         capture_output=True,
         check=False,
@@ -46,6 +48,15 @@ def test_xfail_citing_a_closed_issue_fails_collection(project: pathlib.Path) -> 
 
     assert result.returncode != 0
     assert "#1 is closed" in result.stderr
+
+
+@pytest.mark.parametrize("repository,detail", [("dzackgarza/ai-review-ci", "cannot read the state"), ("dzackgarza/research", "different repository")])
+def test_hosted_issue_metadata_is_required(project: pathlib.Path, monkeypatch: pytest.MonkeyPatch, repository: str, detail: str) -> None:
+    for key, value in {"GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": repository, "QC_TIER": "test-ci", "RUNNER_TEMP": str(project)}.items():
+        monkeypatch.setenv(key, value)
+    result = _run(project, '@pytest.mark.xfail(reason="owned by #188", strict=True)\ndef test_red():\n    assert False\n')
+    assert result.returncode == 4, result.stdout + result.stderr
+    assert detail in result.stderr
 
 
 def test_strict_xfail_that_passes_fails_the_run(project: pathlib.Path) -> None:

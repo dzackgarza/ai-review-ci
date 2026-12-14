@@ -1,0 +1,33 @@
+{
+  "id": "am-env-assert",
+  "set": "independent",
+  "repository": "dzackgarza/agent-memory",
+  "pr": 27,
+  "commit": "699d83f868c018adfe28828d18cd3495c0953955",
+  "finding": {
+    "stableId": "ct:f99203ada94790afda9a",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/agent-memory/pull/27#discussion_r3481880242",
+    "exactText": "![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\n\nUsing `assert` for validating external environment variables (like `AGENT_MEMORY_VAULT`) is risky because assertions can be disabled when Python is run with optimization flags (e.g., `python -O`). If assertions are disabled, an empty string would be silently passed to `Path(override).expanduser()`, which resolves to the current working directory (`Path('.')`) and could lead to unexpected behavior or file writes in the wrong location. It is safer to use a standard `if` check and raise a `ValueError`.\n\n```suggestion\n        if not override.strip():\n            raise ValueError(\"AGENT_MEMORY_VAULT must not be empty when set\")\n```",
+    "author": "gemini-code-assist[bot]",
+    "path": "src/agent_memory/operations.py",
+    "line": 1280,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "repository": "dzackgarza/agent-transcripts",
+    "commit": "dd2143484e79f4ca268a51ddba8c80222a8b1c7a",
+    "path": "hosts/bahamut/claude/projects/-home-dzack-gitclones-agent-memory/45a9a9cc-d3b9-45ea-86b9-e9ca8e1a14ae.jsonl.zst",
+    "line": 283
+  },
+  "labels": {
+    "disposition": [
+      "Rejected"
+    ],
+    "claim": null,
+    "fix": "policy-misaligned"
+  },
+  "governingRule": "POLICY.PREFER_ASSERTION",
+  "ground": "After the agent reported that it accepted this finding, the owner message says that local policy prefers assert, so a fix that puts an if/raise check in place of an assert goes against that policy."
+}

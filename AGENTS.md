@@ -6,6 +6,11 @@
 > identify records to migrate. Match each obligation to its owning issue. Preserve
 > task IDs, order, prerequisites, acceptance criteria and evidence. Verify the transfer
 > on the issue before retiring the old tracker. An open obligation stays open.
+>
+> The Spec Kit constitution is `.specify/memory/constitution.md`; it makes the
+> rules in this file, CONTRIBUTING.md and README.md binding. `specs/000-feedback-loop`
+> specifies this repository's own feedback loop and `specs/002-qc-contract` the
+> contract governed repositories rely on.
 
 # Agent Rules
 
@@ -92,7 +97,8 @@ That analogy is the triage rule: classify every claimed false positive by *whose
 
 4. **Never create per-repo suppression surfaces.** A repo-writable whitelist, ignore file, or override hook is self-service validator silence: the gated agent appends its own finding and pushes.
    All suppression stays in this repo, owner-gated.
-   `ai-review-ci doctor` reports each tracked suppression file it names (`QC_SUPPRESSION_FILES` in `src/ai_review_ci/doctor.py`) as a `qc_suppression` error.
+   `ai-review-ci doctor` reports tracked live suppression files it names (`QC_SUPPRESSION_FILES` in `src/ai_review_ci/doctor.py`) as `qc_suppression` errors.
+   Frozen original source records under the root `archives/provenance/` directory are historical evidence, not live suppression configuration; the shared QC scan already excludes `archives`. Other paths, including ordinary excluded scan directories, remain subject to the suppression check.
    The boundary-crossing friction is the control.
 
 The one-line test: *if the fact is about an external framework's dispatch, declare it here once; if the fact is about the downstream repo's own types, the repo fixes its types.*

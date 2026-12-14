@@ -739,7 +739,18 @@ _ambient-semgrep:
 	export QC_TIER=ambient
 	just --justfile {{justfile()}} -d . _semgrep
 
-_global-qc: _ensure-qc-repo-current _check-envrc _check-no-local-qc-override _semgrep _ast-grep _vibecheck _slop _aislop
+_check-rust-build-cleanup:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	echo "============================="
+	echo "=== Running: Rust build cleanup contract check ==="
+	echo "# Verifies every Rust build recipe delegates stale target pruning to global QC"
+	if ! uv run --project {{infra}} ai-review-ci check-rust-build-cleanup --target .; then
+		"{{artifacts}}/scripts/emit-triage-directive.sh"
+		exit 1
+	fi
+
+_global-qc: _ensure-qc-repo-current _check-envrc _check-no-local-qc-override _check-rust-build-cleanup _semgrep _ast-grep _vibecheck _slop _aislop
 	#!/usr/bin/env bash
 	set -euo pipefail
 	echo "Global quality checks completed"

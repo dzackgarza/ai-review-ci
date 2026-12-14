@@ -23,13 +23,13 @@ Do not patch C's output locally to clear the thread.
 
 Commit accepted remediation before replying.
 The commit and its proof must exist before the words “accepted,” “fixed,” or “addressed” appear on the thread.
-The deterministic gate verifies that the cited SHA belongs to the current PR and that the audit anchor names an existing checkout file, a unique PR commit, or a checkable source/run URL. A syntactically valid SHA or free-form proof sentence is not evidence.
+The collector (`scripts/triage_state.py`) verifies that the cited SHA belongs to the current PR and that the audit anchor names an existing checkout file, a unique PR commit, or a checkable source/run URL. A syntactically valid SHA or free-form proof sentence is not evidence.
 A plan, issue, uncommitted diff, launched agent, or future promise cannot close accepted feedback.
 
 ## Canonical thread-local reply contract
 
 Post the reply on the finding's own thread or comment surface.
-The field names below are the deterministic gate contract.
+The field names below are the collector's reply contract. After replying or resolving, rerun the collector and repair every reply that it reports in `validation_errors` before returning.
 
 Accepted or accepted-with-modification:
 
@@ -137,7 +137,7 @@ Verification: <witness>
 ```
 
 Replace `Deleted artifact: None` with the deletion appendix whenever accepted remediation removes an artifact.
-The gate requires exactly one of the burden-disposition verbs above and a verification witness; do not claim “removed” as resolution.
+The collector requires exactly one of the burden-disposition verbs above and a verification witness; do not claim “removed” as resolution.
 
 ## Surface-specific completion
 
@@ -150,6 +150,19 @@ The gate requires exactly one of the burden-disposition verbs above and a verifi
 | Formal review summary | Reply on the PR comment surface and address each substantive item |
 | Check annotation or failed check | Correct the owned failure and let the check rerun; do not pretend thread resolution clears it |
 | Linked GitHub issue | Update, comment on, or close the issue itself; PR-thread resolution does not change issue state |
+
+## Direct dispositions
+
+Before replying with Rejected, Duplicate, Outdated, or Backlogged, role A validates the disposition against its cited evidence.
+
+When the thread's first comment links a code-scanning alert and the disposition is Rejected, dismiss that alert with the reply URL as its comment:
+
+```bash
+gh api -X PATCH repos/<owner>/<repo>/code-scanning/alerts/<n> \
+  -f state=dismissed -f "dismissed_reason=false positive" -f dismissed_comment=<reply URL>
+```
+
+An open alert is carried into every later scan at its old lines, so resolving the thread alone leaves the alert open.
 
 ## Resolution
 

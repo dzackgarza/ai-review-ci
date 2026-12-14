@@ -1,0 +1,30 @@
+{
+  "id": "zg-author-optional",
+  "set": "independent",
+  "repository": "dzackgarza/zotero-gui",
+  "pr": 7,
+  "commit": "fd73988a7ec50562e53cbf5cd0ec8743e6218386",
+  "finding": {
+    "stableId": "ct:2c445b95626f9479d874",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/zotero-gui/pull/7#discussion_r3448288329",
+    "exactText": "![high](https://www.gstatic.com/codereviewagent/high-priority.svg)\n\nThe current implementation strictly asserts that `authors.length > 0`, which will cause the ISBN resolver to fail for any book that does not have a primary author. To make the resolver more robust, we should make the `author` field optional in the generated BibTeX entry.\n\n```suggestion\nexport function bookBibTeX({ isbn, title, authors, publisher, year }) {\n  const fields = [\n    ['title', title],\n    ...(authors.length > 0 ? [['author', authors.join(' and ')]] : []),\n    ['publisher', publisher],\n    ['year', year],\n    ['isbn', isbn],\n  ];\n  const body = fields.map(([name, value]) => `  \n${name} = {\n${value}}`).join(',\\n');\n  return `@book{isbn_\n${isbn},\\n\n${body}\\n}`;\n}\n```",
+    "author": "gemini-code-assist[bot]",
+    "path": "resolver-plugins/isbn-lib.mjs",
+    "line": 73,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "url": "https://github.com/dzackgarza/zotero-gui/pull/7#discussion_r3448292270"
+  },
+  "labels": {
+    "disposition": [
+      "Rejected"
+    ],
+    "claim": "false",
+    "fix": null
+  },
+  "governingRule": "POLICY.NO_UNJUSTIFIED_OPTIONALITY",
+  "ground": "The owner reply rejects the finding: a book with no author is an error, so the strict assertion is correct."
+}

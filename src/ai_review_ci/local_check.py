@@ -25,7 +25,8 @@ def parse_sage(candidates: list[tuple[str, str]]) -> int:
 
 	Resolve the host launcher before changing directories. Running the tracked
 	helper relative to its own directory also works in the Sage Docker launcher;
-	the caller worktree need not be mounted because blobs use stdin.
+	the caller worktree need not be mounted because blobs use stdin. A successful
+	launch is not sufficient: require the helper's completed-batch result.
 	"""
 	sage = shutil.which(os.environ.get("SAGE_BIN", "sage"))
 	if sage is None:
@@ -33,11 +34,26 @@ def parse_sage(candidates: list[tuple[str, str]]) -> int:
 	helper = Path(__file__).with_name("check-sage-syntax.py")
 	if not helper.is_file():
 		helper = Path(__file__).resolve().parents[2] / "scripts/check-sage-syntax.py"
-	return subprocess.run(
+	result = subprocess.run(
 		[os.path.abspath(sage), helper.name],
-		input=json.dumps(candidates), text=True,
+		input=json.dumps(candidates), text=True, stdout=subprocess.PIPE,
 		cwd=helper.parent, check=False,
-	).returncode
+	)
+	if result.returncode:
+		print(result.stdout, end="", file=sys.stderr)
+		raise ValueError(f"Sage launcher {sage} exited with status {result.returncode}")
+	lines = result.stdout.splitlines()
+	prefix = "AI_REVIEW_CI_SAGE_SYNTAX_ERRORS="
+	if not lines or not lines[-1].startswith(prefix):
+		print(result.stdout, end="", file=sys.stderr)
+		raise ValueError("Sage helper did not return a completed syntax result")
+	count = lines[-1].removeprefix(prefix)
+	if not count.isascii() or not count.isdecimal() or int(count) > len(candidates):
+		print(result.stdout, end="", file=sys.stderr)
+		raise ValueError("Sage helper returned an invalid syntax result")
+	if len(lines) > 1:
+		print("\n".join(lines[:-1]))
+	return int(count)
 
 
 def git(*args):
@@ -182,7 +198,7 @@ def local_check(*, scope: Literal["staged", "push"]) -> None:
 	except (ValueError, UnicodeError, subprocess.CalledProcessError) as error:
 		sys.exit(f"Cannot inspect candidate source: {error}")
 
-	checked = errors = 0
+	checked = errors = environment_errors = 0
 	sage_candidates = []
 	unexamined = []
 	for path, version in dict.fromkeys(changes):
@@ -196,6 +212,7 @@ def local_check(*, scope: Literal["staged", "push"]) -> None:
 			content = git("show", f":{path}" if version == "index" else f"{version}:{path}")
 			if path.endswith(".sage"):
 				sage_candidates.append((path, content.decode("utf-8-sig")))
+				continue
 			else:
 				parse(path, content)
 		except (SyntaxError, UnicodeError, json.JSONDecodeError, tomllib.TOMLDecodeError, subprocess.CalledProcessError) as error:
@@ -205,13 +222,22 @@ def local_check(*, scope: Literal["staged", "push"]) -> None:
 		print(f"Checked: {path}")
 	if sage_candidates:
 		try:
-			if parse_sage(sage_candidates):
-				errors += 1
+			errors += parse_sage(sage_candidates)
 		except (OSError, ValueError) as error:
-			print(f"Sage syntax checking failed: {error}", file=sys.stderr)
-			errors += 1
+			print(
+				f"ERROR: SAGE_BIN environment is unavailable: {error}. "
+				"No completed Sage syntax result; this is not a judgment of the Sage source. "
+				"Repair the Sage runtime or wait for its rebuild to finish, then retry.",
+				file=sys.stderr,
+			)
+			environment_errors += 1
+			unexamined.extend((path, "Sage runtime unavailable") for path, _ in sage_candidates)
+		else:
+			checked += len(sage_candidates)
+			for path, _ in sage_candidates:
+				print(f"Checked: {path}")
 	for path, reason in unexamined:
 		print(f"Not checked ({reason}): {path}")
-	print(f"{'Push' if scope == 'push' else 'Staged'} syntax: {checked} file(s) checked; {errors} syntax error(s); {len(unexamined)} file(s) not checked.")
+	print(f"{'Push' if scope == 'push' else 'Staged'} syntax: {checked} file(s) checked; {errors} syntax error(s); {len(unexamined)} file(s) not checked; {environment_errors} environment failure(s).")
 	print("Parsers: Python, Sage, JSON, TOML. Behavioral tests were not run; full language checks and suites run in CI.")
-	sys.exit(bool(errors))
+	sys.exit(bool(errors or environment_errors))

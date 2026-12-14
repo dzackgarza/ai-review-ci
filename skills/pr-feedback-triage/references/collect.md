@@ -21,7 +21,7 @@ Do not infer the whole review state from inbox summaries, a single API surface, 
 Run the skill-shipped collector from inside the target PR worktree for the paginated inline-thread worklist:
 
 ```bash
-python3 "$AI_SKILLS_DIR/pr-feedback-triage/scripts/triage_state.py" \
+python3 <directory of this skill's SKILL.md>/scripts/triage_state.py \
   --repo <owner/repo> --pr <number> --json
 ```
 

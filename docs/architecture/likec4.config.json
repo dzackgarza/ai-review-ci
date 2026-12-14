@@ -1,0 +1,6 @@
+{
+  "$schema": "https://likec4.dev/schemas/config.json",
+  "name": "ai-review-ci",
+  "title": "ai-review-ci architecture",
+  "description": "Source architecture at 4641edf73a5d5ff2f27d8fc618dc945e47b67b32"
+}

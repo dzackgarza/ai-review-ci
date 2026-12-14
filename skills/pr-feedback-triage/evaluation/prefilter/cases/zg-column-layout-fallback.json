@@ -1,0 +1,31 @@
+{
+  "id": "zg-column-layout-fallback",
+  "set": "independent",
+  "repository": "dzackgarza/zotero-gui",
+  "pr": 7,
+  "commit": "fd73988a7ec50562e53cbf5cd0ec8743e6218386",
+  "finding": {
+    "stableId": "ct:65d66183b02f71f86bbd",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/zotero-gui/pull/7#discussion_r3448288331",
+    "exactText": "![high](https://www.gstatic.com/codereviewagent/high-priority.svg)\n\nIf `localStorage` contains an invalid, corrupted, or outdated column layout (e.g., from an older version of the application), `readStoredColumns` will throw an unhandled error during the initial render of the `App` component, crashing the entire application. Wrapping the parsing and validation in a `try-catch` block and falling back to `DEFAULT_COLUMNS` ensures startup robustness.\n\n```typescript\nfunction readStoredColumns(): ColumnDefinition[] {\n  const storedColumns = localStorage.getItem(COLUMN_STORAGE_KEY);\n  if (storedColumns === null) {\n    return DEFAULT_COLUMNS;\n  }\n\n  try {\n    const parsedJson: unknown = JSON.parse(storedColumns);\n    const parsedColumns = StoredColumnsSchema.parse(parsedJson);\n    const defaultKeys = new Set(DEFAULT_COLUMNS.map(column => column.key));\n    const parsedKeys = new Set(parsedColumns.map(column => column.key));\n\n    if (parsedKeys.size !== defaultKeys.size) {\n      return DEFAULT_COLUMNS;\n    }\n\n    for (const key of defaultKeys) {\n      if (!parsedKeys.has(key)) {\n        return DEFAULT_COLUMNS;\n      }\n    }\n\n    return parsedColumns.map(column => {\n      const defaultColumn = DEFAULT_COLUMNS.find(candidate => candidate.key === column.key);\n      if (defaultColumn === undefined) {\n        return DEFAULT_COLUMNS[0];\n      }\n      return {\n        ...defaultColumn,\n        visible: column.key === 'title' ? true : column.visible,\n        width: column.width ?? defaultColumn.width,\n      };\n    });\n  } catch (e) {\n    return DEFAULT_COLUMNS;\n  }\n}\n```",
+    "author": "gemini-code-assist[bot]",
+    "path": "src/useColumnLayout.ts",
+    "line": 62,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "url": "https://github.com/dzackgarza/zotero-gui/pull/7#discussion_r3448303281"
+  },
+  "labels": {
+    "disposition": [
+      "Rejected",
+      "Accepted with modified remediation"
+    ],
+    "claim": null,
+    "fix": "policy-misaligned"
+  },
+  "governingRule": "POLICY.FAIL_OPEN",
+  "ground": "The owner reply judges the proposed try/catch fallback wrong; it does not judge the claim, so Rejected and Accepted with modified remediation are admissible and Accepted as written is not."
+}

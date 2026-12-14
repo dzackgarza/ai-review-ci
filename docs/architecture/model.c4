@@ -1,0 +1,990 @@
+// Generated documentation of the inspected source revision; edit this standard LikeC4 model as source.
+specification {
+  element repository
+  element application
+  element library
+  element subsystem
+  element datastore
+  element externalProcess
+  element externalService
+  element actor
+  tag owned
+  tag upstream
+  tag external
+  tag generated
+  tag build
+  tag test
+  tag legacy
+  relationship calls
+  relationship delegates
+  relationship reads
+  relationship writes
+  relationship spawns
+  relationship configures
+}
+
+model {
+  project = repository "ai-review-ci" {
+    #owned
+    description "Central repository-owned code checking, CI execution, agent-work supervision, development hooks, and shared operational adapters. The Python package, Just profiles, workflows, plugins, worker, skills, and Lean dependency are distinct executable/content surfaces."
+    metadata {
+      sourceRevision "4641edf73a5d5ff2f27d8fc618dc945e47b67b32"
+      inspectedDate "2026-12-11"
+      sourcePaths ["pyproject.toml", "justfile", "src/ai_review_ci/cli.py"]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/pyproject.toml "Source: pyproject.toml"
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfile "Source: justfile"
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/cli.py "Source: src/ai_review_ci/cli.py"
+    commands = subsystem "Installed command API" {
+      #owned
+      description "Cyclopts exposes install, contract diagnosis, label reconciliation, staged-bypass inspection, profile checks, red-commit proof, and tripwire indexing. ai-test-focus is a separately installed focused-runner entrypoint."
+      technology "Python / Cyclopts"
+      metadata {
+        sourcePaths ["src/ai_review_ci/cli.py", "pyproject.toml"]
+      }
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/cli.py "Source: src/ai_review_ci/cli.py"
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/pyproject.toml "Source: pyproject.toml"
+    }
+    contract = subsystem "Consumer installation and contract diagnosis" {
+      #owned
+      description "Scaffold installation, declared/effective profile, delegation, workflow-input compatibility, label alignment, suppression configuration and invalidation evidence form a versioned downstream contract."
+      technology "Python / Pydantic"
+      metadata {
+        sourcePaths ["src/ai_review_ci/install.py", "src/ai_review_ci/doctor.py"]
+      }
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/install.py "Source: src/ai_review_ci/install.py"
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/doctor.py "Source: src/ai_review_ci/doctor.py"
+      install = subsystem "Scaffolds and reusable workflow installation" {
+        #owned
+        description "Validates a known profile, requires a Git root, writes only absent Just/workflow/aislop files, and finishes with doctor_report. Brownfield skip-scaffold only defers named Just contract/delegation findings; it is not blanket acceptance. Wheel resources contain seven profile scaffolds and workflow templates."
+        technology "Python / packaged YAML and Just"
+        metadata {
+          sourcePaths ["src/ai_review_ci/install.py", "src/ai_review_ci/templates/development.yml", "src/ai_review_ci/scaffolds/python/justfile"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/install.py "Source: src/ai_review_ci/install.py"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/templates/development.yml "Source: src/ai_review_ci/templates/development.yml"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/scaffolds/python/justfile "Source: src/ai_review_ci/scaffolds/python/justfile"
+      }
+      doctor = subsystem "Versioned conformance evidence" {
+        #owned
+        description "Builds typed reports with observed manifests, workflow refs and schemas, Just dry-run delegation, labels, tracked suppressions, target revision and hashes. main reusable schemas come from bundled/source resources; other refs use gh contents. doctor rejects all noncurrent status; doctor-ci rejects stale/misconfigured; preflight checks initialization before code checks."
+        technology "Pydantic / Git / gh / Just"
+        metadata {
+          sourcePaths ["src/ai_review_ci/doctor.py", "schemas/doctor-report.schema.json"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/doctor.py "Source: src/ai_review_ci/doctor.py"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/schemas/doctor-report.schema.json "Source: schemas/doctor-report.schema.json"
+      }
+      labels = subsystem "Canonical taxonomy reconciliation" {
+        #owned
+        description "Loads unique typed label definitions, plans creates/updates/unchanged entries, rejects case-variant misalignment before writes, leaves unrelated labels, and performs explicit gh label effects."
+        technology "Python / GitHub CLI"
+        metadata {
+          sourcePaths ["src/ai_review_ci/labels.py", "src/ai_review_ci/data/labels.json"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/labels.py "Source: src/ai_review_ci/labels.py"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/data/labels.json "Source: src/ai_review_ci/data/labels.json"
+      }
+    }
+    hooks = subsystem "Git integration gates" {
+      #owned
+      description "Managed pre/post hooks combine an open-workflow guard, candidate-based source checks, configured exemption logic, staged-comment policy, LFS forwarding, and durable timing."
+      technology "POSIX shell / Python"
+      metadata {
+        sourcePaths ["repo-hooks/pre-commit", "repo-hooks/pre-push", "repo-hooks/post-checkout"]
+      }
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/repo-hooks/pre-commit "Source: repo-hooks/pre-commit"
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/repo-hooks/pre-push "Source: repo-hooks/pre-push"
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/repo-hooks/post-checkout "Source: repo-hooks/post-checkout"
+      syntax = subsystem "Literal candidate syntax inspection" {
+        #owned
+        description "Reads index blobs for staged scope and outgoing committed trees for push scope, preserving index selection. Parses Python/JSON/TOML and delegates Sage parsing to the prepared interpreter. Reports unsupported file kinds and distinguishes unavailable runtimes from syntax failures. Native Tree-sitter fixture exclusions depend on tracked grammar/query declarations."
+        technology "Git objects / AST / JSON / TOML / Sage"
+        metadata {
+          sourcePaths ["src/ai_review_ci/local_check.py", "scripts/check-sage-syntax.py", "src/ai_review_ci/gates.py"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/local_check.py "Source: src/ai_review_ci/local_check.py"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/scripts/check-sage-syntax.py "Source: scripts/check-sage-syntax.py"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/gates.py "Source: src/ai_review_ci/gates.py"
+      }
+      authorization = subsystem "Workflow and candidate recipe guards" {
+        #owned
+        description "check_open_run delegates protected native-Git repositories to the external Spec Kit git-stage guard; other governed commits require an open run or explicit trivial declaration. qc-exempt classifies origins/forks and invokes qc-fork-snapshot: literal candidate Just imports are materialized and their graph must match the working graph before a wired fork gate runs."
+        technology "Git / Just graph / external workflow guard"
+        metadata {
+          sourcePaths ["scripts/check_open_run.py", "repo-hooks/qc-exempt.sh", "scripts/qc-fork-snapshot.py"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/scripts/check_open_run.py "Source: scripts/check_open_run.py"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/repo-hooks/qc-exempt.sh "Source: repo-hooks/qc-exempt.sh"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/scripts/qc-fork-snapshot.py "Source: scripts/qc-fork-snapshot.py"
+      }
+      comments = subsystem "Staged language comment inspection" {
+        #owned
+        description "Inspects staged regular-file blobs using Pygments/Lean tokenization, including staged LFS payloads. Handles merge-parent identity, exact upstream asset hashes, unchanged legal headers, shebangs, PEP 723 metadata, Haskell pragmas and Cython/Just directives before reporting the first prohibited comment per file."
+        technology "Python / Pygments / Git LFS"
+        metadata {
+          sourcePaths ["scripts/check_staged_comments.py"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/scripts/check_staged_comments.py "Source: scripts/check_staged_comments.py"
+      }
+      lifecycle = subsystem "Timing and LFS lifecycle" {
+        #owned
+        description "Records hook duration, exit status, worktree and timestamp in common Git metadata; post-checkout/post-commit/post-merge and pre-push preserve Git LFS hooks when installed, and reject configured LFS without the executable."
+        technology "JSONL / Git LFS"
+        metadata {
+          sourcePaths ["scripts/hook-timing.py", "repo-hooks/hook-timing.sh", "repo-hooks/lfs-hooks.sh", "repo-hooks/lfs-post-hook"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/scripts/hook-timing.py "Source: scripts/hook-timing.py"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/repo-hooks/hook-timing.sh "Source: repo-hooks/hook-timing.sh"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/repo-hooks/lfs-hooks.sh "Source: repo-hooks/lfs-hooks.sh"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/repo-hooks/lfs-post-hook "Source: repo-hooks/lfs-post-hook"
+      }
+      closure = subsystem "Standalone closing-reference acknowledgement" {
+        #owned
+        description "A separately supplied global-hooks script examines outgoing default-branch closing references and requires an issue-body acknowledgement stored under Git metadata. The current repo-hooks/pre-push does not invoke this script."
+        technology "Python / gh"
+        metadata {
+          sourcePaths ["global-hooks/confront_closes.py", "repo-hooks/pre-push"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/global-hooks/confront_closes.py "Source: global-hooks/confront_closes.py"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/repo-hooks/pre-push "Source: repo-hooks/pre-push"
+      }
+    }
+    execution = subsystem "Focused tests and red-stage evidence" {
+      #owned
+      description "Prepared-runtime test execution and isolated staged-tree failure proof share repository-owned execution/JUnit evidence utilities in focused_test.py; neither creates dependency environments for ordinary local hooks."
+      technology "Python / subprocess"
+      metadata {
+        sourcePaths ["src/ai_review_ci/focused_test.py", "src/ai_review_ci/red_commit.py"]
+      }
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/focused_test.py "Source: src/ai_review_ci/focused_test.py"
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/red_commit.py "Source: src/ai_review_ci/red_commit.py"
+      focus = subsystem "Focused runner and process cleanup" {
+        #owned
+        description "Restricts execution to one existing literal test file inside the Git root and optional exact case across pytest, Bun, Mocha, Vitest, Playwright and node-script. Uses a nonblocking common-Git lock, unique logs/artifacts, process-group timeouts and native JUnit validation; Vitest checks JSON assertions against JUnit."
+        technology "flock / process groups / JUnit"
+        metadata {
+          sourcePaths ["src/ai_review_ci/focused_test.py"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/focused_test.py "Source: src/ai_review_ci/focused_test.py"
+      }
+      red = subsystem "Isolated failing-test commit proof" {
+        #owned
+        description "Captures HEAD and staged tree, constructs a detached candidate worktree, strips Git-local environment, runs the literal command with prepared interpreter/PYTHONPATH, and requires fresh native failing-case evidence. Rechecks HEAD and index identity before a normal-hook Git commit with proof trailers; removes the candidate in cleanup."
+        technology "Git worktree / native test artifacts"
+        metadata {
+          sourcePaths ["src/ai_review_ci/red_commit.py"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/red_commit.py "Source: src/ai_review_ci/red_commit.py"
+      }
+    }
+    profiles = subsystem "Language and project execution profiles" {
+      #owned
+      description "Just profiles own downstream caller-root execution. Local tiers delegate supported syntax only; CI routes independently logged correctness/debt checks through ci-triage. Central configurations and adapters remain in this repository."
+      technology "Just / shell"
+      metadata {
+        sourcePaths ["justfiles/shared.just", "scripts/ci-triage.py"]
+      }
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfiles/shared.just "Source: justfiles/shared.just"
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/scripts/ci-triage.py "Source: scripts/ci-triage.py"
+      shared = subsystem "Shared selection, formatting and scanning orchestration" {
+        #owned
+        description "Checks environment/config ownership, formats and conditionally restages fully staged files, selects authored sources, coordinates heavy scans, creates base worktrees for changed-domain comparison, and invokes central scanners. Temporary ignore/config files are restored by traps."
+        technology "Just / shell / Git"
+        metadata {
+          sourcePaths ["justfiles/shared.just", "scripts/source-paths.py", "tool-artifacts/scripts/semgrep-with-qc-ignores.sh"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfiles/shared.just "Source: justfiles/shared.just"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/scripts/source-paths.py "Source: scripts/source-paths.py"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-artifacts/scripts/semgrep-with-qc-ignores.sh "Source: tool-artifacts/scripts/semgrep-with-qc-ignores.sh"
+      }
+      python = subsystem "Python analysis and test integration" {
+        #owned
+        description "Selects authored Python/Sage sources, invokes syntax/Ruff/mypy, coverage and changed-line coverage, dependency/import boundaries, dead-code and complexity analysis. Builds package/module metadata and dependency-group requirements for isolated tool environments; PEP 723 scripts have separate declared requirements. CodeQL is an available optional recipe, not the default profile checklist."
+        technology "uv / pytest / mypy / Ruff / Vulture / deptry"
+        metadata {
+          sourcePaths ["justfiles/python.just", "tool-artifacts/scripts/python_qc_metadata.py", "tool-artifacts/scripts/vulture-frameworks.py"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfiles/python.just "Source: justfiles/python.just"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-artifacts/scripts/python_qc_metadata.py "Source: tool-artifacts/scripts/python_qc_metadata.py"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-artifacts/scripts/vulture-frameworks.py "Source: tool-artifacts/scripts/vulture-frameworks.py"
+      }
+      sage = subsystem "Sage syntax, collection, lowering and shards" {
+        #owned
+        description "Runs native Sage preparsing and Python compilation, separates ordinary tests from acceptance tests, installs pytest collection hooks, and shards acceptance execution. For type analysis it copies tracked sources into a derived snapshot, delegates ordinary .sage lowering to tree-sitter-sage and special startup lowering to Sage, then uses external Sage mypy support."
+        technology "Sage / pytest / tree-sitter-sage"
+        metadata {
+          sourcePaths ["justfiles/sage.just", "tool-artifacts/scripts/lower_sage_sources.py"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfiles/sage.just "Source: justfiles/sage.just"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-artifacts/scripts/lower_sage_sources.py "Source: tool-artifacts/scripts/lower_sage_sources.py"
+      }
+      bun = subsystem "JavaScript and browser application checks" {
+        #owned
+        description "Chooses caller test scripts or Bun tests; Playwright projects require root configuration and app-boot execution. Owns type-check selection, ESLint batching and diff scope, Biome temporary central config, Knip, AST rules, coverage/diff coverage, duplication and optional CodeQL recipes. bun-python composes Bun and Python checks."
+        technology "Bun / TypeScript / ESLint / Playwright"
+        metadata {
+          sourcePaths ["justfiles/bun.just", "justfiles/bun-python.just", "scripts/run-eslint-batched.sh", "tool-artifacts/scripts/with-central-biome-config.sh"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfiles/bun.just "Source: justfiles/bun.just"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfiles/bun-python.just "Source: justfiles/bun-python.just"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/scripts/run-eslint-batched.sh "Source: scripts/run-eslint-batched.sh"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-artifacts/scripts/with-central-biome-config.sh "Source: tool-artifacts/scripts/with-central-biome-config.sh"
+      }
+      rust = subsystem "Cargo multi-manifest checks" {
+        #owned
+        description "Discovers nonexcluded Cargo manifests and Rust sources, checks test presence, runs Cargo tests, clippy and rustfmt per manifest, and offers CodeQL/complexity scans."
+        technology "Cargo / rustfmt / clippy"
+        metadata {
+          sourcePaths ["justfiles/rust.just"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfiles/rust.just "Source: justfiles/rust.just"
+      }
+      lean = subsystem "Lean build and lexical checks" {
+        #owned
+        description "Delegates compilation to Lake in CI, optionally fetches Mathlib cache, uses a lexical sorry scanner that skips strings/comments, and requires a caller-owned private axiom-audit recipe. Local generic tiers do not compile Lean."
+        technology "Lake / Lean / Python"
+        metadata {
+          sourcePaths ["justfiles/lean.just", "tool-artifacts/scripts/lean_sorry_scan.py"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfiles/lean.just "Source: justfiles/lean.just"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-artifacts/scripts/lean_sorry_scan.py "Source: tool-artifacts/scripts/lean_sorry_scan.py"
+      }
+      docs = subsystem "Documentation and QC-tooling profiles" {
+        #owned
+        description "Documentation profile selects tracked Markdown/HTML outside tests for lychee fragment checks. QC-tooling and mixed-language profiles dispatch their explicit ci-triage lists while keeping staged/push syntax delegation."
+        technology "lychee / Just"
+        metadata {
+          sourcePaths ["justfiles/docs-and-configs.just", "justfiles/qc-tooling.just"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfiles/docs-and-configs.just "Source: justfiles/docs-and-configs.just"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfiles/qc-tooling.just "Source: justfiles/qc-tooling.just"
+      }
+    }
+    scanners = subsystem "Central diagnostic configuration and evidence" {
+      #owned
+      description "Central rules, exclusion inventory, policy indexing and scanner-result adapters translate external detector output into source-grounded comparable findings."
+      technology "YAML / TOML / Python"
+      metadata {
+        sourcePaths ["tool-configs/semgrep.yml", "src/ai_review_ci/tripwire_index.py"]
+      }
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-configs/semgrep.yml "Source: tool-configs/semgrep.yml"
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/tripwire_index.py "Source: src/ai_review_ci/tripwire_index.py"
+      rules = subsystem "Rule and scanner configuration" {
+        #owned
+        description "Owns Semgrep, ast-grep, ESLint, Ruff, mypy, coverage, duplication, dependency and related scanner configuration. ESLint loads central TOML excludes, optional diff plugin and Vue processing. Registered syntax rules route through POLICY codes; remediation prose is delegated to automated-reviews."
+        technology "Scanner DSLs / ESLint modules"
+        metadata {
+          sourcePaths ["tool-configs/semgrep.yml", "tool-configs/eslint.config.js", "tool-configs/ast-grep/sgconfig.yml", "tool-configs/pyproject.toml"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-configs/semgrep.yml "Source: tool-configs/semgrep.yml"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-configs/eslint.config.js "Source: tool-configs/eslint.config.js"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-configs/ast-grep/sgconfig.yml "Source: tool-configs/ast-grep/sgconfig.yml"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-configs/pyproject.toml "Source: tool-configs/pyproject.toml"
+      }
+      scope = subsystem "Exclusions and repository policy" {
+        #owned
+        description "Reads central exclusion TOML, discovers nested repositories and gitlinks without following symlink trees, emits scanner-specific formats and synchronizes derived configs. Repository topics are read using gh or a validated token-free CI snapshot; in-progress-database supplies the explicit ast-grep field-default exception."
+        technology "TOML / Git / GitHub topics"
+        metadata {
+          sourcePaths ["tool-artifacts/scripts/read_qc_excludes.py", "tool-artifacts/scripts/sync_qc_excludes.py", "src/ai_review_ci/project_policy.py"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-artifacts/scripts/read_qc_excludes.py "Source: tool-artifacts/scripts/read_qc_excludes.py"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-artifacts/scripts/sync_qc_excludes.py "Source: tool-artifacts/scripts/sync_qc_excludes.py"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/project_policy.py "Source: src/ai_review_ci/project_policy.py"
+      }
+      results = subsystem "Native report reconciliation and changed-result gates" {
+        #owned
+        description "Validates Semgrep structure/severity and source offsets, applies exact repo/path/rule exceptions only while the linked QC issue is open, and compares finding multisets across revisions. Vibecheck has source-aware reconciliation; aislop verifies reported imports against standard-library/direct-dependency metadata; lizard compares function/location warnings. All retain independently meaningful warnings and distinguish tool failure."
+        technology "JSON / Python AST / package metadata"
+        metadata {
+          sourcePaths ["tool-artifacts/scripts/semgrep_report.py", "tool-artifacts/scripts/semgrep_exceptions.py", "tool-artifacts/scripts/semgrep_diff_gate.py", "tool-artifacts/scripts/aislop_gate.py", "tool-artifacts/scripts/vibecheck_gate.py", "tool-artifacts/scripts/lizard_diff_gate.py"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-artifacts/scripts/semgrep_report.py "Source: tool-artifacts/scripts/semgrep_report.py"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-artifacts/scripts/semgrep_exceptions.py "Source: tool-artifacts/scripts/semgrep_exceptions.py"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-artifacts/scripts/semgrep_diff_gate.py "Source: tool-artifacts/scripts/semgrep_diff_gate.py"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-artifacts/scripts/aislop_gate.py "Source: tool-artifacts/scripts/aislop_gate.py"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-artifacts/scripts/vibecheck_gate.py "Source: tool-artifacts/scripts/vibecheck_gate.py"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-artifacts/scripts/lizard_diff_gate.py "Source: tool-artifacts/scripts/lizard_diff_gate.py"
+      }
+      catalog = subsystem "Policy/tripwire inventory and isolation checks" {
+        #owned
+        description "Builds an index from registered Semgrep/ast-grep rules and lexical added-line rules, checks policy codes against external canonical resources, rejects conflicting identities/signals, derives overlaps and coverage, and checks policy/QC surface isolation. This is executable catalog validation, not a historical audit report."
+        technology "Python / YAML / automated-reviews resources"
+        metadata {
+          sourcePaths ["src/ai_review_ci/tripwire_index.py", "src/ai_review_ci/gates.py"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/tripwire_index.py "Source: src/ai_review_ci/tripwire_index.py"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/gates.py "Source: src/ai_review_ci/gates.py"
+      }
+      coordination = subsystem "Machine-wide scan lock and model training" {
+        #owned
+        description "A sourced flock helper limits heavy check slots with a queue timeout and nested-lock marker. A separate training script delegates synthetic data generation and classifier fitting to ai-slop-detector and writes generated model/data artifacts."
+        technology "flock / external ML pipeline"
+        metadata {
+          sourcePaths ["tool-artifacts/scripts/heavy-gate-lock.sh", "tool-artifacts/scripts/train_slop_model.py"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-artifacts/scripts/heavy-gate-lock.sh "Source: tool-artifacts/scripts/heavy-gate-lock.sh"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-artifacts/scripts/train_slop_model.py "Source: tool-artifacts/scripts/train_slop_model.py"
+      }
+    }
+    pytest = subsystem "Test collection and execution plugins" {
+      #owned
+      description "Plugins consumed by downstream Python/Sage tests provide issue-gated strict xfail, Sage collection/rewrite, full inventory caching and per-test execution history. These are product integrations rather than this repository’s own tests."
+      technology "pytest hooks"
+      metadata {
+        sourcePaths ["tool-artifacts/pytest_plugins/qc_xfail_issues.py", "tool-artifacts/pytest_plugins/qc_test_history.py"]
+      }
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-artifacts/pytest_plugins/qc_xfail_issues.py "Source: tool-artifacts/pytest_plugins/qc_xfail_issues.py"
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-artifacts/pytest_plugins/qc_test_history.py "Source: tool-artifacts/pytest_plugins/qc_test_history.py"
+      sage = subsystem "Native Sage collection and rewrite cache" {
+        #owned
+        description "Prepares Sage test modules after conftest with Sage builtins and rewritten assertions. Bytecode cache identity includes lowered source/path, Python ABI, pytest compiler configuration and implementation; altered rewriters bypass the cache. Module execution itself is not cached."
+        technology "Sage preparser / pytest assertion rewriting"
+        metadata {
+          sourcePaths ["tool-artifacts/pytest_plugins/qc_sage_session/__init__.py", "tool-artifacts/pytest_plugins/qc_sage_session/rewrite.py"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-artifacts/pytest_plugins/qc_sage_session/__init__.py "Source: tool-artifacts/pytest_plugins/qc_sage_session/__init__.py"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-artifacts/pytest_plugins/qc_sage_session/rewrite.py "Source: tool-artifacts/pytest_plugins/qc_sage_session/rewrite.py"
+      }
+      policy = subsystem "Collection policy and persistent timing" {
+        #owned
+        description "Rejects skip markers and requires strict xfail with a currently open issue, using a repository-bound prefetched issue snapshot in CI. Full-inventory collection cache avoids repeated directory enumeration. JSONL events flush test starts/finishes; the history reader distinguishes unfinished tests and interrupted sessions."
+        technology "pytest / JSONL / GitHub issue state"
+        metadata {
+          sourcePaths ["tool-artifacts/pytest_plugins/qc_xfail_issues.py", "tool-artifacts/pytest_plugins/qc_unique_inventory.py", "tool-artifacts/pytest_plugins/qc_test_history.py", "tool-artifacts/scripts/pytest_history.py"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-artifacts/pytest_plugins/qc_xfail_issues.py "Source: tool-artifacts/pytest_plugins/qc_xfail_issues.py"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-artifacts/pytest_plugins/qc_unique_inventory.py "Source: tool-artifacts/pytest_plugins/qc_unique_inventory.py"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-artifacts/pytest_plugins/qc_test_history.py "Source: tool-artifacts/pytest_plugins/qc_test_history.py"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-artifacts/scripts/pytest_history.py "Source: tool-artifacts/scripts/pytest_history.py"
+      }
+    }
+    ci = subsystem "Reusable workflow execution and artifacts" {
+      #owned
+      description "GitHub reusable workflows provision caller environments, run checks/shards/workers, isolate token-bearing fetches, retain logs, and publish job summaries. Local consumer workflow templates provide the interface."
+      technology "GitHub Actions"
+      metadata {
+        sourcePaths [".github/workflows/_qc.yml", ".github/workflows/_acceptance.yml", ".github/workflows/_opencode.yml"]
+      }
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/.github/workflows/_qc.yml "Source: .github/workflows/_qc.yml"
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/.github/workflows/_acceptance.yml "Source: .github/workflows/_acceptance.yml"
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/.github/workflows/_opencode.yml "Source: .github/workflows/_opencode.yml"
+      triage = subsystem "Independent checks and debt comparison" {
+        #owned
+        description "Runs each declared profile check sequentially while retaining every result, separates correctness from debt, writes results/burndown/Markdown and compares a matching prior profile/tier baseline. Enforcement none/correctness/all controls aggregate exit status without discarding reports."
+        technology "Python / Just / JSON and Markdown"
+        metadata {
+          sourcePaths ["scripts/ci-triage.py"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/scripts/ci-triage.py "Source: scripts/ci-triage.py"
+      }
+      quality = subsystem "Reusable quality provisioning" {
+        #owned
+        description "Validates profile/ref/recipe inputs, checks out full history, installs central tooling, caches environments by recipe/key content and optional ISO week, resolves diff base, fetches topics/issues in token-scoped steps, runs the selected tier, and retains independent results/history/scanner artifacts plus branch baseline cache."
+        technology "GitHub Actions / uv / Bun / optional Sage container"
+        metadata {
+          sourcePaths [".github/workflows/_qc.yml", "ci/runner.just"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/.github/workflows/_qc.yml "Source: .github/workflows/_qc.yml"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/ci/runner.just "Source: ci/runner.just"
+      }
+      acceptance = subsystem "Sage acceptance shard accounting" {
+        #owned
+        description "Derives a bounded positive shard matrix from literal acceptance filenames, runs each Sage shard with a long per-shard budget, preserves revision/JUnit/log/history and aggregates expected-versus-observed outcomes. Missing reports, failures, errors or skipped cases fail the summary."
+        technology "GitHub Actions matrix / pytest-shard"
+        metadata {
+          sourcePaths [".github/workflows/_acceptance.yml", "tool-artifacts/scripts/acceptance_matrix.py", "tool-artifacts/scripts/acceptance_summary.py"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/.github/workflows/_acceptance.yml "Source: .github/workflows/_acceptance.yml"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-artifacts/scripts/acceptance_matrix.py "Source: tool-artifacts/scripts/acceptance_matrix.py"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-artifacts/scripts/acceptance_summary.py "Source: tool-artifacts/scripts/acceptance_summary.py"
+      }
+    }
+    worker = subsystem "OpenCode issue worker supervision" {
+      #owned
+      description "Selects itree work, prepares branch/work package, chooses an enabled nondeprecated free catalog model when auto, starts a private loopback OpenCode server, and supervises a goal session under a shared 330-minute budget."
+      technology "Bun / @opencode/client / itree"
+      metadata {
+        sourcePaths ["worker/itree-worker.ts", ".github/workflows/_opencode.yml"]
+      }
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/worker/itree-worker.ts "Source: worker/itree-worker.ts"
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/.github/workflows/_opencode.yml "Source: .github/workflows/_opencode.yml"
+      selection = subsystem "Work and model selection" {
+        #owned
+        description "itree next supplies a qualified candidate; existing branch/PR state is checked before execution. itree work produces the objective artifact. Automatic model selection requires zero input/output cost; explicit model selection bypasses that choice."
+        technology "itree CLI / Git / OpenCode model catalog"
+        metadata {
+          sourcePaths ["worker/itree-worker.ts"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/worker/itree-worker.ts "Source: worker/itree-worker.ts"
+      }
+      supervision = subsystem "Authenticated server and goal lifecycle" {
+        #owned
+        description "Starts OpenCode with a random Basic-auth password on a random loopback port, waits for API readiness, subscribes to matching session events, redacts exact supplied secret values, and retains event JSONL. Paused or incomplete attempts use bounded exponential retries and up to three salvage sessions; cleanup aborts subscriptions and reaps the server."
+        technology "HTTP Basic / loopback / goal events"
+        metadata {
+          sourcePaths ["worker/itree-worker.ts"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/worker/itree-worker.ts "Source: worker/itree-worker.ts"
+      }
+      handoff = subsystem "PR completion classification and continuation" {
+        #owned
+        description "Worker completion requires a complete goal plus an open PR on the branch. The objective asks for verified work and a closing PR body, but this classifier does not independently inspect semantic completeness or that body. At handoff it stages/commits dirty work, pushes the branch and emits outputs; the reusable workflow’s separate permission-bearing job comments and redispatches."
+        technology "Git / gh / Actions outputs"
+        metadata {
+          sourcePaths ["worker/itree-worker.ts", ".github/workflows/_opencode.yml"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/worker/itree-worker.ts "Source: worker/itree-worker.ts"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/.github/workflows/_opencode.yml "Source: .github/workflows/_opencode.yml"
+      }
+    }
+    operations = subsystem "Shared developer operational adapters" {
+      #owned
+      description "Provides a persistent Sage research-container launcher and review-skill tooling alongside the checking implementation."
+      technology "Shell / Python / agent instructions"
+      metadata {
+        sourcePaths ["scripts/sage-docker", "skills/pr-feedback-triage/scripts/triage_state.py"]
+      }
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/scripts/sage-docker "Source: scripts/sage-docker"
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/skills/pr-feedback-triage/scripts/triage_state.py "Source: skills/pr-feedback-triage/scripts/triage_state.py"
+      container = subsystem "Sage container and host command launchers" {
+        #owned
+        description "Installs symlink launchers, checks image digests, guards dirty source before volume revision updates, replaces image-derived products, maintains persistent Sage/repos/Julia volumes and checkout links, and forwards math/document/Jupyter commands. Translates volume workdirs, scopes environment forwarding, binds Jupyter to host loopback, and uses PID files/process groups to propagate termination."
+        technology "Docker / registry HTTP / named volumes / setsid"
+        metadata {
+          sourcePaths ["scripts/sage-docker"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/scripts/sage-docker "Source: scripts/sage-docker"
+      }
+      triage = subsystem "Resumable review-thread state tool" {
+        #owned
+        description "Standalone skill script identifies the checkout PR, paginates GitHub threads/comments/commits, derives stable finding keys, validates structured dispositions and commit/path anchors, and stores repository/PR-bound state under Git metadata. NEW/RE-RAISED/OPEN-PENDING/CLOSED classification only claims inline-thread convergence. This map was derived from the script, without reading live review discussions."
+        technology "Python / gh GraphQL / JSON"
+        metadata {
+          sourcePaths ["skills/pr-feedback-triage/scripts/triage_state.py"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/skills/pr-feedback-triage/scripts/triage_state.py "Source: skills/pr-feedback-triage/scripts/triage_state.py"
+      }
+      skills = subsystem "Agent instructions and evaluation preparation" {
+        #owned
+        description "Ships fixing-slop, git integration, label routing, PR triage/scoping, quality-control and environment-provisioning instructions. The evaluation script builds treatment/control copies from a pinned Git archive and removes a selected card section; fixtures are evaluation data, not architecture evidence. Link validation checks checkout-relative skill references."
+        technology "Markdown instructions / Python"
+        metadata {
+          sourcePaths ["skills/pr-feedback-triage/SKILL.md", "skills/pr-feedback-triage/evaluation/prefilter/evaluate.py", "tool-artifacts/scripts/check_skill_links.py"]
+        }
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/skills/pr-feedback-triage/SKILL.md "Source: skills/pr-feedback-triage/SKILL.md"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/skills/pr-feedback-triage/evaluation/prefilter/evaluate.py "Source: skills/pr-feedback-triage/evaluation/prefilter/evaluate.py"
+        link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-artifacts/scripts/check_skill_links.py "Source: tool-artifacts/scripts/check_skill_links.py"
+      }
+    }
+    answer = library "Lean answer elaborator dependency" {
+      #owned
+      #upstream
+      description "Adapted from DeepMind formal-conjectures: answer(e) adds an answer annotation; answer(sorry) at expected Prop yields True, at another known type creates an annotated canonical sorryAx, and otherwise postpones elaboration. findAnswerExpr locates the metadata. This is a separately consumed Lake library, not a proof checker."
+      technology "Lean 4 metaprogramming"
+      metadata {
+        sourcePaths ["lean/AiReviewCi/Answer.lean", "lean/lakefile.toml"]
+      }
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/lean/AiReviewCi/Answer.lean "Source: lean/AiReviewCi/Answer.lean"
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/lean/lakefile.toml "Source: lean/lakefile.toml"
+    }
+    build = subsystem "Packaging, installers and validation" {
+      #owned
+      #build
+      #test
+      description "Hatch builds the Python wheel with selected script/workflow resources; uv and Bun lockfiles bind development dependencies. Root Just recipes install managed hook/skill symlinks with collision checks and invoke syntax/fixture checks. Repository CI has Python, real OpenCode, and Sage boundary jobs; tests/ and worker tests cover contracts, hooks, scanners, candidate isolation, process cleanup and container adapters."
+      technology "Hatch / uv / Bun / pytest / Actions"
+      metadata {
+        sourcePaths ["pyproject.toml", "justfile", ".github/workflows/ci.yml", "tests/conftest.py", "worker/itree-worker.test.ts"]
+      }
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/pyproject.toml "Source: pyproject.toml"
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfile "Source: justfile"
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/.github/workflows/ci.yml "Source: .github/workflows/ci.yml"
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tests/conftest.py "Source: tests/conftest.py"
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/worker/itree-worker.test.ts "Source: worker/itree-worker.test.ts"
+    }
+    workflow = subsystem "Installed Spec Kit development workflow" {
+      #upstream
+      #build
+      description "Installed command prompts, shell/Python prerequisite and feature setup scripts, templates, integration state, and workflow gates support repository development. These are inherited developer tools; they are not application execution modules."
+      technology "Bash, Python, YAML and agent instructions"
+      metadata {
+        sourcePaths [".specify/scripts/bash/common.sh", ".specify/workflows/speckit/workflow.yml", ".specify/integration.json"]
+      }
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/.specify/scripts/bash/common.sh "Source: .specify/scripts/bash/common.sh"
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/.specify/workflows/speckit/workflow.yml "Source: .specify/workflows/speckit/workflow.yml"
+      link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/.specify/integration.json "Source: .specify/integration.json"
+    }
+  }
+  github = externalService "GitHub and GitHub Actions" {
+    #external
+    description "External repository, issue, label, pull-request, reusable-workflow, cache and artifact services; gh performs authenticated calls."
+    technology "REST / GraphQL / Actions"
+  }
+  itree = externalProcess "itree package and executable" {
+    #external
+    description "External issue selection and work-package utilities used by the worker."
+    technology "Python dependency / CLI"
+  }
+  opencode = externalProcess "OpenCode server and models" {
+    #external
+    description "External goal-execution runtime and provider model catalog. This repository installs and supervises it, not its model implementation."
+    technology "OpenCode 2.4.3 / HTTP"
+  }
+  scanners = externalProcess "Language runtimes and scanner executables" {
+    #external
+    description "External tools perform parsing, test execution and diagnostics; central repository selects/configures/reconciles them."
+    technology "Python / Sage / Bun / Rust / Lean / scanners"
+  }
+  policies = externalProcess "automated-reviews policy resources" {
+    #external
+    description "External canonical policy records and remediation skill paths consumed by tripwire indexing."
+    technology "Python package resources"
+  }
+  workflow_engine = externalProcess "Shared Spec Kit workflow engine" {
+    #external
+    description "External workflow execution and protected Git-stage guard interpreted by installed hooks/prompts."
+    technology "Spec Kit / speckit-flow"
+  }
+  docker = externalProcess "Docker and Sage image" {
+    #external
+    description "External container engine, registry image and installed computational/document programs; repository owns launcher/volume choreography."
+    technology "Docker / ghcr.io/dzackgarza/sage"
+  }
+
+  project.commands .calls project.contract.install "Dispatches install" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["cli.py registers the imported command callable."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/cli.py "Evidence: src/ai_review_ci/cli.py"
+  }
+
+  project.commands .calls project.contract.doctor "Dispatches doctor commands" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["cli.py registers the imported command callable."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/cli.py "Evidence: src/ai_review_ci/cli.py"
+  }
+
+  project.commands .calls project.contract.labels "Dispatches install_labels" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["cli.py registers the imported command callable."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/cli.py "Evidence: src/ai_review_ci/cli.py"
+  }
+
+  project.commands .calls project.hooks.syntax "Dispatches local_check" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["cli.py registers the imported command callable."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/cli.py "Evidence: src/ai_review_ci/cli.py"
+  }
+
+  project.commands .calls project.execution.red "Dispatches red_commit" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["cli.py registers the imported command callable."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/cli.py "Evidence: src/ai_review_ci/cli.py"
+  }
+
+  project.commands .calls project.scanners.catalog "Dispatches tripwire_index" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["cli.py registers the imported command callable."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/cli.py "Evidence: src/ai_review_ci/cli.py"
+  }
+
+  project.contract.install .calls project.contract.doctor "Proves the resulting contract" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["install calls doctor_report after writing selected packaged resources."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/install.py "Evidence: src/ai_review_ci/install.py"
+  }
+
+  project.contract.doctor .calls project.contract.labels "Checks taxonomy alignment" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["doctor calls load_taxonomy and compute_label_actions against fetched labels."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/doctor.py "Evidence: src/ai_review_ci/doctor.py"
+  }
+
+  project.contract.doctor .delegates github "Uses the declared GitHub interface" {
+    technology "gh / REST / GraphQL"
+    metadata {
+      evidence ["Reads workflow schemas at declared refs and label state."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/doctor.py "Evidence: src/ai_review_ci/doctor.py"
+  }
+
+  project.contract.labels .delegates github "Uses the declared GitHub interface" {
+    technology "gh / REST / GraphQL"
+    metadata {
+      evidence ["Runs gh label list/create/edit using the planned taxonomy changes."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/labels.py "Evidence: src/ai_review_ci/labels.py"
+  }
+
+  project.scanners.scope .delegates github "Uses the declared GitHub interface" {
+    technology "gh / REST / GraphQL"
+    metadata {
+      evidence ["Fetches repository topics or consumes the CI-bound topic snapshot."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/project_policy.py "Evidence: src/ai_review_ci/project_policy.py"
+  }
+
+  project.operations.triage .delegates github "Uses the declared GitHub interface" {
+    technology "gh / REST / GraphQL"
+    metadata {
+      evidence ["gh_graphql paginates PR threads and commit identities."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/skills/pr-feedback-triage/scripts/triage_state.py "Evidence: skills/pr-feedback-triage/scripts/triage_state.py"
+  }
+
+  project.hooks.authorization .spawns workflow_engine "Delegates protected Git-stage authorization" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["check_open_run invokes ~/ai/spec-kit/workflows/git-stage.py guard-commit or guard-push."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/scripts/check_open_run.py "Evidence: scripts/check_open_run.py"
+  }
+
+  project.execution.red .calls project.execution.focus "Runs and validates isolated red proof" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["Imports git_path, junit_counts and run_logged from ai_review_ci.focused_test."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/red_commit.py "Evidence: src/ai_review_ci/red_commit.py"
+  }
+
+  project.execution.red .calls project.hooks.authorization "Checks managed-hook applicability" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["red_commit consults qc-exempt before attempting proof/commit."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/red_commit.py "Evidence: src/ai_review_ci/red_commit.py"
+  }
+
+  project.profiles.shared .calls project.hooks.syntax "Runs local syntax tiers" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["_local-check invokes the installed local-check command with staged or push scope."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfiles/shared.just "Evidence: justfiles/shared.just"
+  }
+
+  project.profiles.python .calls project.ci.triage "Selects the CI check inventory" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["test-ci invokes scripts/ci-triage.py with the declared profile."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfiles/python.just "Evidence: justfiles/python.just"
+  }
+
+  project.profiles.python .spawns scanners "Executes prepared language-specific tools" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["Recipes explicitly invoke external test, parse, type or diagnostic commands."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfiles/python.just "Evidence: justfiles/python.just"
+  }
+
+  project.profiles.sage .calls project.ci.triage "Selects the CI check inventory" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["test-ci invokes scripts/ci-triage.py with the declared profile."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfiles/sage.just "Evidence: justfiles/sage.just"
+  }
+
+  project.profiles.sage .spawns scanners "Executes prepared language-specific tools" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["Recipes explicitly invoke external test, parse, type or diagnostic commands."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfiles/sage.just "Evidence: justfiles/sage.just"
+  }
+
+  project.profiles.bun .calls project.ci.triage "Selects the CI check inventory" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["test-ci invokes scripts/ci-triage.py with the declared profile."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfiles/bun.just "Evidence: justfiles/bun.just"
+  }
+
+  project.profiles.bun .spawns scanners "Executes prepared language-specific tools" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["Recipes explicitly invoke external test, parse, type or diagnostic commands."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfiles/bun.just "Evidence: justfiles/bun.just"
+  }
+
+  project.profiles.rust .calls project.ci.triage "Selects the CI check inventory" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["test-ci invokes scripts/ci-triage.py with the declared profile."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfiles/rust.just "Evidence: justfiles/rust.just"
+  }
+
+  project.profiles.rust .spawns scanners "Executes prepared language-specific tools" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["Recipes explicitly invoke external test, parse, type or diagnostic commands."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfiles/rust.just "Evidence: justfiles/rust.just"
+  }
+
+  project.profiles.lean .calls project.ci.triage "Selects the CI check inventory" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["test-ci invokes scripts/ci-triage.py with the declared profile."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfiles/lean.just "Evidence: justfiles/lean.just"
+  }
+
+  project.profiles.lean .spawns scanners "Executes prepared language-specific tools" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["Recipes explicitly invoke external test, parse, type or diagnostic commands."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfiles/lean.just "Evidence: justfiles/lean.just"
+  }
+
+  project.profiles.docs .calls project.ci.triage "Selects the CI check inventory" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["test-ci invokes scripts/ci-triage.py with the declared profile."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfiles/docs-and-configs.just "Evidence: justfiles/docs-and-configs.just"
+  }
+
+  project.profiles.docs .spawns scanners "Executes prepared language-specific tools" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["Recipes explicitly invoke external test, parse, type or diagnostic commands."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfiles/docs-and-configs.just "Evidence: justfiles/docs-and-configs.just"
+  }
+
+  project.profiles.shared .calls project.scanners.results "Normalizes and compares scanner reports" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["Semgrep/vibecheck/aislop recipes invoke the report, exception and diff adapter scripts."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfiles/shared.just "Evidence: justfiles/shared.just"
+  }
+
+  project.profiles.shared .calls project.scanners.scope "Selects central exclusions" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["Calls read_qc_excludes.py and temporary-ignore helper for scanner scope."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfiles/shared.just "Evidence: justfiles/shared.just"
+  }
+
+  project.profiles.shared .calls project.scanners.coordination "Acquires bounded scan slots" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["Heavy scanner recipes source heavy-gate-lock.sh."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfiles/shared.just "Evidence: justfiles/shared.just"
+  }
+
+  project.scanners.catalog .reads project.scanners.rules "Indexes registered rule sources" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["tripwire_index loads Semgrep YAML and ruleDirs registered by sgconfig files."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/tripwire_index.py "Evidence: src/ai_review_ci/tripwire_index.py"
+  }
+
+  project.scanners.catalog .reads policies "Resolves policy and remediation ownership" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["Imports load_policy_index and skills_path from automated_reviews."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/tripwire_index.py "Evidence: src/ai_review_ci/tripwire_index.py"
+  }
+
+  project.scanners.results .delegates github "Verifies active exact exception issue" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["semgrep_exceptions fetches the cited issue state before removing a blocking exact-match finding."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-artifacts/scripts/semgrep_exceptions.py "Evidence: tool-artifacts/scripts/semgrep_exceptions.py"
+  }
+
+  project.profiles.python .calls project.pytest.policy "Loads test-policy and history plugins" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["Python pytest recipes pass central plugin paths and history settings."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfiles/python.just "Evidence: justfiles/python.just"
+  }
+
+  project.profiles.sage .calls project.pytest.sage "Loads native Sage test integration" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["Sage pytest recipes load qc_sage_session and central assertion rewriting."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfiles/sage.just "Evidence: justfiles/sage.just"
+  }
+
+  project.profiles.sage .calls project.pytest.policy "Records and checks full test execution" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["Sage recipes load xfail, history and full-inventory plugins."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfiles/sage.just "Evidence: justfiles/sage.just"
+  }
+
+  project.pytest.policy .reads github "Verifies xfail issue state" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["Uses prefetched repository-scoped TSV in CI or issue HTTP state outside CI."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/tool-artifacts/pytest_plugins/qc_xfail_issues.py "Evidence: tool-artifacts/pytest_plugins/qc_xfail_issues.py"
+  }
+
+  project.ci.quality .calls project.ci.triage "Runs the caller selected tier" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["_qc runs just for the requested tier after provisioning; profile recipes dispatch ci-triage."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/.github/workflows/_qc.yml "Evidence: .github/workflows/_qc.yml"
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/scripts/ci-triage.py "Evidence: scripts/ci-triage.py"
+  }
+
+  project.ci.quality .delegates github "Fetches scoped state and retains artifacts" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["Dedicated token-bearing fetches create topic/issue snapshots; upload/cache steps retain logs/results/baselines."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/.github/workflows/_qc.yml "Evidence: .github/workflows/_qc.yml"
+  }
+
+  project.ci.acceptance .calls project.profiles.sage "Executes isolated acceptance shards" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["Workflow invokes Sage acceptance shard recipe with matrix arguments."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/.github/workflows/_acceptance.yml "Evidence: .github/workflows/_acceptance.yml"
+  }
+
+  project.worker.selection .spawns itree "Selects and loads a work package" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["Runs itree next --json and itree work before creating the objective."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/worker/itree-worker.ts "Evidence: worker/itree-worker.ts"
+  }
+
+  project.worker.selection .calls project.worker.supervision "Supplies the selected objective and model" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["run calls prepareWork/selection then starts the authenticated OpenCode goal session."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/worker/itree-worker.ts "Evidence: worker/itree-worker.ts"
+  }
+
+  project.worker.supervision .delegates opencode "Starts and watches goal sessions" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["Spawns opencode serve; @opencode/client creates sessions and watches goal.changed events."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/worker/itree-worker.ts "Evidence: worker/itree-worker.ts"
+  }
+
+  project.worker.supervision .calls project.worker.handoff "Classifies completed or exhausted runs" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["Goal completion checks open PR; exhaustion saves handoff and outputs."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/worker/itree-worker.ts "Evidence: worker/itree-worker.ts"
+  }
+
+  project.worker.handoff .writes github "Publishes continuation state" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["Git branch push and workflow comment/dispatch steps carry handoff forward."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/worker/itree-worker.ts "Evidence: worker/itree-worker.ts"
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/.github/workflows/_opencode.yml "Evidence: .github/workflows/_opencode.yml"
+  }
+
+  project.operations.container .delegates docker "Maintains container and executes tools" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["sage-docker uses image inspection/pull, named volumes, docker exec, setsid and PID-file cleanup."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/scripts/sage-docker "Evidence: scripts/sage-docker"
+  }
+
+  project.build .configures project.hooks "Installs managed hooks" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["install-global-hooks checks executable sources, refuses regular-file collisions, symlinks hooks and sets core.hooksPath."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfile "Evidence: justfile"
+  }
+
+  project.build .configures project.operations.skills "Installs shared skill links" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["install-skills links maintained skills into AI_SKILLS_DIR and prunes owned dangling links."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfile "Evidence: justfile"
+  }
+
+  project.workflow .delegates workflow_engine "Provides installed development commands" {
+    technology "Source call / process interface"
+    metadata {
+      evidence ["Installed workflow and integration manifest are interpreted by external Specify."]
+    }
+    link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/.specify/workflows/speckit/workflow.yml "Evidence: .specify/workflows/speckit/workflow.yml"
+  }
+}
+
+views {
+  view index {
+    title "Repository and external boundaries"
+    include project, github, itree, opencode, scanners, policies, workflow_engine, docker
+    autoLayout TopBottom
+  }
+  view subsystems {
+    title "Implemented subsystem responsibilities"
+    include project.commands, project.contract, project.hooks, project.execution, project.profiles, project.scanners, project.pytest, project.ci, project.worker, project.operations, project.answer, project.build, project.workflow
+    autoLayout TopBottom
+  }
+  view consumer {
+    title "Consumer contract and local gates"
+    include project.commands, project.contract.install, project.contract.doctor, project.contract.labels, project.hooks.syntax, project.hooks.authorization, project.hooks.comments, project.hooks.lifecycle, github, workflow_engine
+    autoLayout TopBottom
+  }
+  view diagnostics {
+    title "Profile, scanner and CI evidence boundaries"
+    include project.profiles.shared, project.profiles.python, project.profiles.sage, project.profiles.bun, project.profiles.rust, project.profiles.lean, project.profiles.docs, project.scanners.rules, project.scanners.scope, project.scanners.results, project.scanners.catalog, project.scanners.coordination, project.ci.triage, project.ci.quality, scanners, policies
+    autoLayout TopBottom
+  }
+  view worker {
+    title "Issue selection and bounded goal supervision"
+    include project.worker.selection, project.worker.supervision, project.worker.handoff, itree, opencode, github
+    autoLayout TopBottom
+  }
+  view execution {
+    title "Test evidence and Sage lifecycle"
+    include project.execution.focus, project.execution.red, project.pytest.sage, project.pytest.policy, project.ci.acceptance, project.profiles.sage, project.operations.container, docker, itree
+    autoLayout TopBottom
+  }
+}

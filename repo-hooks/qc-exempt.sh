@@ -59,7 +59,13 @@ qc_should_gate() {
 		return 1
 	fi
 
-	qc_remote="$(git -C "$qc_repo_root" config --get remote.origin.url 2>/dev/null || true)"
+	if [ "$1" = pre-push ] && [ -n "${qc_push_url:-}" ]; then
+        qc_remote="$qc_push_url"
+    elif [ -n "${SPECKIT_GIT_REMOTE_URL:-}" ]; then
+        qc_remote="$SPECKIT_GIT_REMOTE_URL"
+    else
+        qc_remote="$(git -C "$qc_repo_root" config --get remote.origin.url 2>/dev/null || true)"
+    fi
 
 	case "${qc_repo_root##*/}" in
 		*.wiki)
@@ -78,7 +84,7 @@ qc_should_gate() {
 		"") return 0 ;;
 		*dzackgarza/*) ;;
 		*)
-			echo "ai-review-ci hook: origin is not under the dzackgarza account — QC not owned here; proceeding without verification." >&2
+			echo "ai-review-ci hook: destination is not under the dzackgarza account — QC not owned here; proceeding without verification." >&2
 			return 1
 			;;
 	esac

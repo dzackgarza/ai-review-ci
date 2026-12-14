@@ -1,0 +1,30 @@
+{
+  "id": "arc-workflow-empty-default",
+  "set": "independent",
+  "repository": "dzackgarza/ai-review-ci",
+  "pr": 124,
+  "commit": "13c1e0fc58faa0422786c98d8d42bafefb64e4ab",
+  "finding": {
+    "stableId": "ct:e914253019e56ec0c4b2",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/ai-review-ci/pull/124#discussion_r3471995886",
+    "exactText": "![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\n\nDefensively handle the case where `yaml.safe_load` returns `None` (e.g., if the workflow file is empty) to prevent an `AttributeError` when calling `.get()` on the returned object.\n\n```suggestion\n    data = yaml.safe_load((_WORKFLOWS_DIR / workflow_file).read_text()) or {}\n```",
+    "author": "gemini-code-assist[bot]",
+    "path": "tests/test_install.py",
+    "line": 28,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "url": "https://github.com/dzackgarza/ai-review-ci/pull/124#discussion_r3474434256"
+  },
+  "labels": {
+    "disposition": [
+      "Rejected"
+    ],
+    "claim": null,
+    "fix": "policy-misaligned"
+  },
+  "governingRule": "POLICY.FAIL_OPEN",
+  "ground": "The owner reply rejects the finding as a fallback."
+}

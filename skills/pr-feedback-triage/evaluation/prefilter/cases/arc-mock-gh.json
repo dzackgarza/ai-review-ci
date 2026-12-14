@@ -1,0 +1,31 @@
+{
+  "id": "arc-mock-gh",
+  "set": "independent",
+  "repository": "dzackgarza/ai-review-ci",
+  "pr": 113,
+  "commit": "c14661a72884a043e259ac288d9774754fc15dae",
+  "finding": {
+    "stableId": "ct:e3954a594e6f6c04194f",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/ai-review-ci/pull/113#discussion_r3466166121",
+    "exactText": "**Slop finding — `POLICY.NO_MOCK_PROOF`**\n\n`_write_gh_cli_fixture` installs a fake `gh` on `PATH` (a synthetic provider) that intercepts the branch-protection `gh api --method PUT` call and returns `{}`. The install proof-path tests `test_cli_install_writes_scaffold_and_finalizes_with_doctor` and `test_cli_install_fails_when_final_doctor_rejects_target` execute against this fake.\n\nMatches `POLICY.NO_MOCK_PROOF` (mocks, fakes, stubs, spies, monkeypatching, and synthetic providers do not prove owned behavior).\n",
+    "author": "dzackgarza",
+    "path": "tests/test_install.py",
+    "line": 20,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "url": "https://github.com/dzackgarza/ai-review-ci/pull/113#discussion_r3466192142"
+  },
+  "labels": {
+    "disposition": [
+      "Accepted as written",
+      "Accepted with modified remediation"
+    ],
+    "claim": "true",
+    "fix": null
+  },
+  "governingRule": "POLICY.NO_MOCK_PROOF",
+  "ground": "The owner reply states that a disposition other than acceptance is wrong: gh is not to be mocked."
+}

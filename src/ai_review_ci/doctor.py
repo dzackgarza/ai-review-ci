@@ -8,7 +8,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from importlib.metadata import version
 from importlib.resources import files
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Annotated, Any, Literal
 
 import yaml
@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from ai_review_ci.gates import PROJECT_PROFILES, SUPPORTED_PROFILES, ProjectProfile, delegates_to_global_qc, delegates_to_installed_local_check
 from ai_review_ci.install import AMBIENT_WORKFLOW, DEVELOPMENT_WORKFLOW
 from ai_review_ci.labels import Label, RemoteLabel, compute_label_actions, load_taxonomy
+from ai_review_ci.rust_sweep import rust_build_cleanup_violations
 
 SCHEMA_VERSION: Literal[1] = 1
 ACCEPTANCE_SUITE = Path("tests") / "acceptance"
@@ -26,6 +27,7 @@ ACCEPTANCE_REUSABLE_WORKFLOW = "dzackgarza/ai-review-ci/.github/workflows/_accep
 REUSABLE_WORKFLOW_PREFIX = "dzackgarza/ai-review-ci/.github/workflows/"
 REUSABLE_WORKFLOWS = ("_acceptance.yml", "_opencode.yml", "_qc.yml")
 QC_SUPPRESSION_FILES = (".semgrepignore", "vulture_whitelist.py", "whitelist.py", "lizard-whitelist.txt", "semgrep-exceptions.toml", "qc-excludes.toml")
+QC_FROZEN_PROVENANCE_ROOT = PurePosixPath("archives/provenance")
 MISSING_JUSTFILE_NAME = ".ai-review-ci-missing-justfile"
 JUSTFILE_CONTRACT_VARIABLES = {
     "schema_version": "ai_review_ci_schema_version",
@@ -258,6 +260,11 @@ def doctor_preflight(target: Path) -> None:
             f"FATAL: QC doctor preflight failed: {target_root} declares {contract.profile!r}; use {required} with -d . or the matching installed local-check scope for local tiers. Failing recipes: {', '.join(failed)}",
             file=sys.stderr,
         )
+        sys.exit(1)
+    rust_violations = rust_build_cleanup_violations(target_root, _justfile_path(target_root))
+    if rust_violations:
+        for violation in rust_violations:
+            print(f"FATAL: QC doctor preflight failed: {violation}", file=sys.stderr)
         sys.exit(1)
     print(f"QC doctor preflight passed for {target_root} ({contract.profile}).")
 
@@ -755,7 +762,7 @@ def _label_alignment_findings(observation: LabelAlignmentObservation) -> list[Do
 
 
 def _qc_suppression_findings(target: Path) -> list[DoctorFinding]:
-    """A tracked QC suppression or whitelist file is a per-repo suppression surface."""
+    """Report tracked live suppression files, not preserved source-history evidence."""
     tracked = subprocess.run(
         ["git", "-C", str(target), "ls-files", "-z", *(f"**/{name}" for name in QC_SUPPRESSION_FILES), *QC_SUPPRESSION_FILES],
         check=True,
@@ -770,6 +777,7 @@ def _qc_suppression_findings(target: Path) -> list[DoctorFinding]:
             remediation_commands=(f"trash {path}", "open an ai-review-ci issue with the dispatch evidence if a shared whitelist entry is needed"),
         )
         for path in sorted(set(tracked) - {""})
+        if not PurePosixPath(path).is_relative_to(QC_FROZEN_PROVENANCE_ROOT)
     ]
 
 
@@ -907,6 +915,17 @@ def _justfile_conformance_findings(target: Path, profile: ProfileName) -> list[D
                     remediation_commands=(f"just install-qc-scaffold {profile} <target-repo>",),
                 )
             )
+    for violation in rust_build_cleanup_violations(target, justfile):
+        findings.append(
+            DoctorFinding(
+                severity="error",
+                surface="justfile_conformance",
+                evidence=violation,
+                remediation_commands=(
+                    "invoke `ai-review-ci rust-sweep --target .` or `just -f ~/ai-review-ci/justfiles/rust.just -d . _rust-sweep` / `_rust-build` from every Rust build recipe",
+                ),
+            )
+        )
     return findings
 
 

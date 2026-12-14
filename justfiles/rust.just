@@ -100,10 +100,35 @@ _normalize:
 		fi
 	done
 
+_rust-sweep:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	uv run --project {{infra}} ai-review-ci rust-sweep --target .
+
+_rust-build *args:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	trap 'just --justfile {{justfile()}} -d . _rust-sweep' EXIT
+	if [ -f Cargo.toml ] || [[ " {{args}} " == *" --manifest-path "* ]]; then
+		cargo build {{args}}
+	else
+		cargo_manifests_output="$(just --justfile {{justfile()}} -d . _rust-cargo-manifests)"
+		if [ -z "$cargo_manifests_output" ]; then
+			echo "ERROR: cargo build: no Cargo.toml found anywhere in this Rust project."
+			"{{artifacts}}/scripts/emit-triage-directive.sh"
+			exit 1
+		fi
+		mapfile -t cargo_manifests <<<"$cargo_manifests_output"
+		for manifest in "${cargo_manifests[@]}"; do
+			cargo build --manifest-path "$manifest" {{args}}
+		done
+	fi
+
 _clippy:
 	#!/usr/bin/env bash
 	set -euo pipefail
 	source "{{artifacts}}/scripts/heavy-gate-lock.sh"
+	trap 'just --justfile {{justfile()}} -d . _rust-sweep' EXIT
 	echo "============================="
 	echo "=== Running: clippy Rust linting ==="
 	echo "# Runs cargo clippy with deny-level warnings"
@@ -165,6 +190,7 @@ _cargo-test:
 	#!/usr/bin/env bash
 	set -euo pipefail
 	source "{{artifacts}}/scripts/heavy-gate-lock.sh"
+	trap 'just --justfile {{justfile()}} -d . _rust-sweep' EXIT
 	echo "============================="
 	echo "=== Running: cargo test ==="
 	echo "# Runs Rust unit and integration tests"

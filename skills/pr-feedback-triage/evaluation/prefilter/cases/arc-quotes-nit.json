@@ -1,0 +1,30 @@
+{
+  "id": "arc-quotes-nit",
+  "set": "independent",
+  "repository": "dzackgarza/ai-review-ci",
+  "pr": 113,
+  "commit": "cde15b355e8032ba2029003c119158c7f92c99f5",
+  "finding": {
+    "stableId": "ct:196670446e8e98e0e216",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/ai-review-ci/pull/113#discussion_r3462548951",
+    "exactText": "![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\n\nThere is an inconsistency in the quotation marks used in this line. The terms `“all,”`, `“complete,”`, and `“zero remaining,”` use curly quotes, whereas `\"full subset,\"` uses straight double quotes. Please use curly quotes consistently to match the rest of the document.\n\n```suggestion\nKeep its quantifiers intact: “all,” “complete,” “full subset,” “zero remaining,” and\n```",
+    "author": "gemini-code-assist[bot]",
+    "path": "AGENTS.md",
+    "line": 97,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "url": "https://github.com/dzackgarza/ai-review-ci/pull/113#discussion_r3465816357"
+  },
+  "labels": {
+    "disposition": [
+      "Rejected"
+    ],
+    "claim": null,
+    "fix": null
+  },
+  "governingRule": "disposition.md Gate 1 (style preference)",
+  "ground": "The owner reply rejects the finding as a nit."
+}

@@ -1,0 +1,31 @@
+{
+  "id": "gd-scattered-contract",
+  "set": "independent",
+  "repository": "dzackgarza/github-dashboard",
+  "pr": 13,
+  "commit": "0ac74e7140993d2b2f07c0781118dcb5e564c80b",
+  "finding": {
+    "stableId": "ct:51610e2f91722db5e913",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/github-dashboard/pull/13#discussion_r3466165970",
+    "exactText": "**Slop finding — scattered contract ownership across repos**\n\nThe doctor wire contract consumed here is hand-reimplemented in this repo with no shared source from the producer (ai-review-ci), which publishes no consumable schema artifact. Root cause filed on the producer: dzackgarza/ai-review-ci#119.\n",
+    "author": "dzackgarza",
+    "path": "src/lib/qcDoctor.ts",
+    "line": 371,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "url": "https://github.com/dzackgarza/github-dashboard/pull/13#discussion_r3466230412"
+  },
+  "labels": {
+    "disposition": [
+      "Accepted as written",
+      "Accepted with modified remediation"
+    ],
+    "claim": "true",
+    "fix": null
+  },
+  "governingRule": "POLICY.NO_BESPOKE_REINVENTION",
+  "ground": "The owner replies judge multiple owners of the schema wrong."
+}

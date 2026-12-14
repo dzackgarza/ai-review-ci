@@ -1,0 +1,31 @@
+{
+  "id": "rs-carrier-name",
+  "set": "independent",
+  "repository": "dzackgarza/research",
+  "pr": 278,
+  "commit": "277cde7dcd12efcf7c96c0598e968e16edb43892",
+  "finding": {
+    "stableId": "ct:a3cd1816d7f2c16b1da1",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/research/pull/278#discussion_r3624746591",
+    "exactText": "**<sub><sub>![P2 Badge](https://img.shields.io/badge/P2-yellow?style=flat)</sub></sub>  Rename the banned Crystal field**\n\nThis public Lean structure introduces a field literally named `carrier`, which forces downstream code and generated APIs to repeat terminology the repo explicitly bans. Rename the field using the prescribed underlying-set/object vocabulary before this becomes part of the normalized graph surface.\n\nAGENTS.md reference: [AGENTS.md:L44-L49](https://github.com/dzackgarza/research/blob/277cde7dcd12efcf7c96c0598e968e16edb43892/AGENTS.md#L44-L49)\n\nUseful? React with 👍 / 👎.",
+    "author": "chatgpt-codex-connector[bot]",
+    "path": "computations/experiments/lean_category_dsl_spike/NormalizedCategoryGraph/Realization/Mathlib/Exceptional.lean",
+    "line": 44,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "url": "https://github.com/dzackgarza/research/pull/278#discussion_r3624995327"
+  },
+  "labels": {
+    "disposition": [
+      "Accepted as written",
+      "Accepted with modified remediation"
+    ],
+    "claim": "true",
+    "fix": null
+  },
+  "governingRule": "repository AGENTS.md terminology rule",
+  "ground": "The owner reply calls the finding correct."
+}

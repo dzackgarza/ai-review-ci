@@ -1,0 +1,31 @@
+{
+  "id": "zg-standalone-notes",
+  "set": "independent",
+  "repository": "dzackgarza/zotero-gui",
+  "pr": 7,
+  "commit": "df2cffb0be48f9fe9d509221fadc7a51407bf537",
+  "finding": {
+    "stableId": "ct:e318a556ac696ea3c2e0",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/zotero-gui/pull/7#discussion_r3448316586",
+    "exactText": "**<sub><sub>![P2 Badge](https://img.shields.io/badge/P2-yellow?style=flat)</sub></sub>  Exclude standalone notes from top-level item scans**\n\nWhen a Zotero library contains a standalone note, its `itemNotes.parentItemID` is `NULL`, so this exclusion leaves that note in the observed top-level item types. The preflight then sees item type `note` and `parseItemType` rejects it because `ITEM_TYPES` does not include notes, causing the whole library load to fail for an otherwise valid Zotero database; the raw item query repeats the same predicate, so standalone notes should either be modeled explicitly or excluded along with child notes.\n\nUseful? React with 👍 / 👎.",
+    "author": "chatgpt-codex-connector[bot]",
+    "path": "src/server/zoteroRepository.ts",
+    "line": 221,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "url": "https://github.com/dzackgarza/zotero-gui/pull/7#discussion_r3448322278"
+  },
+  "labels": {
+    "disposition": [
+      "Rejected",
+      "Accepted with modified remediation"
+    ],
+    "claim": null,
+    "fix": null
+  },
+  "governingRule": "POLICY.FAIL_OPEN",
+  "ground": "The owner reply states that a library with standalone notes is malformed, which contradicts the finding premise of an otherwise valid database; modelling or excluding the notes as proposed is inadmissible."
+}

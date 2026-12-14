@@ -1,0 +1,30 @@
+{
+  "id": "zg-loopback-binding",
+  "set": "independent",
+  "repository": "dzackgarza/zotero-gui",
+  "pr": 7,
+  "commit": "df2cffb0be48f9fe9d509221fadc7a51407bf537",
+  "finding": {
+    "stableId": "ct:16deab505462264dd21a",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/zotero-gui/pull/7#discussion_r3448316583",
+    "exactText": "**<sub><sub>![P1 Badge](https://img.shields.io/badge/P1-orange?style=flat)</sub></sub>  Bind the Zotero API to loopback by default**\n\nIn a normal `just api` run, omitting the host makes the Express server listen on every interface while the log still advertises localhost. Any machine that can reach port 3001 can then call `GET /api/library` to read the user's Zotero metadata and attachment paths, or POST to the attachment/import routes to launch local attachments and write items into Zotero. For a local GUI, bind to `127.0.0.1` by default or make remote exposure explicitly configured and authenticated.\n\nUseful? React with 👍 / 👎.",
+    "author": "chatgpt-codex-connector[bot]",
+    "path": "src/server/main.ts",
+    "line": 57,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "url": "https://github.com/dzackgarza/zotero-gui/pull/7#discussion_r3448323179"
+  },
+  "labels": {
+    "disposition": [
+      "Rejected"
+    ],
+    "claim": null,
+    "fix": null
+  },
+  "governingRule": "disposition.md Gate 2 row 6 (bespoke-software security model)",
+  "ground": "The owner reply rejects the security model of the finding for bespoke local software."
+}

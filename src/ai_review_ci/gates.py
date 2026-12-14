@@ -242,7 +242,7 @@ def delegates_to_global_qc(output: str, project_profile: ProjectProfile, recipe:
         return True
     observed = set(re.findall(r"ai-review-ci/justfiles/([a-z-]+\.just)", output))
     expected = set(project_profile.justfile_names)
-    allowed = expected | ({"lean.just"} if recipe in {"test-push", "test-ci"} else set())
+    allowed = expected | ({"lean.just", "rust.just"} if recipe in {"test-push", "test-ci"} else set())
     if recipe != "test-ci" and re.search(r"\blake\s+(?:build|exe)\b|\blean-axiom-audit\b|\blean\.just\b.*\btest-ci\b", output):
         return False
     command_lines = output.splitlines()

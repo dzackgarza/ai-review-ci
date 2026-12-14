@@ -1,0 +1,31 @@
+{
+  "id": "rs-viewer-html",
+  "set": "independent",
+  "repository": "dzackgarza/research",
+  "pr": 278,
+  "commit": "277cde7dcd12efcf7c96c0598e968e16edb43892",
+  "finding": {
+    "stableId": "ct:0b9053ba1ff08dc15b20",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/research/pull/278#discussion_r3624746577",
+    "exactText": "**<sub><sub>![P1 Badge](https://img.shields.io/badge/P1-orange?style=flat)</sub></sub>  Create the viewer HTML before reading it**\n\n`rebuild_viewer()` is called by the new `viz` prerequisite and by `pytest_sessionstart`, but the commit does not add or generate `computations/experiments/sage_lattice_category_spike/category_parent_graph.html` before this read (repo-wide `git ls-files` has no `category_parent_graph.html`/`.svg`). On a clean checkout with Graphviz, the recipe copies/renders the DOT and then raises `FileNotFoundError` here, so the new spike's tests cannot pass unless a stale local HTML file happens to exist.\n\nUseful? React with 👍 / 👎.",
+    "author": "chatgpt-codex-connector[bot]",
+    "path": "computations/experiments/sage_category_tree_stubs/sage_category_tree_stubs/viz.py",
+    "line": 48,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "url": "https://github.com/dzackgarza/research/pull/278#discussion_r3624987977"
+  },
+  "labels": {
+    "disposition": [
+      "Accepted as written",
+      "Accepted with modified remediation"
+    ],
+    "claim": "true",
+    "fix": null
+  },
+  "governingRule": "factual correctness",
+  "ground": "The owner reply calls the finding correct."
+}

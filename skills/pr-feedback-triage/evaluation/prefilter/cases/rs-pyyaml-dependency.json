@@ -1,0 +1,30 @@
+{
+  "id": "rs-pyyaml-dependency",
+  "set": "independent",
+  "repository": "dzackgarza/research",
+  "pr": 278,
+  "commit": "277cde7dcd12efcf7c96c0598e968e16edb43892",
+  "finding": {
+    "stableId": "ct:3ac9c117713e3fac6be1",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/research/pull/278#discussion_r3624746582",
+    "exactText": "**<sub><sub>![P2 Badge](https://img.shields.io/badge/P2-yellow?style=flat)</sub></sub>  Depend on PyYAML, not only its stubs**\n\nThe added package imports `yaml` at runtime in `mapping_build.py`, `manifests.py`, and `sage_to_stub.py`, but this dependency list installs only the typing stub distribution. In a clean environment these recipes fail at import time with `ModuleNotFoundError: yaml`; add the runtime `PyYAML` package, keeping `types-PyYAML` only if the type checker still needs it.\n\nUseful? React with 👍 / 👎.",
+    "author": "chatgpt-codex-connector[bot]",
+    "path": "computations/experiments/sage_category_tree_stubs/pyproject.toml",
+    "line": 6,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "url": "https://github.com/dzackgarza/research/pull/278#discussion_r3624990351"
+  },
+  "labels": {
+    "disposition": [
+      "Accepted as written"
+    ],
+    "claim": "true",
+    "fix": null
+  },
+  "governingRule": "factual correctness",
+  "ground": "The owner reply accepts both dependencies that the finding names."
+}

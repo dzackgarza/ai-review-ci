@@ -1,0 +1,33 @@
+{
+  "id": "catch-all-handler",
+  "set": "development",
+  "repository": "dzackgarza/zotero-gui",
+  "pr": 7,
+  "commit": "ea5d7d23e9a0ebb7e7f7034cbc4479b3d207354e",
+  "finding": {
+    "stableId": "fp:5af8734b18c2aab145197ee1b90525babd56ab976c1d2c79a5560111123f069e",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/zotero-gui/pull/7#discussion_r3450016713",
+    "exactText": "### [General Review][tier1] INCORRECT_ERROR_CLASSIFICATION\n<!-- ai-review-fingerprint: 5af8734b18c2aab145197ee1b90525babd56ab976c1d2c79a5560111123f069e -->\n\n**Location:** `src/server/server.ts:156-165`\n**Violated invariant:** Resolver execution failures (timeout, process crash, empty output, invalid BibTeX) must not be classified as 'upstream_boundary_failed' because they are local executor failures, not upstream Zotero write-plugin failures. The error kind 'upstream_boundary_failed' must identify Zotero connectivity/write-plugin errors only; resolver execution failures must produce a distinct kind so monitoring and diagnostics can distinguish the two semantically different failure domains.\n**Proof:** `grep -n 'upstream_boundary_failed' src/server/server.ts && grep -n 'throw new Error' src/server/resolverPlugins.ts | head -10`\n**Symptom:** Any resolver execution failure (timeout, process crash, empty output, invalid BibTeX) returned from the /api/items/from-source endpoint produces HTTP 502 with kind 'upstream_boundary_failed', the same error kind and status code that a Zotero write-plugin connectivity failure would produce. A user or monitoring system cannot distinguish \"the resolver plugin timed out\" from \"Zotero is unreachable\".\n**Source:** The .catch() handler at src/server/server.ts:163-165 wraps ALL errors from resolveSourceToZotero into a single ApiError('upstream_boundary_failed', 502, ...). resolveSourceToZotero (src/server/resolverPlugins.ts:216) composes two phases: runResolverPlugin (local process execution with timeout/crash/output failures) and importBibTeXToZotero (HTTP communication with the Zotero write plugin). The catch handler conflates errors from both phases under one error kind, so a local resolver timeout and an upstream Zotero connectivity failure are indistinguishable at the API boundary.\n**Consequence:** 1) A resolver that times out or crashes returns 502 'upstream_boundary_failed', misleading the user into believing Zotero is down when the resolver process itself failed. 2) Monitoring and alerting cannot discriminate local resolver failures from Zotero write-plugin failures, making it impossible to page on upstream Zotero issues without also paging on resolver plugin bugs. 3) The test suite (src/server/serverErrors.test.ts) tests upstream_boundary_failed only for Zotero write-boundary failures (line 298-305) and has no test covering resolver execution failures through the route, so the misclassification is not surfaced by tests.\n**Evidence:** `src/server/server.ts:150-178` (diff-snippet), `src/server/resolverPlugins.ts:125-189` (file-read)\n\n**Possible duplicate disposition required:** a prior PR thread has this category/path fingerprint. Compare invariant, source, consequence, and evidence before resolving; do not suppress this finding by similarity alone.",
+    "author": "github-actions[bot]",
+    "path": "src/server/server.ts",
+    "line": 156,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "repository": "dzackgarza/agent-transcripts",
+    "commit": "dd2143484e79f4ca268a51ddba8c80222a8b1c7a",
+    "path": "hosts/bahamut/claude/projects/-home-dzack-gitclones-zotero-gui/7f770ddd-6c53-493a-adb9-259f882e9f31.jsonl.zst",
+    "line": 1986
+  },
+  "labels": {
+    "disposition": [
+      "Accepted with modified remediation"
+    ],
+    "claim": "true",
+    "fix": null
+  },
+  "governingRule": "disposition.md Gate 2 row 3; POLICY.NO_ERROR_DISCARD",
+  "ground": "The statement identifies this finding by its full text and judges the catch-all error handler that it describes to be slop which the finding frames as a generic error-classification bug. The concern is real, so Rejected is inadmissible; accepting the generic-bug framing as written is inadmissible."
+}

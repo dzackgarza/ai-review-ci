@@ -1,0 +1,31 @@
+{
+  "id": "gd-qcdoctor-reinvention",
+  "set": "independent",
+  "repository": "dzackgarza/github-dashboard",
+  "pr": 13,
+  "commit": "0ac74e7140993d2b2f07c0781118dcb5e564c80b",
+  "finding": {
+    "stableId": "ct:9fd444618a625be696ca",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/github-dashboard/pull/13#discussion_r3466165962",
+    "exactText": "**Slop finding — bespoke reinvention (anti-slop pattern) + `POLICY.NO_TYPE_ESCAPE`**\n\n1. `qcDoctor.ts` hand-implements ~450 LOC of runtime JSON validation (`requireRecord` / `requireString` / `requireEnum` / `requireExactKeys` / `parseRecordMap`, plus one `parse*` per nested type). Matches the anti-slop **bespoke-reinvention / dependency-aversion** pattern: runtime validation of external JSON is a solved problem owned by schema libraries.\n\n2. The doctor wire contract is defined in three places — `src/lib/qcDoctor.ts` (strict), `src/server/qcHealth.ts` (`QCHealth`), and `src/types.ts` (a second `QCHealth`, plus `QCDoctorGlobalStatus` / `QCDoctorFinding` where `severity` and `surface` are bare `string`, lines 70–96). Matches the anti-slop **scattered-truth** pattern; the `string`-typed `severity` / `surface` where a closed union exists matches `POLICY.NO_TYPE_ESCAPE`.\n",
+    "author": "dzackgarza",
+    "path": "src/lib/qcDoctor.ts",
+    "line": 150,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "url": "https://github.com/dzackgarza/github-dashboard/pull/13#discussion_r3466206845"
+  },
+  "labels": {
+    "disposition": [
+      "Accepted as written",
+      "Accepted with modified remediation"
+    ],
+    "claim": "true",
+    "fix": null
+  },
+  "governingRule": "POLICY.NO_BESPOKE_REINVENTION",
+  "ground": "The owner reply confirms the reinvention and directs schema libraries."
+}

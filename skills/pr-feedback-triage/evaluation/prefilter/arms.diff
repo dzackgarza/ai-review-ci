@@ -1,0 +1,67 @@
+diff --git a/treatment/skills/pr-feedback-triage/references/disposition.md b/control/skills/pr-feedback-triage/references/disposition.md
+index 7c40d6f..8abfe26 100644
+--- a/treatment/skills/pr-feedback-triage/references/disposition.md
++++ b/control/skills/pr-feedback-triage/references/disposition.md
+@@ -25,62 +25,6 @@ Then select one:
+ Duplicate, outdated, and superseded threads still receive their selected per-thread disposition.
+ Never silently skip them.
+ 
+-## Mandatory pre-filter
+-
+-Run these gates in order before choosing the disposition.
+-Record exactly one line:
+-
+-`Pre-filter: <gate rule that fired> | <current-PR remediation or backlog result>`
+-
+-### Gate 1 — threat-model relevance
+-
+-The review apparatus targets slop and real correctness/proof defects: fallback/default/ mock behavior, fail-open or error-hiding paths, cross-file fragility, non-proof tests, a lying UI, stale-state races, swallowed errors, proof-surface gaps, and unbounded hangs.
+-
+-- A supported slop, correctness, or proof issue continues to Gate 2.
+-- A generic bug/performance/style preference with no supported defect or debt is rejected.
+-- Supported localized maintainability, naming, readability, or duplication debt continues to Gate 3.
+-
+-Do not reject a real defect because a generic reviewer found it.
+-
+-### Gate 2 — forced dispositions
+-
+-First match wins:
+-
+-| Finding shape | Forced disposition |
+-| --- | --- |
+-| Micro-optimization without a logged or reproduced user-visible problem | Reject. If the same finding exposes a fail-loud/proof gap, retain only that concern as accepted with modified remediation. |
+-| Suggests fallback, default, mock, skip, graceful degradation, or silent coercion | If the claim is supported, accept the concern with modified remediation and reject only the proposed fix under the exact governing `POLICY.*` code. Reject the finding only when no independent supported concern remains. |
+-| Describes actual slop but frames it as a generic bug | Accept the concern, renamed as the policy violation. Remediation removes the slop. |
+-| Suggests broader `try/catch` or error handling around a throw | Accept with modified remediation: fail earlier or assert the invariant; never swallow. |
+-| Suggests an in-code constant where configuration owns the value | Accept with modified remediation to remain config-driven, or reject if no real divergence harm exists. |
+-| Enterprise hardening, sandboxing, path-traversal, or symlink-escape defense in single-user bespoke software | Reject unless the application owns an explicit security boundary. |
+-| Flags an optional or nullable output/contract field | Apply the optional-field axiom below. |
+-| Resolves by deletion | Require burden disposition under `POLICY.NO_DELETION_LAUNDERING`. |
+-| Guarded cast after a membership check that throws on miss | Reject: this is fail-loud boundary validation, not cast-as-validation. |
+-
+-### Optional-field axiom
+-
+-A field is required by default, and the data is fixed so it is always present.
+-Genuine absence is a narrow explicitly modeled state, not a shared optional that every consumer must tolerate.
+-“Models real absent data” is not sufficient: identify why absence is irreducible and why require-and-fix is wrong.
+-Otherwise accept the finding and route `POLICY.NO_UNJUSTIFIED_OPTIONALITY`.
+-
+-### Gate 3 — current-PR spend gate
+-
+-A true finding requires current-PR remediation when it affects any of:
+-
+-- claimed behavior, issue acceptance criteria, or proof obligations;
+-- a required check or hard fail-loud, type, proof, or QC-integrity policy;
+-- user-visible correctness, security, safety, or data integrity;
+-- a regression introduced or worsened by the PR.
+-
+-Backlog is legal only when none applies, the concern is localized low-risk maintainability debt, batching with the same work family is more proportionate, and the PR remains semantically complete without the change.
+-The disposition must link an existing or newly filed work-family debt issue and record why every current-PR criterion failed to trigger.
+-A missing issue or missing evidence makes backlog illegal.
+-
+-### Gate 4 — proposed-fix policy check
+-
+-When the claim is true but the suggested fix adds a fallback, default, mock, in-code constant, defensive catch, cast, optional core state, proof-laundering test, or other invalid local fix, choose **Accepted with modified remediation**. Route the exact policy code; do not teach C the rejected fix.
+ 
+ ## Disposition pressure test
+ 

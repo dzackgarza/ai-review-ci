@@ -10,15 +10,17 @@ fails the run (strict XPASS), and once issue N closes every marker citing it fai
 collection. ``skip`` and ``skipif`` are never sanctioned. The failure report of an xfail
 case is its exception's one-line message (see ``_one_line_failure``).
 
-Issue state comes from the public GitHub REST API without a token, as for the Semgrep
-exceptions; an unreadable state fails the run.
+The reusable QC workflow fetches issue states in its token-scoped metadata step.
+Other callers use the public GitHub REST API; an unreadable state fails the run.
 """
 
 import json
+import os
 import re
 import subprocess
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import pytest
 
@@ -35,6 +37,17 @@ def _repository(rootdir) -> str:
 
 
 def _issue_open(repository: str, number: int) -> bool:
+    if os.environ.get("GITHUB_ACTIONS") == "true" and "QC_TIER" in os.environ:
+        if repository.casefold() != os.environ.get("GITHUB_REPOSITORY", "").casefold():
+            raise pytest.UsageError(f"qc_xfail_issues: issue metadata belongs to a different repository: {repository}")
+        try:
+            snapshot = Path(os.environ["RUNNER_TEMP"]) / "ai-review-ci-issue-states.tsv"
+            state = dict(line.split("\t") for line in snapshot.read_text().splitlines())[str(number)]
+            if state not in {"open", "closed"}:
+                raise ValueError(f"invalid issue state: {state!r}")
+            return state == "open"
+        except (OSError, KeyError, ValueError) as error:
+            raise pytest.UsageError(f"qc_xfail_issues: cannot read the state of {repository}#{number}: {error}") from error
     url = f"https://api.github.com/repos/{repository}/issues/{number}"
     try:
         with urllib.request.urlopen(url, timeout=30) as response:

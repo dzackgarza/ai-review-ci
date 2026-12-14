@@ -137,8 +137,8 @@ A verified proof gets an issue trailer and the actual command/result, then uses
 ordinary `git commit` with hooks active. Proof-time mutations stay in the
 temporary worktree. HEAD and the staged tree must still match the verified
 candidate. Full logs and native reports stay under Git metadata.
-Land the green fix next. With no owning issue, use an ordinary red checkpoint;
-do not invent an issue or bypass hooks.
+Land the green fix next. In a Spec Kit run, the workflow makes the red commit at
+`red_verified` and the agent does not. Do not invent an issue or bypass hooks.
 
 ## Wire a project
 
@@ -170,6 +170,10 @@ entrypoint for other prepared test environments.
 
 Shared tool versions, invocation, scanner rules and configuration belong here.
 Do not reimplement global QC in each consumer or add per-repository suppressions.
+Any repository containing a `Cargo.toml` must invoke `ai-review-ci rust-sweep --target .`
+(or `just -f ~/ai-review-ci/justfiles/rust.just -d . _rust-sweep` / `_rust-build`) from every
+Rust build recipe; `doctor`, `doctor-preflight`, `check-justfile`, and CI's `rust-build-cleanup`
+check fail if any Rust build recipe omits it.
 Language-specific checks stay in the appropriate profile; shared checks must not
 require unrelated languages. A required tool, test set or report being absent is
 an actual failed check, not a reason to return success.

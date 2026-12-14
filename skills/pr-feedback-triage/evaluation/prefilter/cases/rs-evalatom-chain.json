@@ -1,0 +1,31 @@
+{
+  "id": "rs-evalatom-chain",
+  "set": "independent",
+  "repository": "dzackgarza/research",
+  "pr": 278,
+  "commit": "277cde7dcd12efcf7c96c0598e968e16edb43892",
+  "finding": {
+    "stableId": "ct:f749d75287c5fe715418",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/research/pull/278#discussion_r3624737383",
+    "exactText": "![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\n\nThe `evalAtom` function uses a long chain of `if/then/else` expressions to map `CategoryId`s to their interpretations. As the number of atomic categories grows, this will become inefficient and difficult to maintain.\n\nConsider using a `Std.HashMap` or `Std.RBMap` to store the mappings. This will improve both performance and readability. You will need to add `import Std.Data.HashMap` at the top of the file.\n\n```\nnoncomputable def evalAtom (M : AtomicModel.{uObj, uHom}) (id : CategoryId) :\n    Option (ObjCat.{uObj, uHom}) :=\n  let evaluators : Std.HashMap CategoryId (ObjCat.{uObj, uHom}) := .ofList [\n    (CategoryId.sets, Sets M),\n    (CategoryId.magmas, Magmas M),\n    (CategoryId.semigroups, Semigroups M),\n    (CategoryId.monoids, Monoids M),\n    (CategoryId.groups, Groups M),\n    (CategoryId.rings, Rings M),\n    (CategoryId.commutativeRings, CommutativeRings M),\n    (CategoryId.modulesR, Modules M),\n    (CategoryId.magmasWithTwoOperations, M.exceptional.MagmasWithTwoOperations),\n    (CategoryId.crystals, M.exceptional.Crystals)\n  ]\n  evaluators.find? id\n```",
+    "author": "gemini-code-assist[bot]",
+    "path": "computations/experiments/lean_category_dsl_spike/NormalizedCategoryGraph/Model/Interpretation.lean",
+    "line": 36,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "url": "https://github.com/dzackgarza/research/pull/278#discussion_r3624977283"
+  },
+  "labels": {
+    "disposition": [
+      "Accepted as written",
+      "Accepted with modified remediation"
+    ],
+    "claim": "true",
+    "fix": null
+  },
+  "governingRule": "factual maintainability",
+  "ground": "The owner reply calls the finding correct and says it must be implemented."
+}

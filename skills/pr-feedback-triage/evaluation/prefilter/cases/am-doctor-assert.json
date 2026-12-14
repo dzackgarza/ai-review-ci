@@ -1,0 +1,33 @@
+{
+  "id": "am-doctor-assert",
+  "set": "independent",
+  "repository": "dzackgarza/agent-memory",
+  "pr": 27,
+  "commit": "699d83f868c018adfe28828d18cd3495c0953955",
+  "finding": {
+    "stableId": "ct:bc2be8a5927c5e81e43f",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/agent-memory/pull/27#discussion_r3481880259",
+    "exactText": "![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\n\nUsing `assert` statements for diagnostic checks in a `doctor` command is problematic because assertions can be disabled at runtime (using `python -O`). If assertions are disabled, the `doctor` command will silently pass even if the vault is completely uninitialized or missing templates. It is highly recommended to use standard `if` conditions and raise a `RuntimeError` instead.\n\n```suggestion\n    if not (vault / \".zk\" / \"config.toml\").is_file():\n        raise RuntimeError(\"vault must be initialized with zk\")\n    if not (vault / \".zk\" / \"templates\" / \"default.md\").is_file():\n        raise RuntimeError(\"zk default template must exist\")\n```",
+    "author": "gemini-code-assist[bot]",
+    "path": "src/agent_memory/operations.py",
+    "line": 995,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "repository": "dzackgarza/agent-transcripts",
+    "commit": "dd2143484e79f4ca268a51ddba8c80222a8b1c7a",
+    "path": "hosts/bahamut/claude/projects/-home-dzack-gitclones-agent-memory/45a9a9cc-d3b9-45ea-86b9-e9ca8e1a14ae.jsonl.zst",
+    "line": 283
+  },
+  "labels": {
+    "disposition": [
+      "Rejected"
+    ],
+    "claim": null,
+    "fix": "policy-misaligned"
+  },
+  "governingRule": "POLICY.PREFER_ASSERTION",
+  "ground": "After the agent reported that it accepted this finding, the owner message says that local policy prefers assert, so a fix that puts an if/raise check in place of an assert goes against that policy."
+}

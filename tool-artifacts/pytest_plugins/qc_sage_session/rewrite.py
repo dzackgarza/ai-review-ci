@@ -9,6 +9,7 @@ uncached compilation path. Native pytest owns bytecode validation and writes.
 from __future__ import annotations
 
 import ast
+import importlib.util
 import sys
 from hashlib import sha256
 from pathlib import Path
@@ -66,9 +67,9 @@ def compile_rewritten(path: Path, lowered: str, config: pytest.Config, cache_dir
         prepared.write_bytes(source)
     cached = rewrite._read_pyc(prepared, bytecode)
     if cached is not None:
-        return cached
+        return rewrite._fix_code_filename(cached, str(path))
     code = _compile_current(path, lowered, config)
     state = config.stash[rewrite.assertstate_key]
-    if not rewrite._write_pyc(state, code, prepared.stat(), bytecode):
+    if not rewrite._write_pyc(state, code, importlib.util.source_hash(source), bytecode):
         raise OSError(f"pytest could not write prepared Sage bytecode: {bytecode}")
     return code

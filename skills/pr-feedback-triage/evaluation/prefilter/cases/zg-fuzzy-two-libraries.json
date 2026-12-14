@@ -1,0 +1,31 @@
+{
+  "id": "zg-fuzzy-two-libraries",
+  "set": "independent",
+  "repository": "dzackgarza/zotero-gui",
+  "pr": 7,
+  "commit": "df2cffb0be48f9fe9d509221fadc7a51407bf537",
+  "finding": {
+    "stableId": "ct:6d30ff886ed384faed52",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/zotero-gui/pull/7#discussion_r3448313489",
+    "exactText": "## ai-review/slop / A single owned capability (fuzzy string matching) should use one dependency, not two overlapping libraries with different APIs and bundle costs.\n\nA single owned capability (fuzzy string matching) should use one dependency, not two overlapping libraries with different APIs and bundle costs.\n\n[Show more details](https://github.com/dzackgarza/zotero-gui/security/code-scanning/3)",
+    "author": "github-advanced-security[bot]",
+    "path": "src/utils/fuzzy.ts",
+    "line": 4,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "url": "https://github.com/dzackgarza/zotero-gui/pull/7#discussion_r3448320385"
+  },
+  "labels": {
+    "disposition": [
+      "Accepted as written",
+      "Accepted with modified remediation"
+    ],
+    "claim": "true",
+    "fix": null
+  },
+  "governingRule": "POLICY.NO_BESPOKE_REINVENTION",
+  "ground": "The owner reply calls the finding correct."
+}

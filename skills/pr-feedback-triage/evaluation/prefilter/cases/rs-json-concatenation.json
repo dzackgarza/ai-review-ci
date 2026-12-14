@@ -1,0 +1,31 @@
+{
+  "id": "rs-json-concatenation",
+  "set": "independent",
+  "repository": "dzackgarza/research",
+  "pr": 278,
+  "commit": "277cde7dcd12efcf7c96c0598e968e16edb43892",
+  "finding": {
+    "stableId": "ct:61834bccd431496475a1",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/research/pull/278#discussion_r3624737396",
+    "exactText": "![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\n\nThe functions for generating JSON (`escapeJson`, `jsonString`, `jsonCategory`, etc.) and `specimenManifestJson` build the JSON output via string concatenation. This approach is fragile, error-prone (e.g., missing commas, incorrect escaping), and hard to maintain.\n\nThe `ExportFull.lean` file in the same PR already uses the `Lean.Data.Json` library, which is the correct way to handle JSON in Lean. I recommend refactoring this file to use the `Lean.Data.Json` library to create `Json` objects and then serialize them to a string. This will be more robust and maintainable.",
+    "author": "gemini-code-assist[bot]",
+    "path": "computations/experiments/lean_category_dsl_spike/NormalizedCategoryGraph/Tools/Export.lean",
+    "line": 72,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "url": "https://github.com/dzackgarza/research/pull/278#discussion_r3624981745"
+  },
+  "labels": {
+    "disposition": [
+      "Accepted as written",
+      "Accepted with modified remediation"
+    ],
+    "claim": "true",
+    "fix": null
+  },
+  "governingRule": "POLICY.NO_BESPOKE_REINVENTION",
+  "ground": "The owner reply calls the finding correct: dependencies are not to be reinvented."
+}

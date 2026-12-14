@@ -1,0 +1,30 @@
+{
+  "id": "pp-windows-encoding",
+  "set": "independent",
+  "repository": "dzackgarza/pandoc-preview",
+  "pr": 97,
+  "commit": "11dae2148ec29ef051d838848de82ae182d2f666",
+  "finding": {
+    "stableId": "ct:4fa4eca3aaaba9c6ef0a",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/pandoc-preview/pull/97#discussion_r3470957813",
+    "exactText": "![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\n\nUsing `text=True` in `subprocess.run` uses the system's default encoding, which can lead to `UnicodeDecodeError` on systems where the default encoding is not UTF-8 (such as Windows or certain CI environments) when processing issue titles containing non-ASCII characters (e.g., \"Café\" or emojis).\n\nIt is safer to explicitly specify `encoding=\"utf-8\"`.\n\n```suggestion\ndef gh(*args: str) -> str:\n    return subprocess.run([\"gh\", *args], check=True, capture_output=True, encoding=\"utf-8\").stdout\n```",
+    "author": "gemini-code-assist[bot]",
+    "path": "scripts/pr-sync.py",
+    "line": 39,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "url": "https://github.com/dzackgarza/pandoc-preview/pull/97#discussion_r3470997786"
+  },
+  "labels": {
+    "disposition": [
+      "Rejected"
+    ],
+    "claim": null,
+    "fix": null
+  },
+  "governingRule": "disposition.md Gate 1 (generic bug with no supported defect)",
+  "ground": "The owner reply rejects the finding: Windows is not a target."
+}

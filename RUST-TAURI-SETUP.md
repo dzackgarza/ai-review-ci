@@ -81,6 +81,7 @@ unused, and that blocks the CI tier.
 
   This is the reference enforcement for the no-silencing policy in Rust; `#[expect(lint,
   reason = "...")]` remains available and rustc warns when the expectation is unfulfilled.
+- **Every Rust build recipe must prune stale Cargo artifacts through global QC.** Any repository containing a `Cargo.toml` (regardless of QC profile) must invoke `ai-review-ci rust-sweep --target .` (or `just -f ~/ai-review-ci/justfiles/rust.just -d . _rust-sweep` / `_rust-build`) from every recipe or helper script that runs `cargo build`, `tauri build`, or `maturin build`. Global QC enforces this in `ai-review-ci doctor`, `doctor-preflight`, `check-justfile`, and the blocking CI `rust-build-cleanup` check.
 - **Delegate the Rust checks and provision Tauri's Linux dependencies in CI.** The
   `bun-python` profile does not discover Rust on its own. Keep `cargo check` out of
   the TypeScript `typecheck` script: without the WebKitGTK and GLib development

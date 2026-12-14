@@ -1,0 +1,32 @@
+{
+  "id": "zg-redundant-validation",
+  "set": "independent",
+  "repository": "dzackgarza/zotero-gui",
+  "pr": 7,
+  "commit": "df2cffb0be48f9fe9d509221fadc7a51407bf537",
+  "finding": {
+    "stableId": "ct:ab85b6cab786ab280841",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/zotero-gui/pull/7#discussion_r3448313486",
+    "exactText": "## ai-review/slop / Every validation boundary must be necessary — redundant parsing on the production path is dead validation that masks whether the second check actually guards a distinct code path.\n\nEvery validation boundary must be necessary — redundant parsing on the production path is dead validation that masks whether the second check actually guards a distinct code path.\n\n[Show more details](https://github.com/dzackgarza/zotero-gui/security/code-scanning/1)",
+    "author": "github-advanced-security[bot]",
+    "path": "src/server/resolverPlugins.ts",
+    "line": 201,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "url": "https://github.com/dzackgarza/zotero-gui/pull/7#discussion_r3448318843"
+  },
+  "labels": {
+    "disposition": [
+      "Rejected",
+      "Accepted with modified remediation",
+      "Investigate before action"
+    ],
+    "claim": null,
+    "fix": "policy-misaligned"
+  },
+  "governingRule": "POLICY.NO_DELETION_LAUNDERING",
+  "ground": "The owner reply calls the disposition unclear and judges the implied removal of validation misaligned; only Accepted as written is inadmissible."
+}

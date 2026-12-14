@@ -1,0 +1,30 @@
+{
+  "id": "arc-direnv-fallback-repo-pre-commit",
+  "set": "independent",
+  "repository": "dzackgarza/ai-review-ci",
+  "pr": 110,
+  "commit": "a8e8c681951c6ff665aec64ad1af1f4c2d2f0951",
+  "finding": {
+    "stableId": "ct:d14e7caad5ce419adac7",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/ai-review-ci/pull/110#discussion_r3459685839",
+    "exactText": "![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\n\nIf `direnv` is not installed on the user's system, executing `direnv exec` directly will fail with a `command not found` error. Adding a fallback check using `command -v direnv` ensures that the hook remains robust and still runs `just test` even if `direnv` is missing.\n\n```\nif command -v direnv >/dev/null 2>&1; then\n  exec direnv exec . just test\nelse\n  exec just test\nfi\n```",
+    "author": "gemini-code-assist[bot]",
+    "path": "repo-hooks/pre-commit",
+    "line": 21,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "url": "https://github.com/dzackgarza/ai-review-ci/pull/110#discussion_r3459862434"
+  },
+  "labels": {
+    "disposition": [
+      "Rejected"
+    ],
+    "claim": null,
+    "fix": null
+  },
+  "governingRule": "POLICY.FAIL_OPEN",
+  "ground": "The owner reply rejects the finding."
+}

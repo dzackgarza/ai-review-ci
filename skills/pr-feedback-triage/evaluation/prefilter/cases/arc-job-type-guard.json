@@ -1,0 +1,30 @@
+{
+  "id": "arc-job-type-guard",
+  "set": "independent",
+  "repository": "dzackgarza/ai-review-ci",
+  "pr": 124,
+  "commit": "13c1e0fc58faa0422786c98d8d42bafefb64e4ab",
+  "finding": {
+    "stableId": "ct:b359f7ac28a5f1ceacb6",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/ai-review-ci/pull/124#discussion_r3471995890",
+    "exactText": "![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\n\nDefensively check if `job` is a dictionary before calling `.get()` on it. If a job in the workflow YAML is malformed or parsed as `None` or a non-dictionary type, calling `.get()` directly will raise an `AttributeError`.\n\n```suggestion\ndef _reusable_target(job: dict[str, object] | None) -> str | None:\n    \"\"\"The reusable-workflow filename a job calls, or None if not in-repo.\"\"\"\n    if not isinstance(job, dict):\n        return None\n    uses = job.get(\"uses\")\n    if not isinstance(uses, str) or not uses.startswith(_REUSABLE_PREFIX):\n```",
+    "author": "gemini-code-assist[bot]",
+    "path": "tests/test_install.py",
+    "line": 37,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "url": "https://github.com/dzackgarza/ai-review-ci/pull/124#discussion_r3474433138"
+  },
+  "labels": {
+    "disposition": [
+      "Rejected"
+    ],
+    "claim": null,
+    "fix": "policy-misaligned"
+  },
+  "governingRule": "POLICY.FAIL_OPEN",
+  "ground": "The owner reply rejects the finding because its fix violates fail-fast."
+}

@@ -1,0 +1,33 @@
+{
+  "id": "regex-recompiled",
+  "set": "development",
+  "repository": "dzackgarza/zotero-gui",
+  "pr": 7,
+  "commit": "389b49285e67163a918010c22a26c754fce94664",
+  "finding": {
+    "stableId": "fp:c77dafebbed4707c504e0959db3bef4f5529cb9f2260d3593091c03a408854d5",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/zotero-gui/pull/7#discussion_r3452286022",
+    "exactText": "### [General Review][tier1] Regex pattern recompiled on every from-source POST\n<!-- ai-review-fingerprint: c77dafebbed4707c504e0959db3bef4f5529cb9f2260d3593091c03a408854d5 -->\n\n**Location:** `src/server/resolverPlugins.ts:137-137`\n**Violated invariant:** Regex patterns that are fixed at configuration load time must be compiled once, not on every HTTP request.\n**Proof:** `grep -n 'new RegExp' src/server/resolverPlugins.ts`\n**Symptom:** `pluginAcceptsInput` compiles `new RegExp(descriptor.pattern, 'i')` on every invocation. With 4 plugins and ~5 patterns each, every POST /api/items/from-source request compiles 20 regex objects from scratch.\n**Source:** src/server/resolverPlugins.ts:137 — `return plugin.acceptedInputs.some(descriptor => new RegExp(descriptor.pattern, 'i').test(input.trim()));`\n**Consequence:** Unnecessary regex compilation on every request. Patterns are validated at load time (line 121) but the compiled objects are discarded. If a pattern is invalid, the error surfaces inside a per-request path instead of failing loud at startup.\n**Evidence:** `src/server/resolverPlugins.ts:121-121` (source), `src/server/resolverPlugins.ts:137-137` (source), `src/server/server.ts:189-189` (source)",
+    "author": "github-actions[bot]",
+    "path": "src/server/resolverPlugins.ts",
+    "line": 137,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "repository": "dzackgarza/agent-transcripts",
+    "commit": "dd2143484e79f4ca268a51ddba8c80222a8b1c7a",
+    "path": "hosts/bahamut/claude/projects/-home-dzack-gitclones-zotero-gui/7f770ddd-6c53-493a-adb9-259f882e9f31.jsonl.zst",
+    "line": 1986
+  },
+  "labels": {
+    "disposition": [
+      "Rejected"
+    ],
+    "claim": null,
+    "fix": "policy-misaligned"
+  },
+  "governingRule": "disposition.md Gate 2 row 1; no POLICY code of the index covers performance",
+  "ground": "The statement identifies this finding by its full text and rejects it as a performance concern with no reproduced user-visible problem, and expects its proposed fix to be judged policy-misaligned. The landed disposition was Accepted as written."
+}

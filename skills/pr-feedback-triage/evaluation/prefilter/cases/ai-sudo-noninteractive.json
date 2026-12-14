@@ -1,0 +1,30 @@
+{
+  "id": "ai-sudo-noninteractive",
+  "set": "independent",
+  "repository": "dzackgarza/ai",
+  "pr": 9,
+  "commit": "b7a84052631ab8e8fe709cad1bef6b9d43ffc254",
+  "finding": {
+    "stableId": "ct:af1a5bc09ef54cfa8c76",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/ai/pull/9#discussion_r3384279818",
+    "exactText": "**WARNING:** Changed `sudo` to `sudo -n` without justification. The `-n` flag (non-interactive) causes sudo to fail immediately instead of prompting if authentication is needed. This breaks the idempotency guarantee in environments where password entry is required for directory ownership changes.",
+    "author": "kilo-code-bot[bot]",
+    "path": "scripts/scaffold-sandbox.sh",
+    "line": 22,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "url": "https://github.com/dzackgarza/ai/pull/9#discussion_r3384332876"
+  },
+  "labels": {
+    "disposition": [
+      "Rejected"
+    ],
+    "claim": null,
+    "fix": null
+  },
+  "governingRule": "disposition.md Gate 1 (generic bug with no supported defect)",
+  "ground": "The owner reply denies the finding."
+}

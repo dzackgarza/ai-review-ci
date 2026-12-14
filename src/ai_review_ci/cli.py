@@ -17,6 +17,8 @@ Subcommands:
 - doctor-ci       — validate repository-owned doctor checks for CI
 - doctor-preflight — validate local justfile/profile health before code QC
 - doctor-schema    — dump the JSON Schema for the doctor payload
+- rust-sweep       — prune stale Cargo build units and cap target disk usage
+- check-rust-build-cleanup — fail if Rust build recipes omit central cleanup
 """
 
 from cyclopts import App
@@ -27,6 +29,7 @@ from ai_review_ci.install import install
 from ai_review_ci.labels import install_labels
 from ai_review_ci.local_check import local_check
 from ai_review_ci.red_commit import red_commit
+from ai_review_ci.rust_sweep import check_rust_build_cleanup, rust_sweep
 from ai_review_ci.tripwire_index import check_tripwire_index, tripwire_index
 
 app = App(
@@ -46,6 +49,8 @@ app.command(doctor_schema)
 app.command(check_profile)
 app.command(check_staged_bypass)
 app.command(check_justfile)
+app.command(rust_sweep, name="rust-sweep")
+app.command(check_rust_build_cleanup, name="check-rust-build-cleanup")
 app.command(tripwire_index, name="tripwire-index")
 app.command(check_tripwire_index, name="check-tripwire-index")
 

@@ -19,8 +19,10 @@
     "tests/**/*.test.{js,ts,tsx}",
     "tests/**/*.spec.{js,ts,tsx}",
     "tests/**/__tests__/**/*.{js,ts,tsx}",
+    "tests/**/*.test-d.ts",
     "src/**/*.vue",
-    "standalone/**/*.{ts,vue}"
+    "standalone/**/*.{ts,vue}",
+    "content/_islands/*/main.{js,ts}"
   ],
   "project": [
     "src/**/*.ts",
@@ -42,9 +44,11 @@
     "extension/**/*.{js,ts,tsx}",
     "extension/**/*.css",
     "tests/**/*.{js,ts,tsx}",
+    "src/**/*.svelte",
     "src/**/*.vue",
     "standalone/**/*.{ts,vue}",
-    "vendor/**/*.{ts,tsx}"
+    "vendor/**/*.{ts,tsx}",
+    "content/_islands/**/*.{js,ts,svelte}"
   ],
   "ignore": [
     "**/env.d.ts",
@@ -126,6 +130,7 @@
     "pandoc",
     "pgrep",
     "just",
+    "uvx",
     "kitty",
     "notify-send",
     "Xvfb",

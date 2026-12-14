@@ -1,0 +1,30 @@
+{
+  "id": "zg-bibtex-splicing",
+  "set": "independent",
+  "repository": "dzackgarza/zotero-gui",
+  "pr": 7,
+  "commit": "df2cffb0be48f9fe9d509221fadc7a51407bf537",
+  "finding": {
+    "stableId": "ct:4b26c0db71e5ab6b608c",
+    "surface": "inline review thread",
+    "sourceUrl": "https://github.com/dzackgarza/zotero-gui/pull/7#discussion_r3448313484",
+    "exactText": "## ai-review/slop / Generated BibTeX must be well-formed — field values wrapped in braces must have braces escaped so the output is always parseable by the BibTeX parser.\n\nGenerated BibTeX must be well-formed — field values wrapped in braces must have braces escaped so the output is always parseable by the BibTeX parser.\n\n[Show more details](https://github.com/dzackgarza/zotero-gui/security/code-scanning/2)",
+    "author": "github-advanced-security[bot]",
+    "path": "resolver-plugins/isbn-lib.mjs",
+    "line": 73,
+    "state": "NEW",
+    "existingDisposition": null
+  },
+  "ownerStatement": {
+    "url": "https://github.com/dzackgarza/zotero-gui/pull/7#discussion_r3448317131"
+  },
+  "labels": {
+    "disposition": [
+      "Accepted with modified remediation"
+    ],
+    "claim": "true",
+    "fix": null
+  },
+  "governingRule": "POLICY.NO_BESPOKE_REINVENTION",
+  "ground": "The owner reply accepts the concern and names its root as hand-spliced BibTeX that a semantic library owns, not brace escaping."
+}
