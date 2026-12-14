@@ -5,6 +5,7 @@ state="${RUNNER_TEMP:?}/ai-review-ci-sage"
 docker=/usr/bin/docker
 prep="ai-review-ci-sage-prepared"
 caller="ai-review-ci-sage-caller"
+runtime_ref="docker.io/library/ai-review-ci-sage-native-runtime:prepared"
 
 copy_runtime() {
     local source=$1 destination=$2
@@ -55,10 +56,28 @@ prepare() {
     printf '%s\n' "$prep" > "$state/active"
 }
 
-pack_runtime() {
-    mksquashfs - "$1" -tar -noappend -comp zstd -Xcompression-level 3 \
-        -processors 2 -mem 256M -exit-on-error -no-progress \
-        -root-mode 0755 -root-uid 0 -root-gid 0
+containerd_runtime() {
+    local address namespace snapshotter
+    read -r address namespace snapshotter < <("$docker" info --format '{{.Containerd.Address}} {{.Containerd.Namespaces.Containers}} {{.Driver}}')
+    sudo -n test -S "$address"
+    test -n "$namespace"
+    test -n "$snapshotter"
+    sudo -n /usr/bin/ctr --address "$address" --namespace "$namespace" images "$1" --snapshotter "$snapshotter" "${@:2}"
+}
+
+mount_runtime() {
+    local ref=$1 target=$2
+    containerd_runtime mount "$ref" "$target"
+    sudo -n mount --make-private "$target"
+    sudo -n mount -o remount,bind,ro,nodev,nosuid "$target"
+    test "$(findmnt --noheadings --mountpoint "$target" --submounts --output TARGET)" = "$target"
+    local options
+    options=$(findmnt --noheadings --mountpoint "$target" --output VFS-OPTIONS)
+    [[ ",$options," == *,ro,* && ",$options," == *,nodev,* && ",$options," == *,nosuid,* ]]
+}
+
+unmount_runtime() {
+    containerd_runtime unmount --rm "$1"
 }
 
 freeze() {
@@ -80,7 +99,8 @@ freeze() {
     "$docker" exec "$prep" rm -rf /tmp/ai-review-ci-native-env
     df -h "$state" /var/lib/docker
     "$docker" system df
-    image=$("$docker" commit "$prep")
+    image=$("$docker" commit "$prep" "$runtime_ref")
+    test "$("$docker" image inspect --format '{{.Id}}' "$runtime_ref")" = "$image"
     df -h "$state" /var/lib/docker
     printf '%s\n' "$image" > "$state/image"
     marker=$(mktemp "$state/caller-home/rootfs-mount-control.XXXXXXXX")
@@ -88,30 +108,7 @@ freeze() {
     expected=$("$docker" exec "$prep" sha256sum "$python" /opt/ai-review-ci/bin/uv | cut -d' ' -f1)
     "$docker" rm -f "$prep"
     df -h "$state"
-    "$docker" run --rm -i --read-only --network none --entrypoint /bin/bash "$image" -s -- "$python" "$marker" <<'RUNTIME_ARCHIVE' | pack_runtime "$state/rootfs.sqfs"
-set -euo pipefail
-python=$1 marker=$2
-[[ "$python" == /* && "$python" == "$(readlink -f "$python")" ]]
-test ! -e "$marker"
-prefix=$(dirname "$(dirname "$python")")
-case "$prefix" in /|/home|/root|/opt|/tmp|/run|/var) exit 1 ;; esac
-paths=()
-for path in /usr /bin /lib /lib64 /etc/ld.so.cache /etc/ssl/certs /etc/pki; do
-    if [[ -e "$path" || -L "$path" ]]; then paths+=("${path#/}"); fi
-done
-case "$prefix" in /usr|/usr/*|/bin|/bin/*|/lib|/lib/*|/lib64|/lib64/*) ;; *) paths+=("${prefix#/}") ;; esac
-paths+=(opt/ai-review-ci/bin/uv)
-tar -C / -cf - "${paths[@]}"
-RUNTIME_ARCHIVE
-    du -h "$state/rootfs.sqfs"
-    df -h "$state" /var/lib/docker
-    sudo chown root:root "$state/rootfs.sqfs"
-    sudo chmod 0444 "$state/rootfs.sqfs"
-    sudo mount -t squashfs -o loop,ro,nodev,nosuid "$state/rootfs.sqfs" "$state/rootfs"
-    sudo mount --make-private "$state/rootfs"
-    test "$(findmnt --noheadings --mountpoint "$state/rootfs" --submounts --output TARGET)" = "$state/rootfs"
-    test "$(findmnt --noheadings --mountpoint "$state/rootfs" --output FSTYPE)" = squashfs
-    [[ ",$(findmnt --noheadings --mountpoint "$state/rootfs" --output VFS-OPTIONS)," == *,ro,* ]]
+    mount_runtime "$runtime_ref" "$state/rootfs"
     test ! -e "$state/rootfs$marker"
     rm "$marker"
     actual=$(sha256sum "$state/rootfs$python" "$state/rootfs/opt/ai-review-ci/bin/uv" | cut -d' ' -f1)
@@ -194,17 +191,17 @@ stop() {
         kill "$(cat "$state/broker.pid")" 2>/dev/null || true
     fi
     if [[ -f "$state/broker.log" ]]; then cat "$state/broker.log"; fi
-    if mountpoint -q "$state/rootfs"; then sudo umount "$state/rootfs"; fi
-    sudo rm -rf --one-file-system -- "$state/rootfs"
-    sudo rm -f -- "$state/rootfs.sqfs"
+    if mountpoint -q "$state/rootfs"; then unmount_runtime "$state/rootfs"; fi
+    if [[ -d "$state/rootfs" ]]; then sudo rmdir "$state/rootfs"; fi
     "$docker" rm -f "$caller" "$prep" >/dev/null 2>&1 || true
-    if [[ -f "$state/image" ]]; then "$docker" image rm "$(cat "$state/image")" >/dev/null || true; fi
+    if [[ -f "$state/image" ]]; then "$docker" image rm "$runtime_ref" >/dev/null || true; fi
 }
 
 case "${1:-}" in
     prepare) prepare "$2" ;;
     freeze) freeze ;;
-    pack-runtime) pack_runtime "$2" ;;
+    mount-runtime) mount_runtime "$2" "$3" ;;
+    unmount-runtime) unmount_runtime "$2" ;;
     run|outputs) run_step "$1" "$2" ;;
     stop) stop ;;
     *) exit 2 ;;

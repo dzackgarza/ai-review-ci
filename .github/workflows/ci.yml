@@ -73,15 +73,14 @@ jobs:
       - name: Install host isolation tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends bubblewrap squashfs-tools
-      - name: Check native runtime archive storage and content
-        timeout-minutes: 2
+          sudo apt-get install -y --no-install-recommends bubblewrap
+      - name: Check native runtime image mount and isolation
+        timeout-minutes: 5
         env:
           UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/native-host-venv
         run: |
-          command -v mksquashfs
-          command -v unsquashfs
-          uv run --locked pytest -q tests/test_sage_native_runtime_archive.py
+          command -v ctr
+          AI_REVIEW_CI_TEST_NATIVE_MOUNT=1 uv run --locked pytest -q tests/test_sage_native_runtime_mount.py
       - name: Check native host protocol and isolation controls
         timeout-minutes: 10
         env:
