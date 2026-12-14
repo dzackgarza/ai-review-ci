@@ -18,6 +18,9 @@ def test_runtime_mount_preserves_image_paths_and_excludes_caller(tmp_path: Path)
     ref = "docker.io/library/" + name + ":prepared"
     marker = tmp_path / "marker"
     marker.write_text("caller-only input")
+    caller_directory = tmp_path / "caller"
+    caller_directory.mkdir()
+    (caller_directory / "nested-marker").write_text("caller-only directory input")
     mounted = tmp_path / "rootfs"
     mounted.mkdir()
     runner = ["bash", str(ROOT / "ci/sage-native-runner.sh")]
@@ -26,12 +29,15 @@ def test_runtime_mount_preserves_image_paths_and_excludes_caller(tmp_path: Path)
         subprocess.run(
             ["docker", "run", "-d", "--name", name, "--network", "none",
              "--mount", f"type=bind,src={marker},dst=/caller-marker,readonly",
+             "--mount", f"type=bind,src={caller_directory},dst=/caller-directory,readonly",
              "busybox:1.37.0", "sleep", "86400"],
             check=True, timeout=120,
         )
         subprocess.run(
             ["docker", "exec", name, "sh", "-ec",
-             "test -f /caller-marker; mkdir -p /fixture/bin /fixture/etc; "
+             "test \"$(cat /caller-marker)\" = 'caller-only input'; "
+             "test \"$(cat /caller-directory/nested-marker)\" = 'caller-only directory input'; "
+             "mkdir -p /fixture/bin /fixture/etc; "
              "printf 'python payload' > /fixture/bin/python; chmod 755 /fixture/bin/python; "
              "ln /fixture/bin/python /fixture/bin/python-hardlink; "
              "ln -s bin /fixture/relative; ln -s /fixture/bin/python /fixture/etc/absolute; "
@@ -46,7 +52,17 @@ def test_runtime_mount_preserves_image_paths_and_excludes_caller(tmp_path: Path)
         assert (mounted / "fixture/bin/uv").read_bytes() == b"uv payload"
         assert (mounted / "fixture/relative").readlink() == Path("bin")
         assert (mounted / "fixture/etc/absolute").readlink() == Path("/fixture/bin/python")
-        assert not (mounted / "caller-marker").exists()
+        file_mountpoint = mounted / "caller-marker"
+        directory_mountpoint = mounted / "caller-directory"
+        assert not file_mountpoint.is_symlink()
+        if file_mountpoint.exists():
+            assert file_mountpoint.is_file()
+            assert file_mountpoint.read_bytes() == b""
+        assert not directory_mountpoint.is_symlink()
+        if directory_mountpoint.exists():
+            assert directory_mountpoint.is_dir()
+            assert not list(directory_mountpoint.iterdir())
+        assert not (directory_mountpoint / "nested-marker").exists()
         write = subprocess.run(
             ["sudo", "-n", "touch", str(mounted / "fixture/write-control")],
             capture_output=True, text=True, env={**env, "LC_ALL": "C"}, timeout=15,
