@@ -70,7 +70,8 @@ jobs:
         timeout-minutes: 10
         env:
           UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/native-host-venv
-        run: uv run --locked pytest -q tests/test_justfiles.py -k aislop_hatch_source_build_isolation
+          PYTHONUNBUFFERED: "1"
+        run: uv run --locked pytest -vv --durations=8 -o faulthandler_timeout=90 tests/test_justfiles.py -k aislop_hatch_source_build_isolation
       - name: Prepare the Sage image
         run: bash ci/sage-native-runner.sh prepare "$GITHUB_WORKSPACE"
       - name: Install QC commands
