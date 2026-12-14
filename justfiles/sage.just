@@ -762,7 +762,7 @@ _sage-mypy:
 		if [ -n "${UV_LOCKED+x}" ]; then lock_env+=("UV_LOCKED=$UV_LOCKED"); fi
 		if [ -n "${UV_FROZEN+x}" ]; then lock_env+=("UV_FROZEN=$UV_FROZEN"); fi
 		run_in_sage env "UV_PROJECT_ENVIRONMENT=$mypy_env" "${lock_env[@]}" \
-			uv sync --project "$(pwd -P)" --python "$native_sage_python" "${typing_group_args[@]}"
+			uv sync --project "$(pwd -P)" --python "$native_sage_python" --no-editable "${typing_group_args[@]}"
 	fi
 	run_in_sage bash "{{artifacts}}/scripts/qc-python-environment.sh" tools "$mypy_env/bin/python" mypy \
 		"sage-mypy-category-plugin @ git+https://github.com/dzackgarza/sagemath-mypy-plugin@main"
