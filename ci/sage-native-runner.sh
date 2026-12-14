@@ -53,6 +53,12 @@ prepare() {
     printf '%s\n' "$prep" > "$state/active"
 }
 
+pack_runtime() {
+    mksquashfs - "$1" -tar -noappend -comp zstd -Xcompression-level 3 \
+        -processors 2 -mem 256M -exit-on-error -no-progress \
+        -root-mode 0755 -root-uid 0 -root-gid 0
+}
+
 freeze() {
     if command -v bun >/dev/null; then
         copy_runtime "$(realpath "$(command -v bun)")" /opt/ai-review-ci/bin/bun
@@ -74,7 +80,10 @@ freeze() {
     printf '%s\n' "$image" > "$state/image"
     marker=$(mktemp "$state/caller-home/rootfs-mount-control.XXXXXXXX")
     "$docker" exec "$prep" test -f "$marker"
-    "$docker" run --rm -i --read-only --network none --entrypoint /bin/bash "$image" -s -- "$python" "$marker" <<'RUNTIME_ARCHIVE' | sudo tar --numeric-owner -xpf - -C "$state/rootfs"
+    expected=$("$docker" exec "$prep" sha256sum "$python" /opt/ai-review-ci/bin/uv | cut -d' ' -f1)
+    "$docker" rm -f "$prep"
+    df -h "$state"
+    "$docker" run --rm -i --read-only --network none --entrypoint /bin/bash "$image" -s -- "$python" "$marker" <<'RUNTIME_ARCHIVE' | pack_runtime "$state/rootfs.sqfs"
 set -euo pipefail
 python=$1 marker=$2
 [[ "$python" == /* && "$python" == "$(readlink -f "$python")" ]]
@@ -89,16 +98,18 @@ case "$prefix" in /usr|/usr/*|/bin|/bin/*|/lib|/lib/*|/lib64|/lib64/*) ;; *) pat
 paths+=(opt/ai-review-ci/bin/uv)
 tar -C / -cf - "${paths[@]}"
 RUNTIME_ARCHIVE
+    sudo chown root:root "$state/rootfs.sqfs"
+    sudo chmod 0444 "$state/rootfs.sqfs"
+    sudo mount -t squashfs -o loop,ro,nodev,nosuid "$state/rootfs.sqfs" "$state/rootfs"
+    sudo mount --make-private "$state/rootfs"
+    test "$(findmnt --noheadings --mountpoint "$state/rootfs" --submounts --output TARGET)" = "$state/rootfs"
+    test "$(findmnt --noheadings --mountpoint "$state/rootfs" --output FSTYPE)" = squashfs
+    [[ ",$(findmnt --noheadings --mountpoint "$state/rootfs" --output VFS-OPTIONS)," == *,ro,* ]]
     test ! -e "$state/rootfs$marker"
     rm "$marker"
-    expected=$("$docker" exec "$prep" sha256sum "$python" /opt/ai-review-ci/bin/uv | cut -d' ' -f1)
     actual=$(sha256sum "$state/rootfs$python" "$state/rootfs/opt/ai-review-ci/bin/uv" | cut -d' ' -f1)
     test "$expected" = "$actual"
-    sudo mount --bind "$state/rootfs" "$state/rootfs"
-    sudo mount --make-private "$state/rootfs"
-    sudo mount -o remount,bind,ro "$state/rootfs"
-    test "$(findmnt --noheadings --mountpoint "$state/rootfs" --submounts --output TARGET)" = "$state/rootfs"
-    [[ ",$(findmnt --noheadings --mountpoint "$state/rootfs" --output VFS-OPTIONS)," == *,ro,* ]]
+    df -h "$state"
     "$docker" create --name "$caller" --entrypoint /bin/bash \
         --mount "type=bind,src=$GITHUB_WORKSPACE,dst=$GITHUB_WORKSPACE" \
         --mount "type=bind,src=$state/caller-home,dst=$state/caller-home" \
@@ -178,6 +189,7 @@ stop() {
     if [[ -f "$state/broker.log" ]]; then cat "$state/broker.log"; fi
     if mountpoint -q "$state/rootfs"; then sudo umount "$state/rootfs"; fi
     sudo rm -rf --one-file-system -- "$state/rootfs"
+    sudo rm -f -- "$state/rootfs.sqfs"
     "$docker" rm -f "$caller" "$prep" >/dev/null 2>&1 || true
     if [[ -f "$state/image" ]]; then "$docker" image rm "$(cat "$state/image")" >/dev/null || true; fi
 }
@@ -185,6 +197,7 @@ stop() {
 case "${1:-}" in
     prepare) prepare "$2" ;;
     freeze) freeze ;;
+    pack-runtime) pack_runtime "$2" ;;
     run|outputs) run_step "$1" "$2" ;;
     stop) stop ;;
     *) exit 2 ;;
