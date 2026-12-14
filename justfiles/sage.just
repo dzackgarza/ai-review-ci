@@ -751,18 +751,25 @@ _sage-mypy:
 	}
 	native_sage_python="$("$sage_python" -c 'import sys; print(sys.executable)')"
 	run_in_sage uv venv --quiet --allow-existing --python "$native_sage_python" "$mypy_env"
+	typing_groups_output="$(uv run --no-project python "{{artifacts}}/scripts/python_qc_metadata.py" dependency-group-names .)"
+	if [ -n "$typing_groups_output" ]; then
+		typing_group_args=()
+		mapfile -t typing_groups <<<"$typing_groups_output"
+		for group in "${typing_groups[@]}"; do
+			typing_group_args+=(--only-group "$group")
+		done
+		lock_env=()
+		if [ -n "${UV_LOCKED+x}" ]; then lock_env+=("UV_LOCKED=$UV_LOCKED"); fi
+		if [ -n "${UV_FROZEN+x}" ]; then lock_env+=("UV_FROZEN=$UV_FROZEN"); fi
+		run_in_sage env "UV_PROJECT_ENVIRONMENT=$mypy_env" "${lock_env[@]}" \
+			uv sync --project "$(pwd -P)" --python "$native_sage_python" "${typing_group_args[@]}"
+	fi
+	run_in_sage bash "{{artifacts}}/scripts/qc-python-environment.sh" tools "$mypy_env/bin/python" mypy \
+		"sage-mypy-category-plugin @ git+https://github.com/dzackgarza/sagemath-mypy-plugin@main"
 	sage_site="$("$sage_python" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
 	overlay_site="$(run_in_sage "$mypy_env/bin/python" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
 	"$sage_python" -c 'import sys; print("import site; site.addsitedir(" + repr(sys.argv[1]) + ")")' \
 		"$sage_site" >"$overlay_site/zz-sage-environment.pth"
-	typing_requirements=()
-	typing_requirements_output="$(uv run --no-project python "{{artifacts}}/scripts/python_qc_metadata.py" dependency-group-requirements .)"
-	if [ -n "$typing_requirements_output" ]; then
-		mapfile -t typing_requirements <<<"$typing_requirements_output"
-	fi
-	run_in_sage uv pip install --quiet --python "$mypy_env/bin/python" mypy \
-		"sage-mypy-category-plugin @ git+https://github.com/dzackgarza/sagemath-mypy-plugin@main" \
-		"${typing_requirements[@]}"
 	if [ -n "${sage_preparse_dir:-}" ]; then
 		python_discovery="$mypy_env/python-discovery"
 		printf '#!/usr/bin/env bash\nexport PYTHONPATH=%q\nexec %q "$@"\n' "$original_pythonpath" "$mypy_env/bin/python" > "$python_discovery"

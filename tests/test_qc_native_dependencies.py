@@ -4,49 +4,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.qc_native_workspace import native_dependency_workspace, write_package
 from tests.test_justfiles import ROOT, run_just
-
-
-def write_package(path: Path, name: str, extra_metadata: str = "") -> None:
-    package = path / name.replace("-", "_")
-    package.mkdir(parents=True)
-    (package / "__init__.py").write_text('VALUE: str = "locked local source"\n')
-    (package / "py.typed").touch()
-    (path / "pyproject.toml").write_text(
-        f'[project]\nname = "{name}"\nversion = "1.2"\nrequires-python = ">=3.11"\n'
-        + extra_metadata
-        + '\n[build-system]\nrequires = ["setuptools"]\nbuild-backend = "setuptools.build_meta"\n'
-    )
-
-
-def native_dependency_workspace(project: Path) -> bytes:
-    write_package(
-        project,
-        "qc-native-root",
-        '\n[dependency-groups]\n'
-        'base = ["qc-child[check]>=1,<2", "qc-forbidden; python_version < \'0\'"]\n'
-        'dev = [{include-group = "base"}]\n'
-        '\n[tool.uv.sources]\n'
-        'qc-child = { workspace = true }\n'
-        'qc-forbidden = { workspace = true }\n'
-        'qc-local-proof = { path = "vendor/proof" }\n'
-        '\n[tool.uv.workspace]\nmembers = ["packages/*"]\nexclude = ["packages/excluded"]\n'
-        '\n[tool.setuptools]\npackages = ["qc_native_root"]\n'
-        '\n[tool.pytest.ini_options]\nmarkers = ["gh_boundary: dependency boundary"]\n',
-    )
-    write_package(
-        project / "packages" / "child",
-        "qc-child",
-        '\n[project.optional-dependencies]\ncheck = ["qc-local-proof==1.2"]\n',
-    )
-    write_package(project / "packages" / "forbidden", "qc-forbidden")
-    write_package(project / "vendor" / "proof", "qc-local-proof")
-    (project / "packages" / "excluded").mkdir()
-    result = subprocess.run(
-        ["uv", "lock", "--no-build"], cwd=project, capture_output=True, text=True, check=False
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    return (project / "uv.lock").read_bytes()
 
 
 @pytest.mark.parametrize("recipe", ["_pytest", "test-gh-boundary", "_pytest_with_coverage"])
@@ -79,3 +38,30 @@ def test_python_qc_uses_locked_workspace_dependencies(tmp_path: Path, recipe: st
     if recipe == "_pytest_with_coverage":
         assert "Coverage XML report:" in output
         assert len(list((tmp_path / "cache").glob("quality-control/coverage/*/coverage.xml"))) == 1
+
+def test_central_tool_cannot_replace_locked_dependency(tmp_path: Path) -> None:
+    project = tmp_path / "consumer"
+    lock = native_dependency_workspace(project)
+    tool = tmp_path / "tool"
+    write_package(tool, "qc-conflicting-tool", 'dependencies = ["qc-child==1.3"]\n')
+    result = subprocess.run(
+        ["bash", str(ROOT / "tool-artifacts/scripts/qc-python-environment.sh"), "project", str(tool)],
+        cwd=project,
+        env=os.environ | {"UV_LOCKED": "1"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "qc-child" in result.stderr and "1.3" in result.stderr, result.stderr
+    assert (project / "uv.lock").read_bytes() == lock
+    selected = subprocess.check_output(
+        [
+            str(project / ".venv/bin/python"), "-c",
+            "from importlib.metadata import version; from importlib.util import find_spec; "
+            "assert find_spec('qc_conflicting_tool') is None; print(version('qc-child'))",
+        ],
+        cwd=project,
+        text=True,
+    )
+    assert selected.strip() == "1.2"
