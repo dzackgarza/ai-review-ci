@@ -2852,7 +2852,8 @@ def test_aislop_hatch_source_build_isolation(tmp_path: pathlib.Path) -> None:
     assert not outside.exists()
 
 
-def test_aislop_hatch_nested_source_build_constraints(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("constraint_source", ["external", "manifest"])
+def test_aislop_hatch_nested_source_build_constraints(tmp_path: pathlib.Path, constraint_source: str) -> None:
     wheels = tmp_path / "wheels"
     wheels.mkdir()
     for version in ("1.0", "2.0"):
@@ -2894,10 +2895,20 @@ def test_aislop_hatch_nested_source_build_constraints(tmp_path: pathlib.Path) ->
         '        build_data["force_include"][self.root + "/pyproject.toml"] = f"hook-marker-{VALUE}.toml"\n'
     )
     env = {name: value for name, value in os.environ.items() if not name.startswith("HATCH_BUILD_")}
-    env |= {"UV_BUILD_CONSTRAINT": str(constraints), "UV_FIND_LINKS": str(wheels), "UV_PYTHON_DOWNLOADS": "never"}
+    env.pop("UV_BUILD_CONSTRAINT", None)
+    env |= {"UV_FIND_LINKS": str(wheels), "UV_PYTHON_DOWNLOADS": "never"}
+    manifest = project / "pyproject.toml"
+    manifest_text = manifest.read_text()
+    if constraint_source == "external":
+        env["UV_BUILD_CONSTRAINT"] = str(constraints)
     source = {path.name: path.read_bytes() for path in project.iterdir() if path.is_file()}
     for selected_version in ("1.0", "2.0"):
-        constraints.write_text(f"qc-nested-build-selector=={selected_version}\n")
+        constraint = f"qc-nested-build-selector=={selected_version}"
+        if constraint_source == "external":
+            constraints.write_text(constraint + "\n")
+        else:
+            manifest.write_text(manifest_text + f"[tool.uv]\nbuild-constraint-dependencies = [{json.dumps(constraint)}]\n")
+            source[manifest.name] = manifest.read_bytes()
         dist = tmp_path / f"dist-{selected_version}"
         build = subprocess.run(
             ["uv", "build", "--no-cache", "--wheel", "--out-dir", str(dist)],
