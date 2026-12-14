@@ -2852,6 +2852,75 @@ def test_aislop_hatch_source_build_isolation(tmp_path: pathlib.Path) -> None:
     assert not outside.exists()
 
 
+def test_aislop_hatch_nested_source_build_constraints(tmp_path: pathlib.Path) -> None:
+    wheels = tmp_path / "wheels"
+    wheels.mkdir()
+    for version in ("1.0", "2.0"):
+        _aislop_fixture_wheel(wheels, "qc-nested-build-selector", "qc_nested_build_selector", version=version)
+    constraints = tmp_path / "build-constraints.txt"
+    helper = tmp_path / "helper"
+    helper.mkdir()
+    (helper / "base.py").write_text("VALUE = 7\n")
+    (helper / "payload.py").write_text("VALUE = 7\n")
+    (helper / "pyproject.toml").write_text(
+        '[project]\nname = "qc-nested-source-helper"\nversion = "1.0"\n'
+        '[build-system]\nrequires = ["hatchling>=1.27,<2", "qc-nested-build-selector"]\nbuild-backend = "hatchling.build"\n'
+        '[tool.hatch.build.targets.wheel]\nonly-include = ["base.py"]\n'
+        '[tool.hatch.build.hooks.custom]\n'
+    )
+    (helper / "hatch_build.py").write_text(
+        'from importlib.metadata import version\n'
+        'from hatchling.builders.hooks.plugin.interface import BuildHookInterface\n'
+        'class CustomBuildHook(BuildHookInterface):\n'
+        '    def initialize(self, version_name, build_data):\n'
+        '        suffix = {"1.0": "v1", "2.0": "v2"}[version("qc-nested-build-selector")]\n'
+        '        build_data["force_include"][self.root + "/payload.py"] = f"qc_nested_{suffix}.py"\n'
+    )
+    project = tmp_path / "consumer"
+    project.mkdir()
+    (project / "consumer.py").write_text("VALUE = 7\n")
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "consumer"\nversion = "0.1.0"\n'
+        '[build-system]\nrequires = ["hatchling>=1.27,<2", "qc-nested-source-helper"]\nbuild-backend = "hatchling.build"\n'
+        '[tool.hatch.build.targets.wheel]\nonly-include = ["consumer.py"]\n'
+        '[tool.hatch.build.hooks.custom]\n'
+        f'[tool.uv.sources]\nqc-nested-source-helper = {{ path = {json.dumps(str(helper))} }}\n'
+    )
+    (project / "hatch_build.py").write_text(
+        'from hatchling.builders.hooks.plugin.interface import BuildHookInterface\n'
+        'class CustomBuildHook(BuildHookInterface):\n'
+        '    def initialize(self, version, build_data):\n'
+        '        from qc_nested_v1 import VALUE\n'
+        '        build_data["force_include"][self.root + "/pyproject.toml"] = f"hook-marker-{VALUE}.toml"\n'
+    )
+    env = {name: value for name, value in os.environ.items() if not name.startswith("HATCH_BUILD_")}
+    env |= {"UV_BUILD_CONSTRAINT": str(constraints), "UV_FIND_LINKS": str(wheels), "UV_PYTHON_DOWNLOADS": "never"}
+    source = {path.name: path.read_bytes() for path in project.iterdir() if path.is_file()}
+    for selected_version in ("1.0", "2.0"):
+        constraints.write_text(f"qc-nested-build-selector=={selected_version}\n")
+        dist = tmp_path / f"dist-{selected_version}"
+        build = subprocess.run(
+            ["uv", "build", "--no-cache", "--wheel", "--out-dir", str(dist)],
+            cwd=project, env=env, capture_output=True, text=True, check=False,
+        )
+        if selected_version == "1.0":
+            assert build.returncode == 0, build.stdout + build.stderr
+            with zipfile.ZipFile(next(dist.glob("*.whl"))) as archive:
+                assert "hook-marker-7.toml" in archive.namelist()
+        else:
+            assert build.returncode != 0
+            assert "No module named 'qc_nested_v1'" in build.stdout + build.stderr
+        result = run_just(ROOT / "justfiles" / "shared.just", project, "_aislop", env=env | {"QC_TIER": "ambient", "DIFF_COVER_BASE": ""})
+        output = result.stdout + result.stderr
+        if selected_version == "1.0":
+            assert result.returncode == 0, output
+            assert "import qc_nested_v1 owned by directly declared distribution(s): qc-nested-source-helper" in output
+        else:
+            assert result.returncode != 0, output
+            assert 'Imports "qc_nested_v1"' in output
+        assert {name: (project / name).read_bytes() for name in source} == source
+
+
 def test_aislop_hatch_shared_hook_requires_each_manifest(tmp_path: pathlib.Path) -> None:
     project = tmp_path / "consumer"
     nested = project / "nested"
