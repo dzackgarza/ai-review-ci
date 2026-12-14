@@ -72,16 +72,17 @@ jobs:
           UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/native-host-venv
         run: uv run --locked pytest -q tests/test_justfiles.py -k aislop_hatch_source_build_isolation
       - name: Prepare the Sage image
-        id: sage-prepared
         run: bash ci/sage-native-runner.sh prepare "$GITHUB_WORKSPACE"
       - name: Install QC commands
-        shell: ${{ steps.sage-prepared.outputs.shell }}
         timeout-minutes: 5
-        run: just -f "$HOME/ai-review-ci/ci/runner.just" setup-infra
+        run: |
+          "$RUNNER_TEMP/ai-review-ci-sage/runner" run /dev/stdin <<'SAGE_STEP'
+          just -f "$HOME/ai-review-ci/ci/runner.just" setup-infra
+          SAGE_STEP
       - name: Check QC package provisioning in the Sage container
         timeout-minutes: 6
-        shell: ${{ steps.sage-prepared.outputs.shell }}
         run: |
+          "$RUNNER_TEMP/ai-review-ci-sage/runner" run /dev/stdin <<'SAGE_STEP'
           set -euo pipefail
           test "$(id -u)" -eq 0
           uv run --no-project --python 3.14 --with pyyaml==6.0.3 python - <<'PYTHON'
@@ -96,6 +97,7 @@ jobs:
           for package in sudo pandoc ripgrep unzip jq gh bubblewrap; do
             test "$(dpkg-query -W -f='${db:Status-Status}' "$package")" = installed
           done
+          SAGE_STEP
       - name: Install node in the Sage boundary container
         uses: actions/setup-node@v4
         with:
@@ -103,21 +105,31 @@ jobs:
       - name: Start the isolated native build broker and Sage caller
         run: '"$RUNNER_TEMP/ai-review-ci-sage/runner" freeze'
       - name: Trust the CI checkout
-        shell: ${{ steps.sage-prepared.outputs.shell }}
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+        run: |
+          "$RUNNER_TEMP/ai-review-ci-sage/runner" run /dev/stdin <<'SAGE_STEP'
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          SAGE_STEP
       - name: Check installed focused test commands
-        shell: ${{ steps.sage-prepared.outputs.shell }}
-        run: ai-test-focus --runner pytest --file tests/test_local_check_scope.py --case 'test_hook_reports_checked_and_unexamined_candidates[cli-staged]'
+        run: |
+          "$RUNNER_TEMP/ai-review-ci-sage/runner" run /dev/stdin <<'SAGE_STEP'
+          ai-test-focus --runner pytest --file tests/test_local_check_scope.py --case 'test_hook_reports_checked_and_unexamined_candidates[cli-staged]'
+          SAGE_STEP
       - name: Check Hatch source build isolation in the Sage container
         timeout-minutes: 15
-        shell: ${{ steps.sage-prepared.outputs.shell }}
-        run: uv run --locked pytest -q tests/sage_native_build_boundary.py
+        run: |
+          "$RUNNER_TEMP/ai-review-ci-sage/runner" run /dev/stdin <<'SAGE_STEP'
+          uv run --locked pytest -q tests/sage_native_build_boundary.py
+          SAGE_STEP
       - name: Install coverage in the Sage interpreter
-        shell: ${{ steps.sage-prepared.outputs.shell }}
-        run: uv pip install --python "$(sage -c 'import sys; print(sys.executable)')" coverage
+        run: |
+          "$RUNNER_TEMP/ai-review-ci-sage/runner" run /dev/stdin <<'SAGE_STEP'
+          uv pip install --python "$(sage -c 'import sys; print(sys.executable)')" coverage
+          SAGE_STEP
       - name: Check real Sage syntax gates
-        shell: ${{ steps.sage-prepared.outputs.shell }}
-        run: uv run --no-project --python 3.14 --with pytest==9.1.1 python -m pytest -q tests/test_sage_local_check.py -m sage_boundary
+        run: |
+          "$RUNNER_TEMP/ai-review-ci-sage/runner" run /dev/stdin <<'SAGE_STEP'
+          uv run --no-project --python 3.14 --with pytest==9.1.1 python -m pytest -q tests/test_sage_local_check.py -m sage_boundary
+          SAGE_STEP
       - name: Dispose the Sage caller and native build broker
         if: always()
         run: |

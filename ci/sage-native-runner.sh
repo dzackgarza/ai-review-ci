@@ -51,8 +51,6 @@ prepare() {
     fi
     "$docker" exec "$prep" python -c 'import sys; assert sys.version_info[:2] == (3, 14)'
     printf '%s\n' "$prep" > "$state/active"
-    printf 'shell=%s/runner run {0}\noutput_shell=%s/runner outputs {0}\nhome=%s/caller-home\n' \
-        "$state" "$state" "$state" >> "$GITHUB_OUTPUT"
 }
 
 freeze() {
