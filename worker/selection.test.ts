@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { main } from "./itree-worker"
@@ -19,11 +19,19 @@ afterAll(() => {
 
 test("an empty itree queue exits 0 and records the empty selection", async () => {
   const artifacts = join(root, "empty-artifacts")
+  const repo = "dzackgarza/pandoc-config"
+  const fixture = Bun.spawnSync(["gh", "api", `repos/${repo}`, "--jq", ".archived"])
+  expect(fixture.exitCode).toBe(0)
+  expect(fixture.stdout.toString().trim()).toBe("true")
 
-  const status = await main(["--repo", "dzackgarza/pandoc-config", "--target", work, "--artifact-dir", artifacts])
+  const status = await main(["--repo", repo, "--target", work, "--artifact-dir", artifacts])
 
   expect(status).toBe(0)
   expect(JSON.parse(readFileSync(join(artifacts, "selected-issue.json"), "utf8"))).toEqual({ kind: "empty" })
+  expect(readFileSync(join(artifacts, "summary.md"), "utf8")).toContain(`No ready work unit in ${repo}.`)
+  expect(readdirSync(artifacts).sort()).toEqual(["selected-issue.json", "summary.md"])
+  expect(Bun.spawnSync(["git", "-C", work, "symbolic-ref", "HEAD"]).stdout.toString().trim()).toBe("refs/heads/main")
+  expect(Bun.spawnSync(["git", "-C", work, "status", "--porcelain"]).stdout.toString()).toBe("")
 }, 55_000)
 
 test("a failed itree lookup fails the runner recipe and publishes its crash summary", () => {
