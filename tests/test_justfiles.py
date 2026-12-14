@@ -43,10 +43,15 @@ def run_just(
     bridge_directory: pathlib.Path | None = None,
     bridge_readonly: bool = True,
 ) -> subprocess.CompletedProcess[str]:
-    prefix = [] if bridge_directory is None else [
-        "bwrap", "--bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/run",
-        "--ro-bind" if bridge_readonly else "--bind", str(bridge_directory), "/run/ai-review-ci", "--",
-    ]
+    prefix = []
+    if bridge_directory is not None:
+        prefix = ["bwrap", "--bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/run"]
+        resolver = pathlib.Path("/etc/resolv.conf").resolve(strict=True)
+        if resolver.is_relative_to("/run"):
+            prefix.extend(["--ro-bind", str(resolver), str(resolver)])
+        prefix.extend([
+            "--ro-bind" if bridge_readonly else "--bind", str(bridge_directory), "/run/ai-review-ci", "--",
+        ])
     return subprocess.run(
         [
             *prefix, "just",
