@@ -67,23 +67,38 @@ freeze() {
         copy_runtime "$rust_prefix" /opt/ai-review-ci/rust
         "$docker" exec "$prep" bash -c 'for exe in cargo rustc rustdoc rustfmt clippy-driver cargo-clippy cargo-fmt; do if [ -x "/opt/ai-review-ci/rust/bin/$exe" ]; then ln -sf "/opt/ai-review-ci/rust/bin/$exe" "/opt/ai-review-ci/bin/$exe"; fi; done'
     fi
-    local python image prep_pid marker
+    local python image marker expected actual
     python=$("$docker" exec "$prep" bash -ec 'uv venv --no-project --no-config --python 3.14 /tmp/ai-review-ci-native-env >&2; readlink -f /tmp/ai-review-ci-native-env/bin/python')
     "$docker" exec "$prep" rm -rf /tmp/ai-review-ci-native-env
     image=$("$docker" commit "$prep")
     printf '%s\n' "$image" > "$state/image"
-    prep_pid=$("$docker" inspect --format '{{.State.Pid}}' "$prep")
-    [[ "$prep_pid" =~ ^[1-9][0-9]*$ ]]
-    sudo mount --no-canonicalize --bind "/proc/$prep_pid/root" "$state/rootfs"
-    sudo mount --make-private "$state/rootfs"
-    sudo mount -o remount,bind,ro "$state/rootfs"
-    test "$(sudo stat -Lc '%d:%i' "/proc/$prep_pid/root")" = "$(stat -Lc '%d:%i' "$state/rootfs")"
-    test "$(findmnt --noheadings --mountpoint "$state/rootfs" --submounts --output TARGET)" = "$state/rootfs"
-    [[ ",$(findmnt --noheadings --mountpoint "$state/rootfs" --output VFS-OPTIONS)," == *,ro,* ]]
     marker=$(mktemp "$state/caller-home/rootfs-mount-control.XXXXXXXX")
-    sudo test -f "/proc/$prep_pid/root$marker"
+    "$docker" exec "$prep" test -f "$marker"
+    "$docker" run --rm -i --read-only --network none --entrypoint /bin/bash "$image" -s -- "$python" "$marker" <<'RUNTIME_ARCHIVE' | sudo tar --numeric-owner -xpf - -C "$state/rootfs"
+set -euo pipefail
+python=$1 marker=$2
+[[ "$python" == /* && "$python" == "$(readlink -f "$python")" ]]
+test ! -e "$marker"
+prefix=$(dirname "$(dirname "$python")")
+case "$prefix" in /|/home|/root|/opt|/tmp|/run|/var) exit 1 ;; esac
+paths=()
+for path in /usr /bin /lib /lib64 /etc/ld.so.cache /etc/ssl/certs /etc/pki; do
+    if [[ -e "$path" || -L "$path" ]]; then paths+=("${path#/}"); fi
+done
+case "$prefix" in /usr|/usr/*|/bin|/bin/*|/lib|/lib/*|/lib64|/lib64/*) ;; *) paths+=("${prefix#/}") ;; esac
+paths+=(opt/ai-review-ci/bin/uv)
+tar -C / -cf - "${paths[@]}"
+RUNTIME_ARCHIVE
     test ! -e "$state/rootfs$marker"
     rm "$marker"
+    expected=$("$docker" exec "$prep" sha256sum "$python" /opt/ai-review-ci/bin/uv | cut -d' ' -f1)
+    actual=$(sha256sum "$state/rootfs$python" "$state/rootfs/opt/ai-review-ci/bin/uv" | cut -d' ' -f1)
+    test "$expected" = "$actual"
+    sudo mount --bind "$state/rootfs" "$state/rootfs"
+    sudo mount --make-private "$state/rootfs"
+    sudo mount -o remount,bind,ro "$state/rootfs"
+    test "$(findmnt --noheadings --mountpoint "$state/rootfs" --submounts --output TARGET)" = "$state/rootfs"
+    [[ ",$(findmnt --noheadings --mountpoint "$state/rootfs" --output VFS-OPTIONS)," == *,ro,* ]]
     "$docker" create --name "$caller" --entrypoint /bin/bash \
         --mount "type=bind,src=$GITHUB_WORKSPACE,dst=$GITHUB_WORKSPACE" \
         --mount "type=bind,src=$state/caller-home,dst=$state/caller-home" \
@@ -162,6 +177,7 @@ stop() {
     fi
     if [[ -f "$state/broker.log" ]]; then cat "$state/broker.log"; fi
     if mountpoint -q "$state/rootfs"; then sudo umount "$state/rootfs"; fi
+    sudo rm -rf --one-file-system -- "$state/rootfs"
     "$docker" rm -f "$caller" "$prep" >/dev/null 2>&1 || true
     if [[ -f "$state/image" ]]; then "$docker" image rm "$(cat "$state/image")" >/dev/null || true; fi
 }
