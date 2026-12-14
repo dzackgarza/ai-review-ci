@@ -397,7 +397,7 @@ def _build_probe(
         python = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         command = ["uv", "pip", "install", "--python", str(python), "--no-editable", "--project", str(manifest.parent), "-r", str(config)]
         for constraint in shlex.split(os.environ.get("UV_BUILD_CONSTRAINT", "")):
-            command.extend(["--constraints", constraint])
+            command.extend(["--constraints", constraint, "--build-constraints", constraint])
         workspace = Path(_command_output(["uv", "workspace", "dir"], manifest.parent).strip())
         uv_config = tomllib.loads((workspace / "pyproject.toml").read_text(encoding="utf-8")).get("tool", {}).get("uv", {})
         configured_constraints = uv_config.get("build-constraint-dependencies", [])
