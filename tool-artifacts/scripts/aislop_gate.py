@@ -262,19 +262,22 @@ def _isolated_build_python(python: Path, probe: str, arguments: list[str], sourc
     return [*command, str(python), "-I", "-c", probe, *arguments]
 
 
-def _local_build_path(value: str, directory: Path) -> Path | None:
+def _local_build_path(value: str, directory: Path, *, resolve: bool = True) -> Path | None:
     parsed = urlparse(value)
     if parsed.scheme == "file" and not parsed.netloc:
-        return Path(unquote(parsed.path)).resolve()
-    if not parsed.scheme:
-        return (directory / value).resolve()
-    return None
+        path = Path(unquote(parsed.path))
+    elif not parsed.scheme:
+        path = directory / value
+    else:
+        return None
+    return path.resolve() if resolve else path.absolute()
 
 
 def _build_install_inputs(
     manifest: Path, workspace: Path, active: list[Requirement], sources: dict[str, Any]
-) -> dict[Path, str]:
+) -> tuple[dict[Path, str], dict[Path, Path]]:
     paths = {}
+    constraint_aliases = {}
     for requirement in active:
         if requirement.url is not None:
             path = _local_build_path(requirement.url, manifest.parent)
@@ -297,10 +300,13 @@ def _build_install_inputs(
                 paths[path] = "index"
     for name in ("UV_FIND_LINKS", "UV_BUILD_CONSTRAINT"):
         for value in shlex.split(os.environ.get(name, "")):
-            path = _local_build_path(value, manifest.parent)
-            if path is not None:
+            logical = _local_build_path(value, manifest.parent, resolve=False)
+            if logical is not None:
+                path = logical.resolve()
                 paths[path] = "constraint" if name == "UV_BUILD_CONSTRAINT" else "index"
-    return {path: kind for path, kind in paths.items() if not path.is_relative_to(workspace)}
+                if name == "UV_BUILD_CONSTRAINT" and logical != path and not logical.is_relative_to(workspace):
+                    constraint_aliases[logical] = path
+    return {path: kind for path, kind in paths.items() if not path.is_relative_to(workspace)}, constraint_aliases
 
 
 def _package_artifact(path: Path) -> bool:
@@ -325,7 +331,9 @@ def _build_input_mount(path: Path, kind: str, scratch: Path, workspace: Path, of
         raise ValueError(f"Build input would expose an ambient directory: {path}")
     if path.is_file():
         if kind == "constraint" or _package_artifact(path) or (kind == "index" and path.suffix == ".html"):
-            return ["--ro-bind", str(path), str(path)]
+            copy = scratch / f"input-{offset}"
+            shutil.copy2(path, copy)
+            return ["--ro-bind", str(copy), str(path)]
         raise ValueError(f"Build input is not a package artifact: {path}")
     if not path.is_dir() or kind == "constraint":
         raise ValueError(f"Invalid local build input: {path}")
@@ -355,9 +363,12 @@ def _isolated_build_install(
     for path in (Path("/etc/resolv.conf"), Path("/etc/hosts"), Path("/etc/ssl/certs"), Path("/etc/pki"), uv):
         if path.exists():
             command.extend(["--ro-bind", str(path.resolve()), str(path)])
-    for path, kind in sorted(_build_install_inputs(manifest, workspace, active, sources).items()):
+    inputs, constraint_aliases = _build_install_inputs(manifest, workspace, active, sources)
+    for path, kind in sorted(inputs.items()):
         command.extend(_build_input_mount(path, kind, scratch, workspace, len(command)))
     command.extend(["--bind", str(scratch), str(scratch), "--bind", str(snapshot), str(workspace)])
+    for alias, target in sorted(constraint_aliases.items()):
+        command.extend(["--symlink", str(target), str(alias)])
     index_environment = {"UV_INDEX", "UV_DEFAULT_INDEX", "UV_INDEX_URL", "UV_EXTRA_INDEX_URL", "UV_FIND_LINKS"}
     for name, value in os.environ.items():
         if name in index_environment:
