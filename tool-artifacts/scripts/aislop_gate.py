@@ -23,6 +23,8 @@ import tomli_w
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
+from aislop_build_snapshot import CapturedInput, EXCLUDED_DIRECTORIES as _PROBE_EXCLUDED_DIRECTORIES, content_digest, package_artifact
+
 
 def _relative_path(path_value: str, root: Path) -> str:
     path = Path(path_value)
@@ -93,9 +95,6 @@ def _dependency_manifest(path: Path, root: Path) -> Path | None:
             break
         directory = directory.parent
     return None
-
-
-_PROBE_EXCLUDED_DIRECTORIES = {".git", ".venv", "node_modules", ".qc-triage", "__pycache__", ".ruff_cache", ".pytest_cache", ".mypy_cache"}
 
 
 def _active_custom_hook_paths(manifest: Path, metadata: dict[str, Any]) -> set[Path]:
@@ -188,14 +187,7 @@ def _import_environments(path: Path, manifest: Path, root: Path) -> tuple[tuple[
     uv_config = metadata.get("tool", {}).get("uv", {})
     sources = _uv_build_sources(manifest, uv_config)
     try:
-        with tempfile.TemporaryDirectory(prefix="aislop-hatch-") as directory:
-            scratch = Path(directory)
-            snapshot = scratch / "source"
-            shutil.copytree(root, snapshot, symlinks=True, ignore=shutil.ignore_patterns(*_PROBE_EXCLUDED_DIRECTORIES))
-            _snapshot_git_context(root, snapshot)
-            output = scratch / "environments.json"
-            _build_probe(manifest, active, sources, _HATCH_BUILD_ENVIRONMENTS, [str(manifest.parent), str(path), str(output)], source=(root, snapshot))
-            environments = json.loads(output.read_text(encoding="utf-8"))
+        environments = json.loads(_build_probe(manifest, active, sources, "environments", source=(root, path)))
     except (OSError, ValueError, TypeError, AttributeError, subprocess.TimeoutExpired) as exc:
         raise SystemExit(f"ERROR: could not establish Hatch build requirements in {manifest}: {exc}") from exc
     return tuple(dict.fromkeys(tuple(sorted(set(declared) | set(requirements))) for requirements in environments)) or (None,)
@@ -309,64 +301,45 @@ def _build_install_inputs(
     return {path: kind for path, kind in paths.items() if not path.is_relative_to(workspace)}, constraint_aliases
 
 
-def _package_artifact(path: Path) -> bool:
-    return path.name.endswith((".whl", ".tar.gz", ".tar.bz2", ".tar.xz", ".tgz", ".zip"))
+def _git_context_identity(root: Path) -> str:
+    if not (root / ".git").exists():
+        return "no-git"
+    environment = {"PATH": os.defpath, "HOME": "/nonexistent", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0"}
+    git = ["git", "-c", f"safe.directory={root}"]
+    refs = _command_output([*git, "for-each-ref", "--format=%(refname) %(objectname)"], root, env=environment)
+    head = _command_output([*git, "rev-parse", "--verify", "HEAD"], root, env=environment)
+    return head + refs
 
 
-def _copy_local_index(path: Path, destination: Path) -> None:
-    for directory, children, files in os.walk(path):
-        children[:] = sorted(name for name in children if not name.startswith(".") and name not in _PROBE_EXCLUDED_DIRECTORIES)
-        target = destination / Path(directory).relative_to(path)
-        target.mkdir(parents=True, exist_ok=True)
-        for name in files:
-            source = Path(directory) / name
-            if source.is_symlink() or not source.is_file():
-                continue
-            if _package_artifact(source) or name == "index.html" or name.endswith(".metadata"):
-                shutil.copy2(source, target / name)
-
-
-def _build_input_mount(path: Path, kind: str, scratch: Path, workspace: Path, offset: int) -> list[str]:
-    if path in {Path("/"), Path.home()} or scratch.is_relative_to(path):
+def _capture_build_input(path: Path, kind: str, snapshot: Path, workspace: Path) -> CapturedInput:
+    if path in {Path("/"), Path.home()} or snapshot.is_relative_to(path):
         raise ValueError(f"Build input would expose an ambient directory: {path}")
     if path.is_file():
-        if kind == "constraint" or _package_artifact(path) or (kind == "index" and path.suffix == ".html"):
-            copy = scratch / f"input-{offset}"
-            shutil.copy2(path, copy)
-            return ["--ro-bind", str(copy), str(path)]
-        raise ValueError(f"Build input is not a package artifact: {path}")
-    if not path.is_dir() or kind == "constraint":
+        if kind != "constraint" and not package_artifact(path) and not (kind == "index" and path.suffix == ".html"):
+            raise ValueError(f"Build input is not a package artifact: {path}")
+    elif not path.is_dir() or kind == "constraint":
         raise ValueError(f"Invalid local build input: {path}")
-    copy = scratch / f"input-{offset}"
-    if kind == "index":
-        _copy_local_index(path, copy)
-    elif (path / "pyproject.toml").is_file() and not workspace.is_relative_to(path):
-        shutil.copytree(path, copy, symlinks=True, ignore=shutil.ignore_patterns(*_PROBE_EXCLUDED_DIRECTORIES))
-        _snapshot_git_context(path, copy)
-    else:
+    elif kind != "index" and (not (path / "pyproject.toml").is_file() or workspace.is_relative_to(path)):
         raise ValueError(f"Local build source is not a separate package: {path}")
-    return ["--bind", str(copy), str(path)]
+    return CapturedInput.capture(path, snapshot, kind, _snapshot_git_context, _git_context_identity)
 
 
 def _isolated_build_install(
     python: Path, scratch: Path, workspace: Path, manifest: Path,
-    active: list[Requirement], sources: dict[str, Any], install: list[str]
+    inputs: list[tuple[CapturedInput, Path]], constraint_aliases: dict[Path, Path], install: list[str]
 ) -> list[str]:
     command = _build_sandbox(python)
     uv = Path(shutil.which("uv") or "").resolve()
     if not uv.is_file():
         raise ValueError("Native Hatch dependency installation requires uv")
-    snapshot = scratch / "workspace"
-    shutil.copytree(workspace, snapshot, symlinks=True, ignore=shutil.ignore_patterns(*_PROBE_EXCLUDED_DIRECTORIES))
-    _snapshot_git_context(workspace, snapshot)
     command.append("--share-net")
     for path in (Path("/etc/resolv.conf"), Path("/etc/hosts"), Path("/etc/ssl/certs"), Path("/etc/pki"), uv):
         if path.exists():
             command.extend(["--ro-bind", str(path.resolve()), str(path)])
-    inputs, constraint_aliases = _build_install_inputs(manifest, workspace, active, sources)
-    for path, kind in sorted(inputs.items()):
-        command.extend(_build_input_mount(path, kind, scratch, workspace, len(command)))
-    command.extend(["--bind", str(scratch), str(scratch), "--bind", str(snapshot), str(workspace)])
+    for captured, target in inputs:
+        captured.disposable_copy(target)
+        command.extend(["--bind" if target.is_dir() else "--ro-bind", str(target), str(captured.origin)])
+    command.extend(["--bind", str(scratch), str(scratch)])
     for alias, target in sorted(constraint_aliases.items()):
         command.extend(["--symlink", str(target), str(alias)])
     index_environment = {"UV_INDEX", "UV_DEFAULT_INDEX", "UV_INDEX_URL", "UV_EXTRA_INDEX_URL", "UV_FIND_LINKS"}
@@ -392,32 +365,95 @@ def _isolated_build_install(
     return [*command, str(uv), *install[1:]]
 
 
+_INSTALLED_OWNERS = (
+    "import json; from importlib.metadata import packages_distributions; "
+    "from importlib.util import find_spec; "
+    "print(json.dumps({name: owners for name, owners in packages_distributions().items() "
+    "if name.isidentifier() and find_spec(name) is not None}))"
+)
+
+
 def _build_probe(
-    manifest: Path, active: list[Requirement], sources: dict[str, Any], probe: str, args: list[str] | None = None, *, source: tuple[Path, Path] | None = None
+    manifest: Path, active: list[Requirement], sources: dict[str, Any], operation: str, *, source: tuple[Path, Path] | None = None
 ) -> str:
-    arguments = args or []
-    with tempfile.TemporaryDirectory(prefix="aislop-build-") as directory:
+    if (operation, source is not None) not in {("environments", True), ("owners", False)}:
+        raise ValueError("Unknown native build probe operation")
+    workspace = Path(_command_output(["uv", "workspace", "dir"], manifest.parent).strip())
+    external, constraint_aliases = _build_install_inputs(manifest, workspace, active, sources)
+    constraint_paths = shlex.split(os.environ.get("UV_BUILD_CONSTRAINT", ""))
+    alias_identity = {alias: (os.readlink(alias), target) for alias, target in constraint_aliases.items() if alias.is_symlink()}
+    roots = [workspace, *external, *([source[0]] if source else [])]
+    scratch_parent = Path(tempfile.gettempdir()).resolve()
+    if any(scratch_parent.is_relative_to(root) for root in roots):
+        scratch_parent = Path("/tmp")
+    if any(scratch_parent.is_relative_to(root) for root in roots):
+        raise ValueError("Native build scratch would be inside a captured input")
+    with tempfile.TemporaryDirectory(prefix="aislop-inputs-", dir=scratch_parent) as input_directory, tempfile.TemporaryDirectory(prefix="aislop-build-", dir=scratch_parent) as directory:
+        frozen = Path(input_directory)
         scratch = Path(directory)
+        workspace_input = CapturedInput.capture(workspace, frozen / "workspace", "package", _snapshot_git_context, _git_context_identity)
+        captured_inputs = [workspace_input]
+        mounts = [(workspace_input, scratch / "workspace")]
+        for index, (path, kind) in enumerate(sorted(external.items())):
+            captured = _capture_build_input(path, kind, frozen / f"input-{index}", workspace)
+            captured_inputs.append(captured)
+            mounts.append((captured, scratch / f"input-{index}"))
+        source_input = None
+        if source is not None:
+            root, hook = source
+            source_input = workspace_input if root == workspace else CapturedInput.capture(root, frozen / "source", "package", _snapshot_git_context, _git_context_identity)
+            if source_input is not workspace_input:
+                captured_inputs.append(source_input)
         config = scratch / "pyproject.toml"
         config.write_bytes(tomli_w.dumps({
             "project": {"name": "aislop-build-ownership-probe", "version": "0.0.0", "dependencies": [str(requirement) for requirement in active]},
             "tool": {"uv": {"sources": sources}},
         }).encode("utf-8"))
+        uv_config = tomllib.loads((workspace_input.snapshot / "pyproject.toml").read_text(encoding="utf-8")).get("tool", {}).get("uv", {})
+        configured_constraints = uv_config.get("build-constraint-dependencies", [])
+        frozen_digest = content_digest(frozen)
+
+        def verify_inputs() -> None:
+            for captured in captured_inputs:
+                captured.verify(_git_context_identity)
+            if content_digest(frozen) != frozen_digest:
+                raise ValueError("Build inputs changed in the operation snapshot")
+            for alias, (link, target) in alias_identity.items():
+                if not alias.is_symlink() or os.readlink(alias) != link or alias.resolve() != target:
+                    raise ValueError(f"Build inputs changed: {alias}")
+            if _build_install_inputs(manifest, workspace, active, sources) != (external, constraint_aliases):
+                raise ValueError("Build inputs changed in source selection")
+
+        verify_inputs()
         environment = scratch / "env"
         _command_output(["uv", "venv", "--python", "3.14", str(environment)], manifest.parent)
         python = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         command = ["uv", "pip", "install", "--python", str(python), "--no-editable", "--project", str(manifest.parent), "-r", str(config)]
-        for constraint in shlex.split(os.environ.get("UV_BUILD_CONSTRAINT", "")):
+        for constraint in constraint_paths:
             command.extend(["--constraints", constraint, "--build-constraints", constraint])
-        workspace = Path(_command_output(["uv", "workspace", "dir"], manifest.parent).strip())
-        uv_config = tomllib.loads((workspace / "pyproject.toml").read_text(encoding="utf-8")).get("tool", {}).get("uv", {})
-        configured_constraints = uv_config.get("build-constraint-dependencies", [])
         if configured_constraints:
             constraints_file = scratch / "build-constraints.txt"
             constraints_file.write_text("\n".join(configured_constraints) + "\n", encoding="utf-8")
             command.extend(["--constraints", str(constraints_file)])
-        _command_output(_isolated_build_install(python, scratch, workspace, manifest, active, sources, command), manifest.parent)
-        return _command_output(_isolated_build_python(python, probe, arguments, source), manifest.parent)
+        _command_output(_isolated_build_install(python, scratch, workspace, manifest, mounts, constraint_aliases, command), manifest.parent)
+        verify_inputs()
+        if source_input is not None:
+            discovery = scratch / "discovery"
+            source_input.disposable_copy(discovery)
+            output = scratch / "environments.json"
+            _command_output(_isolated_build_python(python, _HATCH_BUILD_ENVIRONMENTS, [str(manifest.parent), str(hook), str(output)], (root, discovery)), manifest.parent)
+            result = output.read_text(encoding="utf-8")
+        else:
+            result = _command_output(_isolated_build_python(python, _INSTALLED_OWNERS, [], None), manifest.parent)
+        verify_inputs()
+        payload = json.loads(result)
+        if operation == "environments":
+            valid = isinstance(payload, list) and all(isinstance(group, list) and all(isinstance(requirement, str) for requirement in group) for group in payload)
+        else:
+            valid = isinstance(payload, dict) and all(isinstance(module, str) and module.isidentifier() and isinstance(owners, list) and all(isinstance(owner, str) for owner in owners) for module, owners in payload.items())
+        if not valid:
+            raise ValueError(f"Malformed native build {operation} result")
+        return result
 
 
 def _installed_direct_owners(manifest: Path, build_requirements: tuple[str, ...] | None) -> dict[str, list[str]]:
@@ -430,14 +466,9 @@ def _installed_direct_owners(manifest: Path, build_requirements: tuple[str, ...]
         if not active:
             return {}
         direct = {canonicalize_name(requirement.name) for requirement in active}
-        probe = (
-            "import json; from importlib.metadata import packages_distributions; "
-            "from importlib.util import find_spec; "
-            "print(json.dumps({name: owners for name, owners in packages_distributions().items() "
-            "if name.isidentifier() and find_spec(name) is not None}))"
-        )
+        probe = _INSTALLED_OWNERS
         if build_requirements is not None:
-            output = _build_probe(manifest, active, _uv_build_sources(manifest, uv_config), probe)
+            output = _build_probe(manifest, active, _uv_build_sources(manifest, uv_config), "owners")
         else:
             command = ["uv", "run", "--isolated", "--python", "3.14"]
             if (manifest.parent / "uv.lock").is_file():

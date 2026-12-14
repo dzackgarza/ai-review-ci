@@ -2970,6 +2970,76 @@ def test_aislop_hatch_nested_source_build_constraints(tmp_path: pathlib.Path, co
         assert {name: (project / name).read_bytes() for name in source} == source
 
 
+@pytest.mark.parametrize("changed_input", ["constraint", "local-source"])
+def test_aislop_hatch_rejects_inputs_changed_during_native_install(tmp_path: pathlib.Path, changed_input: str) -> None:
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    project = tmp_path / "consumer"
+    project.mkdir()
+    helper = tmp_path / "helper"
+    helper.mkdir()
+    constraints = tmp_path / "constraints.txt"
+    constraints.write_text("hatchling>=1.27,<2\n")
+    payload = helper / "qc_snapshot_import.py"
+    payload.write_text("VALUE = 7\n")
+    changed = constraints if changed_input == "constraint" else payload
+    original = changed.read_bytes()
+    requests = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            requests.append(self.path)
+            changed.write_bytes(original + b"# changed during the native source build\n")
+            self.send_response(204)
+            self.end_headers()
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            (helper / "pyproject.toml").write_text(
+                '[project]\nname = "qc-snapshot-helper"\nversion = "1.0"\n'
+                '[build-system]\nrequires = ["hatchling>=1.27,<2"]\nbuild-backend = "hatchling.build"\n'
+                '[tool.hatch.build.targets.wheel]\nonly-include = ["qc_snapshot_import.py"]\n'
+                '[tool.hatch.build.hooks.custom]\n'
+            )
+            (helper / "hatch_build.py").write_text(
+                'from urllib.request import urlopen\n'
+                'from hatchling.builders.hooks.plugin.interface import BuildHookInterface\n'
+                'class CustomBuildHook(BuildHookInterface):\n'
+                '    def initialize(self, version, build_data):\n'
+                f'        with urlopen("http://127.0.0.1:{server.server_port}/native-install", timeout=10):\n'
+                '            pass\n'
+            )
+            (project / "consumer.py").write_text("VALUE = 7\n")
+            (project / "pyproject.toml").write_text(
+                '[project]\nname = "consumer"\nversion = "1.0"\n'
+                '[build-system]\nrequires = ["hatchling>=1.27,<2", "qc-snapshot-helper"]\nbuild-backend = "hatchling.build"\n'
+                '[tool.hatch.build.targets.wheel]\nonly-include = ["consumer.py"]\n'
+                '[tool.hatch.build.hooks.custom]\n'
+                f'[tool.uv.sources]\nqc-snapshot-helper = {{ path = {json.dumps(str(helper))} }}\n'
+            )
+            (project / "hatch_build.py").write_text(
+                'from hatchling.builders.hooks.plugin.interface import BuildHookInterface\n'
+                'from qc_snapshot_import import VALUE\n'
+                'class CustomBuildHook(BuildHookInterface):\n'
+                '    def initialize(self, version, build_data):\n'
+                '        build_data["force_include"][self.root + "/pyproject.toml"] = f"hook-marker-{VALUE}.toml"\n'
+            )
+            env = {name: value for name, value in os.environ.items() if not name.startswith("HATCH_BUILD_")}
+            env |= {"UV_BUILD_CONSTRAINT": str(constraints), "UV_CACHE_DIR": str(tmp_path / "uv-cache"), "QC_TIER": "ambient", "DIFF_COVER_BASE": ""}
+            result = run_just(ROOT / "justfiles" / "shared.just", project, "_aislop", env=env)
+        finally:
+            server.shutdown()
+            thread.join()
+    output = result.stdout + result.stderr
+    assert requests and changed.read_bytes() != original, output
+    assert result.returncode != 0, output
+    assert "build inputs changed" in output.lower(), output
+    assert "import qc_snapshot_import owned by" not in output
+
+
 def test_aislop_hatch_shared_hook_requires_each_manifest(tmp_path: pathlib.Path) -> None:
     project = tmp_path / "consumer"
     nested = project / "nested"
