@@ -10,8 +10,24 @@ if [[ "$link_dir" == */.local/bin ]]; then
     host_home=${link_dir%/.local/bin}
 fi
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
-runtime=(sudo -n /usr/bin/nerdctl --namespace sage --snapshotter soci --insecure-registry)
 state="$host_home/.local/state/sage-cloud"
+backend_file="$state/runtime/backend"
+backend=containerd-soci
+if [[ -f "$backend_file" ]]; then
+    read -r backend < "$backend_file"
+fi
+case "$backend" in
+    rootless-docker)
+        runtime=("$host_home/bin/docker" --host "unix://$XDG_RUNTIME_DIR/docker.sock")
+        ;;
+    containerd-soci)
+        runtime=(sudo -n /usr/bin/nerdctl --namespace sage --snapshotter soci --insecure-registry)
+        ;;
+    *)
+        printf 'Unknown installed Sage runtime: %s\n' "$backend" >&2
+        exit 1
+        ;;
+esac
 volume_root="$host_home/.local/share/docker/volumes"
 checkout_root="$host_home/gitclones"
 tree="$volume_root/sage-tree/_data"
@@ -34,6 +50,19 @@ tools=(
 )
 if [[ "$mode" == sage-docker && ${1:-} == --install-launchers ]]; then
     launcher=$(realpath "$0")
+    if [[ $# -gt 2 ]]; then
+        printf 'Usage: sage-docker --install-launchers [rootless-docker|containerd-soci]\n' >&2
+        exit 2
+    fi
+    if [[ $# -eq 2 ]]; then
+        case "$2" in
+            rootless-docker|containerd-soci) ;;
+            *) printf 'Unknown Sage runtime: %s\n' "$2" >&2; exit 2 ;;
+        esac
+        mkdir -p "$state/runtime"
+        printf '%s\n' "$2" > "$backend_file.tmp"
+        mv "$backend_file.tmp" "$backend_file"
+    fi
     mkdir -p "$HOME/.local/bin" "$host_home/.cache/sage-docker-tmp"
     for name in sage sage-docker-python sage-docker-preparse sage-docker-update jupyter "${tools[@]}"; do
         target="$HOME/.local/bin/$name"
@@ -187,6 +216,16 @@ if [[ "$mode" == sage-docker-update ]]; then
     done
     printf 'Active Sage release %s\n' "$image"
     exit
+fi
+
+if [[ "$backend" == rootless-docker ]]; then
+    depot_mount=$("${runtime[@]}" inspect --format '{{range .Mounts}}{{if or (eq .Destination "/julia") (eq .Destination "/root/.julia")}}{{println .Destination}}{{end}}{{end}}' "$container")
+    case "$depot_mount" in
+        /julia|/root/.julia) ;;
+        *) printf 'The installed Sage container has no unique Julia depot mount.\n' >&2; exit 1 ;;
+    esac
+    volumes=(sage-tree:/sage sage-repos:/repos "sage-julia:$depot_mount")
+    julia_depot="$depot_mount:/opt/julia-depot:"
 fi
 
 if [[ $("${runtime[@]}" inspect --format '{{.State.Running}}' "$container") != true ]]; then
