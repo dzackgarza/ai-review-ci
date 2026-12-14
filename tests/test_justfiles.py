@@ -1,14 +1,21 @@
+from contextlib import chdir, contextmanager
+import hashlib
 import json
 import os
 import pathlib
 import re
 import shlex
 import shutil
+import socket
+import struct
 import subprocess
 import sys
+import time
+import tempfile
+from threading import Thread
 import tomllib
 import zipfile
-from typing import Any
+from typing import Any, Iterator
 
 import pytest
 import yaml
@@ -33,10 +40,16 @@ def run_just(
     recipe: str,
     *,
     env: dict[str, str] | None = None,
+    bridge_directory: pathlib.Path | None = None,
+    bridge_readonly: bool = True,
 ) -> subprocess.CompletedProcess[str]:
+    prefix = [] if bridge_directory is None else [
+        "bwrap", "--bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/run",
+        "--ro-bind" if bridge_readonly else "--bind", str(bridge_directory), "/run/ai-review-ci", "--",
+    ]
     return subprocess.run(
         [
-            "just",
+            *prefix, "just",
             "--justfile",
             str(justfile),
             "-d",
@@ -49,6 +62,39 @@ def run_just(
         capture_output=True,
         check=False,
     )
+
+
+@contextmanager
+def native_build_host(tmp_path: pathlib.Path, env: dict[str, str]) -> Iterator[tuple[pathlib.Path, pathlib.Path]]:
+    directory = pathlib.Path(tempfile.mkdtemp(prefix="native-build-host-", dir=tmp_path.parent))
+    endpoint = directory / "endpoint"
+    endpoint.mkdir()
+    scratch = directory / "scratch"
+    scratch.mkdir()
+    log = directory / "host.log"
+    host_script = ROOT / "tool-artifacts" / "scripts" / "aislop_build_host.py"
+    with log.open("w") as host_log:
+        host = subprocess.Popen(
+            ["uv", "run", "--no-project", "--python", "3.14", "--with", "packaging", "--with", "tomli-w",
+             "python", str(host_script), "--endpoint-directory", str(endpoint), "--scratch-root", str(scratch)],
+            cwd=ROOT, env=env, stdout=host_log, stderr=subprocess.STDOUT,
+        )
+        try:
+            deadline = time.monotonic() + 30
+            while not (endpoint / "native-build.sock").exists() and host.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.1)
+            assert (endpoint / "native-build.sock").is_socket(), log.read_text()
+            yield endpoint, log
+        finally:
+            host.terminate()
+            host.wait(timeout=30)
+
+
+def native_bridge_scan(tmp_path: pathlib.Path, project: pathlib.Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    with native_build_host(tmp_path, env) as (endpoint, log):
+        result = run_just(ROOT / "justfiles" / "shared.just", project, "_aislop", env=env, bridge_directory=endpoint)
+    assert re.search(r"native-build environments [0-9a-f]{64} complete", log.read_text()), log.read_text() + result.stdout + result.stderr
+    return result
 
 
 def path_with_only(tmp_path: pathlib.Path, *commands: str) -> str:
@@ -2709,8 +2755,13 @@ def test_aislop_distinguishes_hatch_build_hook_ownership(tmp_path: pathlib.Path,
 
 
 
-@pytest.mark.parametrize("case", ["constraint", "discovery-writes", "disabled-unavailable", "nested-requirements", "different-target-owners", "disabled-hook-unavailable", "symlink-hook", "host-filesystem", "host-environment", "git-context"])
-def test_aislop_hatch_native_boundary(tmp_path: pathlib.Path, case: str) -> None:
+@pytest.mark.parametrize("case,bridge", [
+    *((case, "local") for case in ("constraint", "discovery-writes", "disabled-unavailable", "nested-requirements",
+                                    "different-target-owners", "disabled-hook-unavailable", "symlink-hook",
+                                    "host-filesystem", "host-environment", "git-context")),
+    *((case, "host") for case in ("discovery-writes", "symlink-hook", "host-filesystem", "host-environment", "git-context")),
+])
+def test_aislop_hatch_native_boundary(tmp_path: pathlib.Path, case: str, bridge: str) -> None:
     project = tmp_path / "consumer"
     project.mkdir()
     (project / "consumer.py").write_text("VALUE = 7\n")
@@ -2813,7 +2864,8 @@ def test_aislop_hatch_native_boundary(tmp_path: pathlib.Path, case: str) -> None
         run_git(project, "config", "--local", "fixture.secret", "synthetic-fixture-secret").check_returncode()
     if case in {"disabled-unavailable", "disabled-hook-unavailable"}:
         wheel.unlink()
-    result = run_just(ROOT / "justfiles" / "shared.just", project, "_aislop", env=build_env | {"QC_TIER": "ambient", "DIFF_COVER_BASE": ""})
+    scan_env = build_env | {"QC_TIER": "ambient", "DIFF_COVER_BASE": ""}
+    result = native_bridge_scan(tmp_path, project, scan_env) if bridge == "host" else run_just(ROOT / "justfiles" / "shared.just", project, "_aislop", env=scan_env)
     output = result.stdout + result.stderr
     if case in {"disabled-unavailable", "disabled-hook-unavailable"}:
         assert result.returncode != 0, output
@@ -2825,7 +2877,8 @@ def test_aislop_hatch_native_boundary(tmp_path: pathlib.Path, case: str) -> None
     assert not (project / "generated-at-import.txt").exists()
     assert not outside_write.exists()
 
-def test_aislop_hatch_source_build_isolation(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("bridge", ["local", "unavailable", "host", "writable-endpoint", "wrong-response", "tampered-snapshot", "wrong-runtime"])
+def test_aislop_hatch_source_build_isolation(tmp_path: pathlib.Path, bridge: str) -> None:
     project = tmp_path / "consumer"
     helper = project / "helper"
     helper.mkdir(parents=True)
@@ -2878,16 +2931,99 @@ def test_aislop_hatch_source_build_isolation(tmp_path: pathlib.Path) -> None:
         "UV_CACHE_DIR": str(tmp_path / "fresh-cache"),
         "QC_TIER": "ambient", "DIFF_COVER_BASE": "",
     }
-    result = run_just(ROOT / "justfiles" / "shared.just", project, "_aislop", env=env)
-    output = result.stdout + result.stderr
-    assert result.returncode == 0, output
-    assert "import qc_fixture_import owned by directly declared distribution(s): qc-fixture-distribution" in output
+    if bridge in {"unavailable", "writable-endpoint"}:
+        endpoint = tmp_path / "host-endpoint"
+        endpoint.mkdir()
+        with socket.socket(socket.AF_UNIX) as server:
+            with chdir(endpoint):
+                server.bind("native-build.sock")
+            result = run_just(ROOT / "justfiles" / "shared.just", project, "_aislop", env=env, bridge_directory=endpoint, bridge_readonly=bridge != "writable-endpoint")
+        output = result.stdout + result.stderr
+        assert result.returncode != 0, output
+        assert "native build bridge" in output.lower(), output
+        if bridge == "writable-endpoint":
+            assert "read-only endpoint mount" in output, output
+        assert "import qc_fixture_import owned by" not in output
+    elif bridge in {"wrong-response", "tampered-snapshot", "wrong-runtime"}:
+        endpoint = tmp_path / "proxy-endpoint"
+        endpoint.mkdir()
+        with native_build_host(tmp_path, env) as (real_endpoint, log), socket.socket(socket.AF_UNIX) as listener:
+            with chdir(endpoint):
+                listener.bind("native-build.sock")
+            listener.listen(1)
+            listener.settimeout(60)
+            replies = []
+
+            def proxy() -> None:
+                connection, _ = listener.accept()
+                with connection, connection.makefile("rwb") as stream:
+                    connection.settimeout(60)
+                    length = stream.read(4)
+                    header_bytes = stream.read(struct.unpack("!I", length)[0])
+                    header = json.loads(header_bytes)
+                    archive = stream.read(header["size"])
+                    if bridge == "wrong-response":
+                        reply = {"operation": header["request"]["operation"], "digest": "0" * 64,
+                                 "result": '[["hatchling>=1.27,<2", "qc-fixture-distribution"]]'}
+                    else:
+                        if bridge == "tampered-snapshot":
+                            assert b"VALUE = 7" in archive
+                            archive = archive.replace(b"VALUE = 7", b"VALUE = 8", 1)
+                        else:
+                            header["request"]["runtime"]["python"] = "synthetic-mismatched-runtime"
+                            identity = json.dumps({"nonce": header["nonce"], "request": header["request"]},
+                                                  sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+                            header["digest"] = hashlib.sha256(identity).hexdigest()
+                            header_bytes = json.dumps(header).encode()
+                            length = struct.pack("!I", len(header_bytes))
+                        directory_fd = os.open(real_endpoint, os.O_DIRECTORY)
+                        try:
+                            with socket.socket(socket.AF_UNIX) as upstream:
+                                upstream.settimeout(60)
+                                upstream.connect(f"/proc/self/fd/{directory_fd}/native-build.sock")
+                                with upstream.makefile("rwb") as remote:
+                                    remote.write(length + header_bytes + archive)
+                                    remote.flush()
+                                    reply = json.loads(remote.read(struct.unpack("!I", remote.read(4))[0]))
+                        finally:
+                            os.close(directory_fd)
+                    replies.append(reply)
+                    message = json.dumps(reply).encode()
+                    stream.write(struct.pack("!I", len(message)) + message)
+                    stream.flush()
+
+            thread = Thread(target=proxy, daemon=True)
+            thread.start()
+            try:
+                result = run_just(ROOT / "justfiles" / "shared.just", project, "_aislop", env=env, bridge_directory=endpoint)
+            finally:
+                thread.join(timeout=65)
+            assert replies, log.read_text()
+            if bridge == "tampered-snapshot":
+                assert "snapshot digest mismatch" in replies[0]["error"], replies
+            elif bridge == "wrong-runtime":
+                assert "runtime identity mismatch" in replies[0]["error"], replies
+        output = result.stdout + result.stderr
+        assert result.returncode != 0, output
+        assert ("snapshot digest mismatch" if bridge == "tampered-snapshot" else "response identity mismatch") in output, output
+        assert "import qc_fixture_import owned by" not in output
+    else:
+        if bridge == "host":
+            with native_build_host(tmp_path, env) as (endpoint, log):
+                result = run_just(ROOT / "justfiles" / "shared.just", project, "_aislop", env=env, bridge_directory=endpoint)
+            for operation in ("environments", "owners"):
+                assert re.search(rf"native-build {operation} [0-9a-f]{{64}} complete", log.read_text()), log.read_text()
+        else:
+            result = run_just(ROOT / "justfiles" / "shared.just", project, "_aislop", env=env)
+        output = result.stdout + result.stderr
+        assert result.returncode == 0, output
+        assert "import qc_fixture_import owned by directly declared distribution(s): qc-fixture-distribution" in output
     assert private.read_text() == "synthetic-fixture-secret"
     assert not outside.exists()
 
 
-@pytest.mark.parametrize("constraint_source", ["external", "manifest", "external-symlink"])
-def test_aislop_hatch_nested_source_build_constraints(tmp_path: pathlib.Path, constraint_source: str) -> None:
+@pytest.mark.parametrize("constraint_source,bridge", [("external", "local"), ("manifest", "local"), ("external-symlink", "local"), ("external", "host"), ("external-symlink", "host")])
+def test_aislop_hatch_nested_source_build_constraints(tmp_path: pathlib.Path, constraint_source: str, bridge: str) -> None:
     wheels = tmp_path / "wheels"
     wheels.mkdir()
     for version in ("1.0", "2.0"):
@@ -2959,7 +3095,8 @@ def test_aislop_hatch_nested_source_build_constraints(tmp_path: pathlib.Path, co
         else:
             assert build.returncode != 0
             assert "No module named 'qc_nested_v1'" in build.stdout + build.stderr
-        result = run_just(ROOT / "justfiles" / "shared.just", project, "_aislop", env=env | {"QC_TIER": "ambient", "DIFF_COVER_BASE": ""})
+        scan_env = env | {"QC_TIER": "ambient", "DIFF_COVER_BASE": ""}
+        result = native_bridge_scan(tmp_path, project, scan_env) if bridge == "host" else run_just(ROOT / "justfiles" / "shared.just", project, "_aislop", env=scan_env)
         output = result.stdout + result.stderr
         if selected_version == "1.0":
             assert result.returncode == 0, output
@@ -2970,8 +3107,9 @@ def test_aislop_hatch_nested_source_build_constraints(tmp_path: pathlib.Path, co
         assert {name: (project / name).read_bytes() for name in source} == source
 
 
+@pytest.mark.parametrize("bridge", ["local", "host"])
 @pytest.mark.parametrize("changed_input", ["constraint", "local-source"])
-def test_aislop_hatch_rejects_inputs_changed_during_native_install(tmp_path: pathlib.Path, changed_input: str) -> None:
+def test_aislop_hatch_rejects_inputs_changed_during_native_install(tmp_path: pathlib.Path, changed_input: str, bridge: str) -> None:
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from threading import Thread
 
@@ -3029,7 +3167,7 @@ def test_aislop_hatch_rejects_inputs_changed_during_native_install(tmp_path: pat
             )
             env = {name: value for name, value in os.environ.items() if not name.startswith("HATCH_BUILD_")}
             env |= {"UV_BUILD_CONSTRAINT": str(constraints), "UV_CACHE_DIR": str(tmp_path / "uv-cache"), "QC_TIER": "ambient", "DIFF_COVER_BASE": ""}
-            result = run_just(ROOT / "justfiles" / "shared.just", project, "_aislop", env=env)
+            result = native_bridge_scan(tmp_path, project, env) if bridge == "host" else run_just(ROOT / "justfiles" / "shared.just", project, "_aislop", env=env)
         finally:
             server.shutdown()
             thread.join()
@@ -3038,6 +3176,81 @@ def test_aislop_hatch_rejects_inputs_changed_during_native_install(tmp_path: pat
     assert result.returncode != 0, output
     assert "build inputs changed" in output.lower(), output
     assert "import qc_snapshot_import owned by" not in output
+
+
+def test_aislop_hatch_host_bridge_install_network_discovery_offline(tmp_path: pathlib.Path) -> None:
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    project = tmp_path / "consumer"
+    helper = project / "helper"
+    helper.mkdir(parents=True)
+    requests = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            requests.append(self.path)
+            self.send_response(204)
+            self.end_headers()
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            origin = f"http://127.0.0.1:{server.server_port}"
+            (helper / "qc_network_import.py").write_text("VALUE = 7\n")
+            (helper / "pyproject.toml").write_text(
+                '[project]\nname = "qc-network-helper"\nversion = "1.0"\n'
+                '[build-system]\nrequires = ["hatchling>=1.27,<2"]\nbuild-backend = "hatchling.build"\n'
+                '[tool.hatch.build.targets.wheel]\nonly-include = ["qc_network_import.py"]\n'
+                '[tool.hatch.build.hooks.custom]\n'
+            )
+            (helper / "hatch_build.py").write_text(
+                'from urllib.request import urlopen\n'
+                'from hatchling.builders.hooks.plugin.interface import BuildHookInterface\n'
+                'class CustomBuildHook(BuildHookInterface):\n'
+                '    def initialize(self, version, build_data):\n'
+                f'        with urlopen("{origin}/install", timeout=3):\n'
+                '            pass\n'
+            )
+            (project / "consumer.py").write_text("VALUE = 7\n")
+            (project / "pyproject.toml").write_text(
+                '[project]\nname = "consumer"\nversion = "1.0"\n'
+                '[build-system]\nrequires = ["hatchling>=1.27,<2", "qc-network-helper"]\nbuild-backend = "hatchling.build"\n'
+                '[tool.hatch.build.targets.wheel]\nonly-include = ["consumer.py"]\n'
+                '[tool.hatch.build.hooks.custom]\n'
+                '[tool.uv.sources]\nqc-network-helper = { path = "helper" }\n'
+            )
+            (project / "hatch_build.py").write_text(
+                'from urllib.request import urlopen\n'
+                'from hatchling.builders.hooks.plugin.interface import BuildHookInterface\n'
+                'from qc_network_import import VALUE\n'
+                'try:\n'
+                f'    with urlopen("{origin}/discovery", timeout=3):\n'
+                '        pass\n'
+                'except OSError as exc:\n'
+                '    DISCOVERY = type(exc).__name__\n'
+                'else:\n'
+                '    DISCOVERY = "online"\n'
+                'class CustomBuildHook(BuildHookInterface):\n'
+                '    def initialize(self, version, build_data):\n'
+                '        build_data["force_include"][self.root + "/pyproject.toml"] = f"hook-marker-{VALUE}-{DISCOVERY}.toml"\n'
+            )
+            env = os.environ | {"QC_TIER": "ambient", "DIFF_COVER_BASE": "", "UV_CACHE_DIR": str(tmp_path / "uv-cache")}
+            baseline = subprocess.run(["uv", "build", "--no-cache", "--wheel", "--out-dir", str(tmp_path / "dist")],
+                                      cwd=project, env=env, capture_output=True, text=True, check=False)
+            assert baseline.returncode == 0, baseline.stdout + baseline.stderr
+            with zipfile.ZipFile(next((tmp_path / "dist").glob("*.whl"))) as wheel:
+                assert "hook-marker-7-online.toml" in wheel.namelist()
+            assert "/install" in requests and "/discovery" in requests, requests
+            requests.clear()
+            result = native_bridge_scan(tmp_path, project, env)
+        finally:
+            server.shutdown()
+            thread.join()
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
+    assert "import qc_network_import owned by directly declared distribution(s): qc-network-helper" in output
+    assert "/install" in requests and "/discovery" not in requests, requests
 
 
 def test_aislop_hatch_shared_hook_requires_each_manifest(tmp_path: pathlib.Path) -> None:

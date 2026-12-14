@@ -106,8 +106,8 @@ class CapturedInput:
         if not unchanged:
             raise ValueError(f"Build inputs changed: {self.origin}")
 
-    def disposable_copy(self, target: Path) -> None:
-        if self.snapshot.is_dir():
-            shutil.copytree(self.snapshot, target, symlinks=True)
-        else:
-            shutil.copy2(self.snapshot, target)
+def disposable_copy(snapshot: Path, target: Path) -> None:
+    if snapshot.is_dir():
+        shutil.copytree(snapshot, target, symlinks=True)
+    else:
+        shutil.copy2(snapshot, target)
