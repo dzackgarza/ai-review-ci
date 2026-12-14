@@ -19,7 +19,7 @@ afterAll(() => {
 
 test("an empty itree queue exits 0 and records the empty selection", async () => {
   const artifacts = join(root, "empty-artifacts")
-  const repo = "dzackgarza/pandoc-config"
+  const repo = "dzackgarza/itree-empty-queue-fixture"
   const fixture = Bun.spawnSync(["gh", "api", `repos/${repo}`, "--jq", ".archived"])
   expect(fixture.exitCode).toBe(0)
   expect(fixture.stdout.toString().trim()).toBe("true")
