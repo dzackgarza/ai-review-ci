@@ -12,7 +12,7 @@ import subprocess
 import sys
 import time
 import tempfile
-from threading import Thread
+from threading import Event, Thread
 import tomllib
 import zipfile
 from typing import Any, Iterator
@@ -2961,11 +2961,19 @@ def test_aislop_hatch_source_build_isolation(tmp_path: pathlib.Path, bridge: str
             with chdir(endpoint):
                 listener.bind("native-build.sock")
             listener.listen(1)
-            listener.settimeout(60)
+            listener.settimeout(0.1)
             replies = []
+            stop = Event()
 
             def proxy() -> None:
-                connection, _ = listener.accept()
+                while not stop.is_set():
+                    try:
+                        connection, _ = listener.accept()
+                        break
+                    except TimeoutError:
+                        continue
+                else:
+                    return
                 with connection, connection.makefile("rwb") as stream:
                     connection.settimeout(60)
                     length = stream.read(4)
@@ -3007,7 +3015,9 @@ def test_aislop_hatch_source_build_isolation(tmp_path: pathlib.Path, bridge: str
             try:
                 result = run_just(ROOT / "justfiles" / "shared.just", project, "_aislop", env=env, bridge_directory=endpoint)
             finally:
+                stop.set()
                 thread.join(timeout=65)
+            assert not thread.is_alive(), "native build proxy did not terminate"
             assert replies, log.read_text()
             if bridge == "tampered-snapshot":
                 assert "snapshot digest mismatch" in replies[0]["error"], replies
