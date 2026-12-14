@@ -128,6 +128,7 @@ jobs:
       - name: Check installed focused test commands
         run: |
           "$RUNNER_TEMP/ai-review-ci-sage/runner" run /dev/stdin <<'SAGE_STEP'
+          uv sync --locked
           ai-test-focus --runner pytest --file tests/test_local_check_scope.py --case 'test_hook_reports_checked_and_unexamined_candidates[cli-staged]'
           SAGE_STEP
       - name: Check Hatch source build isolation in the Sage container
