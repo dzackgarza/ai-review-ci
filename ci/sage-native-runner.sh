@@ -24,7 +24,9 @@ prepare() {
     git clone --local --no-hardlinks --no-checkout "$infra" "$state/caller-home/ai-review-ci"
     git -C "$state/caller-home/ai-review-ci" checkout --detach "$(git -C "$infra" rev-parse HEAD)"
     git -C "$state/caller-home/ai-review-ci" remote set-url origin "$(git -C "$infra" remote get-url origin)"
+    df -h "$state" /var/lib/docker
     "$docker" pull ghcr.io/dzackgarza/sage:develop
+    df -h "$state" /var/lib/docker
     local image image_path python_prefix
     image=$("$docker" image inspect --format '{{.Id}}' ghcr.io/dzackgarza/sage:develop)
     image_path=$("$docker" image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$image" | sed -n 's/^PATH=//p')
@@ -76,7 +78,10 @@ freeze() {
     local python image marker expected actual
     python=$("$docker" exec "$prep" bash -ec 'uv venv --no-project --no-config --python 3.14 /tmp/ai-review-ci-native-env >&2; readlink -f /tmp/ai-review-ci-native-env/bin/python')
     "$docker" exec "$prep" rm -rf /tmp/ai-review-ci-native-env
+    df -h "$state" /var/lib/docker
+    "$docker" system df
     image=$("$docker" commit "$prep")
+    df -h "$state" /var/lib/docker
     printf '%s\n' "$image" > "$state/image"
     marker=$(mktemp "$state/caller-home/rootfs-mount-control.XXXXXXXX")
     "$docker" exec "$prep" test -f "$marker"
@@ -98,6 +103,8 @@ case "$prefix" in /usr|/usr/*|/bin|/bin/*|/lib|/lib/*|/lib64|/lib64/*) ;; *) pat
 paths+=(opt/ai-review-ci/bin/uv)
 tar -C / -cf - "${paths[@]}"
 RUNTIME_ARCHIVE
+    du -h "$state/rootfs.sqfs"
+    df -h "$state" /var/lib/docker
     sudo chown root:root "$state/rootfs.sqfs"
     sudo chmod 0444 "$state/rootfs.sqfs"
     sudo mount -t squashfs -o loop,ro,nodev,nosuid "$state/rootfs.sqfs" "$state/rootfs"
