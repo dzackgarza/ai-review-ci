@@ -51,13 +51,10 @@ jobs:
           bun test
   sage-syntax-boundary:
     runs-on: ubuntu-latest
-    container: ghcr.io/dzackgarza/sage:develop
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
-      - name: Trust the CI checkout
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - uses: extractions/setup-just@v4
         with:
           github-token: ${{ github.token }}
@@ -65,14 +62,25 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: false
+      - name: Install host isolation tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bubblewrap
+      - name: Check native host protocol and isolation controls
+        timeout-minutes: 10
+        env:
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/native-host-venv
+        run: uv run --locked pytest -q tests/test_justfiles.py -k aislop_hatch_source_build_isolation
+      - name: Prepare the Sage image
+        id: sage-prepared
+        run: bash ci/sage-native-runner.sh prepare "$GITHUB_WORKSPACE"
       - name: Install QC commands
+        shell: ${{ steps.sage-prepared.outputs.shell }}
         timeout-minutes: 5
-        run: just -f ci/runner.just setup-infra
-      - name: Check installed focused test commands
-        run: ai-test-focus --runner pytest --file tests/test_local_check_scope.py --case 'test_hook_reports_checked_and_unexamined_candidates[cli-staged]'
+        run: just -f "$HOME/ai-review-ci/ci/runner.just" setup-infra
       - name: Check QC package provisioning in the Sage container
         timeout-minutes: 6
-        shell: bash
+        shell: ${{ steps.sage-prepared.outputs.shell }}
         run: |
           set -euo pipefail
           test "$(id -u)" -eq 0
@@ -81,7 +89,7 @@ jobs:
           import subprocess
           import yaml
 
-          workflow = yaml.safe_load(Path('.github/workflows/_qc.yml').read_text())
+          workflow = yaml.safe_load((Path.home() / 'ai-review-ci/.github/workflows/_qc.yml').read_text())
           step, = (step for step in workflow['jobs']['qc']['steps'] if step.get('name') == 'Install QC system packages')
           subprocess.run(['bash', '-e', '-c', step['run']], check=True, timeout=60 * step['timeout-minutes'])
           PYTHON
@@ -92,10 +100,27 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Start the isolated native build broker and Sage caller
+        run: '"$RUNNER_TEMP/ai-review-ci-sage/runner" freeze'
+      - name: Trust the CI checkout
+        shell: ${{ steps.sage-prepared.outputs.shell }}
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Check installed focused test commands
+        shell: ${{ steps.sage-prepared.outputs.shell }}
+        run: ai-test-focus --runner pytest --file tests/test_local_check_scope.py --case 'test_hook_reports_checked_and_unexamined_candidates[cli-staged]'
       - name: Check Hatch source build isolation in the Sage container
-        timeout-minutes: 5
-        run: uv run --locked pytest -q tests/test_justfiles.py -k aislop_hatch_source_build_isolation
+        timeout-minutes: 15
+        shell: ${{ steps.sage-prepared.outputs.shell }}
+        run: uv run --locked pytest -q tests/sage_native_build_boundary.py
       - name: Install coverage in the Sage interpreter
+        shell: ${{ steps.sage-prepared.outputs.shell }}
         run: uv pip install --python "$(sage -c 'import sys; print(sys.executable)')" coverage
       - name: Check real Sage syntax gates
+        shell: ${{ steps.sage-prepared.outputs.shell }}
         run: uv run --no-project --python 3.14 --with pytest==9.1.1 python -m pytest -q tests/test_sage_local_check.py -m sage_boundary
+      - name: Dispose the Sage caller and native build broker
+        if: always()
+        run: |
+          if [[ -x "$RUNNER_TEMP/ai-review-ci-sage/runner" ]]; then
+            "$RUNNER_TEMP/ai-review-ci-sage/runner" stop
+          fi

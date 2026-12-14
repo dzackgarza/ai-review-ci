@@ -65,7 +65,7 @@ def run_just(
 
 
 @contextmanager
-def native_build_host(tmp_path: pathlib.Path, env: dict[str, str]) -> Iterator[tuple[pathlib.Path, pathlib.Path]]:
+def native_build_host(tmp_path: pathlib.Path, env: dict[str, str], *, image_runtime: bool = False) -> Iterator[tuple[pathlib.Path, pathlib.Path]]:
     directory = pathlib.Path(tempfile.mkdtemp(prefix="native-build-host-", dir=tmp_path.parent))
     endpoint = directory / "endpoint"
     endpoint.mkdir()
@@ -73,10 +73,20 @@ def native_build_host(tmp_path: pathlib.Path, env: dict[str, str]) -> Iterator[t
     scratch.mkdir()
     log = directory / "host.log"
     host_script = ROOT / "tool-artifacts" / "scripts" / "aislop_build_host.py"
+    image_args = []
+    if image_runtime:
+        python = subprocess.check_output(["uv", "python", "find", "3.14"], cwd=ROOT, env=env, text=True).strip()
+        network = directory / "network"
+        network.mkdir()
+        for name in ("resolv.conf", "hosts"):
+            shutil.copyfile(pathlib.Path("/etc") / name, network / name)
+        image_args = ["--image-rootfs", "/", "--image-python", str(pathlib.Path(python).resolve()),
+                      "--image-uv", str(pathlib.Path(shutil.which("uv")).resolve()),
+                      "--image-network-directory", str(network)]
     with log.open("w") as host_log:
         host = subprocess.Popen(
             ["uv", "run", "--no-project", "--python", "3.14", "--with", "packaging", "--with", "tomli-w",
-             "python", str(host_script), "--endpoint-directory", str(endpoint), "--scratch-root", str(scratch)],
+             "python", str(host_script), "--endpoint-directory", str(endpoint), "--scratch-root", str(scratch), *image_args],
             cwd=ROOT, env=env, stdout=host_log, stderr=subprocess.STDOUT,
         )
         try:
@@ -2877,7 +2887,7 @@ def test_aislop_hatch_native_boundary(tmp_path: pathlib.Path, case: str, bridge:
     assert not (project / "generated-at-import.txt").exists()
     assert not outside_write.exists()
 
-@pytest.mark.parametrize("bridge", ["local", "unavailable", "host", "writable-endpoint", "wrong-response", "tampered-snapshot", "wrong-runtime"])
+@pytest.mark.parametrize("bridge", ["local", "unavailable", "host", "image-runtime", "writable-endpoint", "wrong-response", "tampered-snapshot", "wrong-runtime"])
 def test_aislop_hatch_source_build_isolation(tmp_path: pathlib.Path, bridge: str) -> None:
     project = tmp_path / "consumer"
     helper = project / "helper"
@@ -3008,8 +3018,8 @@ def test_aislop_hatch_source_build_isolation(tmp_path: pathlib.Path, bridge: str
         assert ("snapshot digest mismatch" if bridge == "tampered-snapshot" else "response identity mismatch") in output, output
         assert "import qc_fixture_import owned by" not in output
     else:
-        if bridge == "host":
-            with native_build_host(tmp_path, env) as (endpoint, log):
+        if bridge in {"host", "image-runtime"}:
+            with native_build_host(tmp_path, env, image_runtime=bridge == "image-runtime") as (endpoint, log):
                 result = run_just(ROOT / "justfiles" / "shared.just", project, "_aislop", env=env, bridge_directory=endpoint)
             for operation in ("environments", "owners"):
                 assert re.search(rf"native-build {operation} [0-9a-f]{{64}} complete", log.read_text()), log.read_text()
@@ -3178,7 +3188,7 @@ def test_aislop_hatch_rejects_inputs_changed_during_native_install(tmp_path: pat
     assert "import qc_snapshot_import owned by" not in output
 
 
-def test_aislop_hatch_host_bridge_install_network_discovery_offline(tmp_path: pathlib.Path) -> None:
+def test_aislop_hatch_host_bridge_install_network_discovery_offline(tmp_path: pathlib.Path, bridge: str = "host") -> None:
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
     project = tmp_path / "consumer"
@@ -3243,7 +3253,7 @@ def test_aislop_hatch_host_bridge_install_network_discovery_offline(tmp_path: pa
                 assert "hook-marker-7-online.toml" in wheel.namelist()
             assert "/install" in requests and "/discovery" in requests, requests
             requests.clear()
-            result = native_bridge_scan(tmp_path, project, env)
+            result = native_bridge_scan(tmp_path, project, env) if bridge == "host" else run_just(ROOT / "justfiles" / "shared.just", project, "_aislop", env=env)
         finally:
             server.shutdown()
             thread.join()

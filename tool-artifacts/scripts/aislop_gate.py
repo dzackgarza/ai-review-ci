@@ -226,11 +226,15 @@ def _uv_build_sources(manifest: Path, uv_config: dict[str, Any]) -> dict[str, An
     return rebased
 
 
-def _build_sandbox(python: Path, *, mount_venv: bool = True) -> list[str]:
+def _build_sandbox_base() -> list[str]:
     sandbox = shutil.which("bwrap")
     if sandbox is None:
         raise ValueError("Native Hatch dependency discovery requires bubblewrap (bwrap)")
-    command = [sandbox, "--unshare-all", "--die-with-parent", "--new-session", "--clearenv", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--setenv", "HOME", "/tmp", "--setenv", "PATH", "/usr/bin:/bin", "--setenv", "LANG", "C.UTF-8"]
+    return [sandbox, "--unshare-all", "--die-with-parent", "--new-session", "--clearenv", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--setenv", "HOME", "/tmp", "--setenv", "PATH", "/usr/bin:/bin", "--setenv", "LANG", "C.UTF-8"]
+
+
+def _build_sandbox(python: Path, *, mount_venv: bool = True) -> list[str]:
+    command = _build_sandbox_base()
     mounts = [Path(name) for name in ("/usr", "/bin", "/lib", "/lib64", "/etc/ld.so.cache") if Path(name).exists()]
     venv = python.parent.parent
     home = next(line.split("=", 1)[1].strip() for line in (venv / "pyvenv.cfg").read_text(encoding="utf-8").splitlines() if line.startswith("home ="))
@@ -332,15 +336,20 @@ def _capture_build_input(path: Path, kind: str, snapshot: Path, workspace: Path)
 def _isolated_build_install(
     python: Path, uv: Path, scratch: Path, manifest: Path,
     inputs: list[tuple[Path, Path, Path]], constraint_aliases: dict[Path, Path], install: list[str],
-    environment: dict[str, str],
+    environment: dict[str, str], *, image_sandbox: list[str] | None = None,
+    image_network: dict[Path, Path] | None = None,
 ) -> list[str]:
-    command = _build_sandbox(python)
-    if not uv.is_file():
-        raise ValueError("Native Hatch dependency installation requires uv")
+    command = _build_sandbox(python) if image_sandbox is None else list(image_sandbox)
     command.append("--share-net")
-    for path in (Path("/etc/resolv.conf"), Path("/etc/hosts"), Path("/etc/ssl/certs"), Path("/etc/pki"), uv):
-        if path.exists():
-            command.extend(["--ro-bind", str(path.resolve()), str(path)])
+    network_files = [Path("/etc/resolv.conf"), Path("/etc/hosts")]
+    if image_sandbox is None:
+        if not uv.is_file():
+            raise ValueError("Native Hatch dependency installation requires uv")
+        network_files.extend([Path("/etc/ssl/certs"), Path("/etc/pki"), uv])
+    for path in network_files:
+        source = (image_network or {}).get(path, path)
+        if source.exists():
+            command.extend(["--ro-bind", str(source.resolve()), str(path)])
     for origin, snapshot, target in inputs:
         disposable_copy(snapshot, target)
         command.extend(["--bind" if target.is_dir() else "--ro-bind", str(target), str(origin)])
@@ -371,15 +380,16 @@ _INSTALLED_OWNERS = (
 
 def _execute_build_probe(
     request: dict[str, Any], frozen: Path, scratch: Path, python: Path, uv: Path,
-    verify: Callable[[], None], *, host_boundary: bool = False,
+    verify: Callable[[], None], *, host_boundary: bool = False, image_sandbox: list[str] | None = None,
+    image_network: dict[Path, Path] | None = None,
 ) -> str:
     """Execute only the fixed install and offline discovery; all mounts are copied inputs."""
     workspace, manifest = Path(request["workspace"]), Path(request["manifest"])
     roots = [workspace, *map(Path, request["external"])]
     source = request["source"]
     aliases = {Path(alias): Path(target) for alias, target in request["aliases"].items()}
-    sandbox = _build_sandbox(python, mount_venv=False) if host_boundary else None
-    if host_boundary:
+    sandbox = image_sandbox if image_sandbox is not None else (_build_sandbox(python, mount_venv=False) if host_boundary else None)
+    if sandbox is not None:
         protected = [Path(sandbox[index + 2]) for index, flag in enumerate(sandbox) if flag == "--ro-bind"]
         protected.extend([uv, scratch, frozen, Path("/proc"), Path("/dev"), Path("/run/ai-review-ci"),
                           Path("/etc/resolv.conf"), Path("/etc/hosts"), Path("/etc/ssl/certs"), Path("/etc/pki")])
@@ -405,7 +415,7 @@ def _execute_build_probe(
         constraints_file.write_text("\n".join(request["manifest_constraints"]) + "\n", encoding="utf-8")
         install.extend(["--constraints", str(constraints_file)])
     verify()
-    _command_output(_isolated_build_install(python, uv, scratch, manifest, mounts, aliases, install, request["environment"]), scratch)
+    _command_output(_isolated_build_install(python, uv, scratch, manifest, mounts, aliases, install, request["environment"], image_sandbox=image_sandbox, image_network=image_network), scratch)
     verify()
     if source is not None:
         root, hook = map(Path, source)

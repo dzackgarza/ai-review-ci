@@ -72,7 +72,7 @@ def validate_build_environment(environment: dict[str, str]) -> None:
                     raise ValueError(f"Credential-bearing or parameterized {name} cannot be exposed to build code")
 
 
-def runtime_identity(python: Path, uv: Path) -> dict[str, Any]:
+def runtime_identity(python: Path, uv: Path, *, command_prefix: list[str] | None = None, uv_file: Path | None = None) -> dict[str, Any]:
     """Measure the interpreter used for the build, not the scanner's ambient Python."""
     probe = """\
 import hashlib, json, os, platform, sys, sysconfig
@@ -118,11 +118,11 @@ print(json.dumps({
     'stdlib': tree_digest(Path(sysconfig.get_path('stdlib')).resolve()),
 }))
 """
-    result = subprocess.run([str(python), "-I", "-c", probe], check=False, capture_output=True, text=True, timeout=60)
+    result = subprocess.run([*(command_prefix or []), str(python), "-I", "-c", probe], check=False, capture_output=True, text=True, timeout=60)
     if result.returncode:
         raise ValueError("Could not measure native build interpreter identity")
     identity = json.loads(result.stdout)
-    with uv.open("rb") as stream:
+    with (uv if uv_file is None else uv_file).open("rb") as stream:
         identity["uv"] = hashlib.file_digest(stream, "sha256").hexdigest()
     return identity
 
