@@ -35,16 +35,6 @@ def _optional_table(
     return cast("dict[str, object]", value)
 
 
-def _required_list(
-    parent: dict[str, object],
-    key: str,
-    qualified_name: str,
-) -> list[object]:
-    value = parent[key]
-    assert isinstance(value, list), f"{qualified_name} must be a TOML array"
-    return value
-
-
 def _string_list(value: object, qualified_name: str) -> list[str]:
     assert isinstance(value, list), f"{qualified_name} must be a TOML array"
     strings: list[str] = []
@@ -260,71 +250,9 @@ def sage_plugin_packages(project_root: Path) -> list[str]:
     return _string_list(plugin.get("packages", []), "tool.sage-mypy-category-plugin.packages")
 
 
-def dependency_group_requirements(project_root: Path) -> list[str]:
-    pyproject = _load_pyproject(project_root)
-    tool = pyproject.get("tool", {})
-    uv = tool.get("uv", {}) if isinstance(tool, dict) else {}
-    sources = uv.get("sources", {}) if isinstance(uv, dict) else {}
-    workspace = uv.get("workspace", {}) if isinstance(uv, dict) else {}
-    members = workspace.get("members", ()) if isinstance(workspace, dict) else ()
-    workspace_projects: dict[str, Path] = {}
-    if isinstance(members, list):
-        for member in members:
-            if not isinstance(member, str):
-                continue
-            member_root = project_root / member
-            member_pyproject = _load_pyproject(member_root)
-            project = member_pyproject.get("project", {})
-            name = project.get("name") if isinstance(project, dict) else None
-            if isinstance(name, str) and name:
-                workspace_projects[name.replace("_", "-").lower()] = member_root
-
-    def resolve_workspace_requirement(requirement: str) -> str:
-        name = requirement.split(";", 1)[0].strip()
-        for separator in (" @ ", "[", "<", ">", "=", "!", "~"):
-            if separator in name:
-                name = name.split(separator, 1)[0].strip()
-        normalized = name.replace("_", "-").lower()
-        source = sources.get(name, sources.get(normalized)) if isinstance(sources, dict) else None
-        if not (isinstance(source, dict) and source.get("workspace") is True):
-            return requirement
-        member_root = workspace_projects.get(normalized)
-        if member_root is None:
-            raise AssertionError(f"workspace source {name!r} has no matching project member")
-        return f"{name} @ {member_root.resolve().as_uri()}"
-
-    groups = pyproject.get("dependency-groups")
-    if groups is None:
-        return []
-    assert isinstance(groups, dict), "dependency-groups must be a TOML table"
-    dependency_groups = cast("dict[str, object]", groups)
-
-    def collect(group_name: str, stack: tuple[str, ...]) -> list[str]:
-        assert group_name not in stack, f"dependency-groups contains an include cycle at {group_name}"
-        group = _required_list(
-            dependency_groups,
-            group_name,
-            f"dependency-groups.{group_name}",
-        )
-        requirements: list[str] = []
-        for index, item in enumerate(group):
-            if isinstance(item, str):
-                assert item, f"dependency-groups.{group_name}[{index}] must be non-empty"
-                requirements.append(resolve_workspace_requirement(item))
-            elif isinstance(item, dict):
-                include = cast("dict[str, object]", item)
-                assert set(include) == {"include-group"}, f"dependency-groups.{group_name}[{index}] must be an include-group table"
-                include_group = include["include-group"]
-                assert isinstance(include_group, str) and include_group, f"dependency-groups.{group_name}[{index}].include-group must be a non-empty string"
-                requirements.extend(collect(include_group, (*stack, group_name)))
-            else:
-                raise AssertionError(f"dependency-groups.{group_name}[{index}] must be a requirement string or include-group table")
-        return requirements
-
-    requirements: list[str] = []
-    for group_name in sorted(dependency_groups):
-        requirements.extend(collect(group_name, ()))
-    return list(dict.fromkeys(requirements))
+def dependency_group_names(project_root: Path) -> list[str]:
+    """Select groups; uv alone interprets their requirements and sources."""
+    return sorted(_optional_table(_load_pyproject(project_root), "dependency-groups", "dependency-groups"))
 
 
 def _has_pep723_script_metadata(path: Path) -> bool:
@@ -407,9 +335,9 @@ def main() -> None:
     elif command == "sage-plugin-packages":
         assert len(sys.argv) == 3
         _print_lines(sage_plugin_packages(Path(sys.argv[2])))
-    elif command == "dependency-group-requirements":
+    elif command == "dependency-group-names":
         assert len(sys.argv) == 3
-        _print_lines(dependency_group_requirements(Path(sys.argv[2])))
+        _print_lines(dependency_group_names(Path(sys.argv[2])))
     elif command == "pep723-scripts":
         _print_lines(pep723_scripts(sys.argv[2:]))
     elif command == "pep723-requirements":

@@ -421,16 +421,9 @@ _pytest: _install-tools _python-pytest-history
 		"{{artifacts}}/scripts/emit-triage-directive.sh"
 		exit 1
 	fi
-	with_args=(--with-editable .)
-	dependency_requirements_output="$(uv run --no-project python "{{artifacts}}/scripts/python_qc_metadata.py" dependency-group-requirements .)"
-	if [ -n "$dependency_requirements_output" ]; then
-		mapfile -t dependency_requirements <<<"$dependency_requirements_output"
-		for requirement in "${dependency_requirements[@]}"; do
-			with_args+=(--with "$requirement")
-		done
-	fi
+	project_python="$(bash "{{artifacts}}/scripts/qc-python-environment.sh" project pytest)"
 	export PYTHONPATH="{{artifacts}}/pytest_plugins${PYTHONPATH:+:$PYTHONPATH}"
-	if uvx --python 3.14 --from pytest "${with_args[@]}" pytest -p qc_xfail_issues {{pytest_history}}; then
+	if "$project_python" -m pytest -p qc_xfail_issues {{pytest_history}}; then
 		:
 	else
 		ec=$?
@@ -456,16 +449,9 @@ test-gh-boundary: _install-tools _python-pytest-history
 		"{{artifacts}}/scripts/emit-triage-directive.sh"
 		exit 1
 	fi
-	with_args=(--with-editable .)
-	dependency_requirements_output="$(uv run --no-project python "{{artifacts}}/scripts/python_qc_metadata.py" dependency-group-requirements .)"
-	if [ -n "$dependency_requirements_output" ]; then
-		mapfile -t dependency_requirements <<<"$dependency_requirements_output"
-		for requirement in "${dependency_requirements[@]}"; do
-			with_args+=(--with "$requirement")
-		done
-	fi
+	project_python="$(bash "{{artifacts}}/scripts/qc-python-environment.sh" project pytest)"
 	export PYTHONPATH="{{artifacts}}/pytest_plugins${PYTHONPATH:+:$PYTHONPATH}"
-	if uvx --python 3.14 --from pytest "${with_args[@]}" pytest -p qc_xfail_issues {{pytest_history}} -m gh_boundary; then
+	if "$project_python" -m pytest -p qc_xfail_issues {{pytest_history}} -m gh_boundary; then
 		:
 	else
 		ec=$?
@@ -500,16 +486,9 @@ _pytest_with_coverage: _install-tools _python-pytest-history
 	mkdir -p "$coverage_root"
 	export COVERAGE_FILE="$coverage_data"
 	export COVERAGE_RCFILE="$coverage_config"
-	with_args=(--with pytest --with-editable .)
-	dependency_requirements_output="$(uv run --no-project python "{{artifacts}}/scripts/python_qc_metadata.py" dependency-group-requirements .)"
-	if [ -n "$dependency_requirements_output" ]; then
-		mapfile -t dependency_requirements <<<"$dependency_requirements_output"
-		for requirement in "${dependency_requirements[@]}"; do
-			with_args+=(--with "$requirement")
-		done
-	fi
+	project_python="$(bash "{{artifacts}}/scripts/qc-python-environment.sh" project pytest coverage)"
 	export PYTHONPATH="{{artifacts}}/pytest_plugins${PYTHONPATH:+:$PYTHONPATH}"
-	if uvx --python 3.14 --from coverage "${with_args[@]}" coverage run -m pytest -p qc_xfail_issues {{pytest_history}}; then
+	if "$project_python" -m coverage run -m pytest -p qc_xfail_issues {{pytest_history}}; then
 		:
 	else
 		ec=$?
@@ -517,7 +496,7 @@ _pytest_with_coverage: _install-tools _python-pytest-history
 		"{{artifacts}}/scripts/emit-triage-directive.sh"
 		exit $ec
 	fi
-	if uvx --python 3.14 --from coverage coverage xml -o "$coverage_xml"; then
+	if "$project_python" -m coverage xml -o "$coverage_xml"; then
 		:
 	else
 		ec=$?

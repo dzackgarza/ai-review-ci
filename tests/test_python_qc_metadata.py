@@ -86,52 +86,19 @@ def test_package_source_roots_include_setuptools_package_dir(tmp_path: pathlib.P
     assert result == [tmp_path.resolve(), (tmp_path / "lib").resolve()]
 
 
-def test_dependency_group_requirements_dedupes_preserving_order(tmp_path: pathlib.Path) -> None:
-    """Included dependency groups preserve first-seen order while deduplicating."""
+def test_dependency_group_names_selects_without_interpreting_requirements(tmp_path: pathlib.Path) -> None:
     (tmp_path / "pyproject.toml").write_text(
-        "\n".join(
-            [
-                "[dependency-groups]",
-                'base = ["pytest", "ruff"]',
-                'dev = ["pytest", {include-group = "base"}]',
-                "",
-            ]
-        )
+        '[dependency-groups]\n'
+        'dev = ["pytest", {include-group = "base"}]\n'
+        'base = ["child[check]>=1; python_version < \'0\'"]\n'
+        '[tool.uv.workspace]\nmembers = ["packages/*"]\n'
     )
-
-    result = _MOD.dependency_group_requirements(tmp_path)
-
-    assert result == ["pytest", "ruff"], result
+    assert _MOD.dependency_group_names(tmp_path) == ["base", "dev"]
 
 
-def test_dependency_group_requirements_resolves_workspace_sources(tmp_path: pathlib.Path) -> None:
-    member = tmp_path / "native" / "homotopy-python"
-    member.mkdir(parents=True)
-    (member / "pyproject.toml").write_text(
-        "[project]\nname = \"sage-categories-homotopy\"\nversion = \"0.1.0\"\n"
-    )
-    (tmp_path / "pyproject.toml").write_text(
-        "\n".join(
-            [
-                "[dependency-groups]",
-                'platform = ["sage-categories-homotopy", "juliacall"]',
-                "",
-                "[tool.uv.sources]",
-                'sage-categories-homotopy = { workspace = true }',
-                "",
-                "[tool.uv.workspace]",
-                'members = ["native/homotopy-python"]',
-                "",
-            ]
-        )
-    )
-
-    result = _MOD.dependency_group_requirements(tmp_path)
-
-    assert result == [
-        f"sage-categories-homotopy @ {member.resolve().as_uri()}",
-        "juliacall",
-    ]
+def test_dependency_group_names_accepts_no_groups(tmp_path: pathlib.Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "x"\nversion = "0"\n')
+    assert _MOD.dependency_group_names(tmp_path) == []
 
 
 def test_pep723_requirements_dedupes_preserving_order(tmp_path: pathlib.Path) -> None:

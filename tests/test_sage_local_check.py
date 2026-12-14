@@ -8,6 +8,8 @@ from xml.etree import ElementTree
 
 import pytest
 
+from tests.qc_native_workspace import native_dependency_workspace
+
 SAGE_JUSTFILE = Path(__file__).resolve().parents[1] / "justfiles" / "sage.just"
 VALID = "R.<x,y> = QQ[]\nraise RuntimeError('syntax check must not execute code')\n"
 INVALID = "from sage.all import (\n    ZZ,\n"
@@ -455,3 +457,34 @@ def test_sage_mypy_projects_current_snapshot_resources(tmp_path: Path, layout: s
     assert "error: Incompatible types in assignment" in output, output
     assert "[assignment]" in output, output
     assert "ERROR: Sage mypy failed (exit 1)" in output, output
+
+@pytest.mark.sage_boundary
+def test_sage_mypy_uses_native_locked_group_overlay(tmp_path: Path) -> None:
+    project = tmp_path / "consumer"
+    lock = native_dependency_workspace(project, sage_runtime=True)
+    (project / ".gitignore").write_text("/packages/\n/vendor/\n/.venv/\n")
+    source = project / "consumer.sage"
+    source.write_text(
+        "from qc_child import VALUE\n"
+        "from qc_local_proof import VALUE as SOURCE\n"
+        "from qc_forbidden import VALUE as FORBIDDEN  # type: ignore[import-not-found]\n"
+        "from qc_runtime import VALUE as RUNTIME  # type: ignore[import-not-found]\n"
+        "\ndef combined() -> str:\n    return VALUE + SOURCE\n"
+    )
+    git(project, "init", "-q")
+    git(project, "add", ".")
+    git(project, "commit", "-qm", "locked Sage group fixture")
+    sage = shutil.which("sage")
+    assert sage is not None
+    result = subprocess.run(
+        ["just", "-f", str(SAGE_JUSTFILE), "-d", ".", "_sage-mypy"],
+        cwd=project,
+        env=os.environ | {"SAGE_BIN": sage, "QC_TIER": "ambient", "UV_LOCKED": "1"},
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Success: no issues found" in result.stdout
+    assert (project / "uv.lock").read_bytes() == lock
+    assert not (project / ".venv").exists(), "Sage must use the disposable native overlay"
