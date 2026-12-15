@@ -193,7 +193,9 @@ jobs:
       - name: Trust the CI checkout
         if: inputs.profile == 'sage' && inputs.tier == 'test-ci'
         shell: qc-run {0}
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git config --global --add safe.directory "$HOME/ai-review-ci"
       - name: Key the project CI environment cache
         id: setup-cache-key
         if: inputs.setup_cache_paths != ''
