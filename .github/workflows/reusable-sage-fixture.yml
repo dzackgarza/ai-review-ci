@@ -1,0 +1,65 @@
+name: Sage reusable caller acceptance
+on:
+  push:
+    branches: [review-fixtures/sage-reusable-547-20261215T0154Z]
+permissions:
+  contents: read
+  issues: read
+jobs:
+  sage:
+    uses: dzackgarza/ai-review-ci/.github/workflows/_qc.yml@859e3981a05d3fc2eb5255178d0d148df47bbcba
+    with:
+      profile: sage
+      tier: test-ci
+      enforcement: correctness
+      infra_ref: fix/aislop-build-hook-ownership-mx5vefxc
+      setup_recipe: setup-fixture
+      setup_cache_paths: |
+        ~/.cache/qc-reusable-fixture
+        .fixture-cache
+      setup_cache_key_files: |
+        pyproject.toml
+        hatch_build.py
+  verify:
+    runs-on: ubuntu-latest
+    needs: sage
+    if: always()
+    steps:
+      - name: Retrieve actual caller diagnostics
+        uses: actions/download-artifact@v4
+        with:
+          name: qc-triage-${{ github.run_id }}-${{ github.run_attempt }}-test-ci-sage
+          path: triage
+      - name: Retrieve setup outcome
+        uses: actions/download-artifact@v4
+        with:
+          name: test-results-${{ github.run_id }}-${{ github.run_attempt }}
+          path: setup
+      - name: Retrieve real Sage pytest history
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ github.run_id }}-${{ github.run_attempt }}-test-ci-sage-sage-pytest-history
+          path: history
+      - name: Verify collector and ownership evidence
+        env:
+          SAGE_RESULT: ${{ needs.sage.result }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          results = json.loads(Path('triage/results.json').read_text())
+          checks = {c['id']: c for c in results['checks']}
+          assert os.environ['SAGE_RESULT'] == 'success', checks
+          assert results['profile'] == 'sage' and results['enforcement'] == 'correctness'
+          assert checks['sage-tests']['status'] == 'passed', checks['sage-tests']
+          assert checks['sage-syntax']['status'] == 'passed', checks['sage-syntax']
+          assert checks['ai-slop']['status'] == 'failed' and checks['ai-slop']['category'] == 'debt', checks['ai-slop']
+          log = Path('triage/ai-slop.log').read_text()
+          assert 'import hatchling owned by directly declared distribution(s): hatchling' in log, log
+          assert 'runtime_negative/runtime.py:1 [ai-slop/hallucinated-import]' in log, log
+          assert 'unconfigured/hatch_build.py:1 [ai-slop/hallucinated-import]' in log, log
+          assert not any(line.startswith('hatch_build.py:') and '[ai-slop/hallucinated-import]' in line for line in log.splitlines()), log
+          assert list(Path('history').rglob('*.jsonl'))
+          print('Setup cache:', Path('setup/setup-cache.txt').read_text().strip())
+          print('Actual Sage collector and positive/negative Hatch ownership verified.')
+          PY

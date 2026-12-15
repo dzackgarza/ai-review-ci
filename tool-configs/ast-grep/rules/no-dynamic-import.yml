@@ -1,8 +1,0 @@
-id: no-dynamic-import
-language: typescript
-rule:
-  pattern: await import($PATH)
-message: POLICY.CRITICAL_DEPENDENCY
-severity: error
-metadata:
-  policy_code: POLICY.CRITICAL_DEPENDENCY

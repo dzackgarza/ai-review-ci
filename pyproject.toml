@@ -1,58 +1,13 @@
-[project]
-name = "ai-review-ci"
-version = "0.1.0"
-description = "Deterministic QC installation"
-requires-python = ">=3.14"
-dependencies = [
-    "automated-reviews",
-    "cyclopts",
-    "itree",
-    "packaging",
-    "pydantic>=2",
-    "pygments>=2.21.0",
-    "pytest>=9.2.0",
-    "pyyaml>=6.0.3",
-    "unidiff>=0.7.5",
-]
-
-[project.scripts]
-ai-review-ci = "ai_review_ci.cli:main"
-ai-test-focus = "ai_review_ci.focused_test:main"
-
-[dependency-groups]
-dev = [
-    "actionlint-py>=1.7.12.25",
-    "PyYAML",
-    "types-PyYAML",
-    "types-unidiff>=0.7.0.20260518",
-    "websocket-client>=1.9.2",
-]
-
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27,<2"]
 build-backend = "hatchling.build"
 
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-markers = [
-    "sage_boundary: real Sage runtime tests, run in the Sage CI image",
-    "gh_boundary: real GitHub API boundary tests; need GH_TOKEN, deselected by default (#218)",
-]
-addopts = ["-m", "not gh_boundary and not sage_boundary"]
-
-[tool.importlinter]
-root_packages = ["ai_review_ci"]
-include_external_packages = true
+[project]
+name = "qc-reusable-caller-fixture"
+version = "0.1.0"
+requires-python = ">=3.14"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/ai_review_ci"]
+only-include = ["caller.py"]
 
-[tool.hatch.build.targets.wheel.force-include]
-"scripts/check-sage-syntax.py" = "ai_review_ci/check-sage-syntax.py"
-".github/workflows/_acceptance.yml" = "ai_review_ci/reusable_workflows/_acceptance.yml"
-".github/workflows/_opencode.yml" = "ai_review_ci/reusable_workflows/_opencode.yml"
-".github/workflows/_qc.yml" = "ai_review_ci/reusable_workflows/_qc.yml"
-
-[tool.uv.sources]
-automated-reviews = { git = "https://github.com/dzackgarza/automated-reviews.git", rev = "main" }
-itree = { git = "https://github.com/dzackgarza/itree.git", rev = "main" }
+[tool.hatch.build.hooks.custom]

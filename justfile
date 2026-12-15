@@ -1,242 +1,60 @@
-qc-type := "qc-tooling"
-repo := justfile_directory()
-global_hooks_source_dir := repo / "repo-hooks"
-repo_hooks_source_dir := repo / "repo-hooks"
-scaffold_source_dir := repo / "scaffolds"
-skills_source_dir := repo / "skills"
+ai_review_ci_schema_version := "1"
+ai_review_ci_profile := "sage"
+ai_review_ci_ref := "main"
+ai_review_ci_release_channel := "main"
+ai_review_ci_workflow_template_version := "1"
+ai_review_ci_local_delegation := "global-justfile"
+ai_review_ci_default_branch := "main"
 
-[doc("Normalize infrastructure files before parse checks inspect them")]
-_normalize:
-    just -f {{repo}}/justfiles/shared.just -d . _format-structured-text
-
-[doc("Parse-check every infrastructure source: workflow YAML, runner justfile, shell wrappers")]
+[doc("List available recipes.")]
 [private]
-check: _normalize
-    uv run --project {{repo}} python -c "import ast, pathlib; [ast.parse(p.read_text()) for p in pathlib.Path('src').rglob('*.py')]; [ast.parse(p.read_text()) for p in pathlib.Path('tests').rglob('*.py')]; [ast.parse(p.read_text()) for p in pathlib.Path('scripts').rglob('*.py')]"
-    uv run --project {{repo}} python -c "import yaml, pathlib; [yaml.safe_load(p.read_text()) for p in pathlib.Path('.github/workflows').glob('*.yml')]; [yaml.safe_load(p.read_text()) for p in pathlib.Path('src/ai_review_ci/templates').glob('*.yml')]"
-    just -f ci/runner.just --list >/dev/null
-    just -f justfiles/shared.just --list >/dev/null
-    just -f justfiles/python.just --list >/dev/null
-    just -f justfiles/qc-tooling.just --list >/dev/null
-    just -f justfiles/bun.just --list >/dev/null
-    just -f justfiles/rust.just --list >/dev/null
-    just -f justfiles/sage.just --list >/dev/null
-    just -f justfiles/lean.just --list >/dev/null
-    bash -n tool-artifacts/scripts/emit-test-writing-directive.sh
-    sh -n repo-hooks/pre-commit
-    sh -n repo-hooks/pre-push
-    sh -n repo-hooks/hook-timing.sh
-    sh -n repo-hooks/lfs-hooks.sh
-    sh -n repo-hooks/lfs-post-hook
+default:
+    @just --list
 
-[doc("Check that skill markdown links are checkout-relative and resolvable.")]
-[private]
-check-skill-links:
-    uv run tool-artifacts/scripts/check_skill_links.py
-
-[doc("Run one literal test file or exact case (pytest for .py, bun test for .ts) with a 60-second default budget.")]
-test-file file test_case="":
-    @python3 "{{repo}}/scripts/test-focus.py" --runner {{if file =~ '\.ts$' { "bun" } else { "pytest" } }} --file {{quote(file)}} {{if test_case == "" { "" } else { "--case " + quote(test_case) }}}
-
-[doc("Commit gate: supported staged-source syntax; no behavioral tests.")]
+[doc("Run commit-tier SageMath QC through the central implementation.")]
 [private]
 test-commit:
-    just -f {{repo}}/justfiles/qc-tooling.just -d . test-commit
+    @just -f ~/ai-review-ci/justfiles/sage.just -d . test-commit
 
-[doc("Push gate: supported outgoing committed-source syntax; CI owns suites.")]
+[doc("Run the full SageMath test suite before pushing.")]
 [private]
 test-push:
-    just -f {{repo}}/justfiles/qc-tooling.just -d . test-push
+    @just -f ~/ai-review-ci/justfiles/sage.just -d . test-push
 
-[doc("CI runs full suites and independent quality checks; the development workflow enforces correctness.")]
+[doc("Run CI acceptance QC through the central implementation.")]
 [private]
 test-ci:
-    just -f {{repo}}/justfiles/qc-tooling.just -d . test-ci
+    @just -f ~/ai-review-ci/justfiles/sage.just -d . test-ci
 
-[doc("Ambient gate: full-repo deferred-debt audit, run on a schedule (ambient.yml), never in the PR/push gate. Delegates to the qc-tooling profile.")]
+[doc("Run the scheduled whole-tree audit (semgrep and debt scans) through the central implementation.")]
 [private]
 ambient:
-    just -f {{repo}}/justfiles/qc-tooling.just -d . ambient
+    @just -f ~/ai-review-ci/justfiles/sage.just -d . ambient
 
-[doc("gh-boundary gate: run this repository's real GitHub API tests through the canonical Python profile; _qc.yml scopes GH_TOKEN to this recipe's step alone.")]
-[private]
-test-gh-boundary:
-    just -f {{repo}}/justfiles/python.just -d . test-gh-boundary
+[doc("Run one Sage test file or an exact case in that file.")]
+test-file file case="":
+    @just -f ~/ai-review-ci/justfiles/sage.just -d . test-file {{quote(file)}} {{quote(case)}}
 
-[doc("Refresh this checkout's installed Sage launchers or provision a target repository with QC arguments.")]
 [private]
-[script("bash")]
-[positional-arguments]
-install *args:
-    if (( $# )); then
-        exec just install-qc "$@"
-    fi
-    if [[ "$HOME/.local/bin/sage" -ef "{{repo}}/scripts/sage-docker" ]]; then
-        exec just install-sage-launchers
-    fi
-
-[doc("Install the complete QC enforcement surface into a target repo.")]
-[private]
-install-qc repo branch profile target=".":
-    uv run ai-review-ci install --target {{target}} --repo {{repo}} --branch {{branch}} --profile {{profile}}
-
-[doc("Create/update the canonical label taxonomy on a target repo (idempotent).")]
-[private]
-install-labels repo:
-    uv run ai-review-ci install-labels --repo {{repo}}
-
-[doc("Prepare the scanner environment once and install globally managed Git hooks.")]
-[private]
-install-global-hooks:
+setup-fixture:
     #!/usr/bin/env bash
     set -euo pipefail
-    if [[ "${GIT_GLOBAL_HOOKS_DIR+x}" != x ]]; then
-        echo "ERROR: GIT_GLOBAL_HOOKS_DIR must be set to the global Git hooks directory."
-        exit 1
+    test "$(git -C "$HOME/ai-review-ci" rev-parse HEAD)" = 859e3981a05d3fc2eb5255178d0d148df47bbcba
+    test -S /run/ai-review-ci/native-build.sock
+    test ! -S /var/run/docker.sock
+    test ! -S /run/docker.sock
+    mkdir -p "$HOME/.cache/qc-reusable-fixture" .fixture-cache test-results
+    if [ -f "$HOME/.cache/qc-reusable-fixture/marker" ] || [ -f .fixture-cache/marker ]; then
+        test "$(cat "$HOME/.cache/qc-reusable-fixture/marker")" = fixture-547
+        test "$(cat .fixture-cache/marker)" = fixture-547
+        printf 'hit\n' > test-results/setup-cache.txt
+    else
+        printf 'fixture-547\n' > "$HOME/.cache/qc-reusable-fixture/marker"
+        printf 'fixture-547\n' > .fixture-cache/marker
+        printf 'miss\n' > test-results/setup-cache.txt
     fi
-    global_hooks_dir="$GIT_GLOBAL_HOOKS_DIR"
-    uv sync --locked --project "{{repo}}"
-
-    for hook in pre-commit pre-push post-checkout post-commit post-merge; do
-        source="{{ global_hooks_source_dir }}/$hook"
-        if [[ ! -x "$source" ]]; then
-            echo "Error: missing executable global hook source: $source"
-            exit 1
-        fi
-    done
-
-    mkdir -p "$global_hooks_dir"
-
-    for hook in pre-commit pre-push post-checkout post-commit post-merge; do
-        source="{{ global_hooks_source_dir }}/$hook"
-        target="$global_hooks_dir/$hook"
-        if [[ -e "$target" && ! -L "$target" ]]; then
-            echo "Error: refusing to replace non-symlink global hook: $target"
-            exit 1
-        fi
-        ln -snf "$source" "$target"
-    done
-
-    git config --global core.hooksPath "$global_hooks_dir"
-    git config --global core.hooksPath
-
-[doc("Link current skills and prune dangling links owned by this checkout.")]
-[private]
-install-skills:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    if [[ "${AI_SKILLS_DIR+x}" != x ]]; then
-        echo "ERROR: AI_SKILLS_DIR must be set to your skills directory (e.g. ~/ai/opencode/skills). Set it in ~/.envrc."
-        exit 1
-    fi
-    skills_dir="$AI_SKILLS_DIR"
-    source_dir="$(realpath -m -- "{{ skills_source_dir }}")"
-    mkdir -p "$skills_dir"
-    shopt -s nullglob
-
-    for skill in "$source_dir"/*/; do
-        skill="${skill%/}"
-        name="$(basename "$skill")"
-        target="$skills_dir/$name"
-        if [[ -L "$target" ]]; then
-            resolved="$(realpath -m -- "$target")"
-            skill_path="$(realpath -m -- "$skill")"
-            if [[ "$resolved" == "$skill_path" ]]; then
-                continue
-            fi
-            if [[ "$resolved" != "$source_dir/"* ]]; then
-                echo "Error: refusing to replace skill link owned by another source: $target" >&2
-                exit 1
-            fi
-        elif [[ -e "$target" ]]; then
-            echo "Error: refusing to replace non-symlink skill: $target"
-            exit 1
-        fi
-        ln -snf -- "$skill" "$target"
-        echo "$target -> $skill"
-    done
-
-    shopt -s dotglob
-    for target in "$skills_dir"/*; do
-        if [[ -L "$target" && ! -e "$target" ]]; then
-            resolved="$(realpath -m -- "$target")"
-            if [[ "$resolved" == "$source_dir/"* ]]; then
-                rm -- "$target"
-                echo "Pruned deleted skill link: $target"
-            fi
-        fi
-    done
-
-[doc("Link this machine's Docker-backed Sage launchers into ~/.local/bin.")]
-[private]
-install-sage-launchers:
-    @"{{repo}}/scripts/sage-docker" --install-launchers
-
-[doc("Prepare the scanner environment once and install repo-local hook symlinks.")]
-[private]
-install-repo-hooks target=".":
-    #!/usr/bin/env bash
-    set -euo pipefail
-
-    target_repo="{{target}}"
-    uv sync --locked --project "{{repo}}"
-    hooks_dir="$(git -C "$target_repo" rev-parse --git-path hooks)"
-    case "$hooks_dir" in
-        /*) ;;
-        *) hooks_dir="$target_repo/$hooks_dir" ;;
-    esac
-    mkdir -p "$hooks_dir"
-
-    for hook in pre-commit pre-push; do
-        source="{{ repo_hooks_source_dir }}/$hook"
-        if [[ ! -x "$source" ]]; then
-            echo "Error: missing executable repo hook source: $source"
-            exit 1
-        fi
-        target_path="$hooks_dir/$hook"
-        if [[ -e "$target_path" && ! -L "$target_path" ]]; then
-            echo "Error: refusing to replace non-symlink repo hook: $target_path"
-            exit 1
-        fi
-        ln -snf "$source" "$target_path"
-    done
-
-    echo "$hooks_dir"
-
-[doc("Copy a repo-local QC delegation scaffold into a target repository.")]
-[private]
-install-qc-scaffold profile target=".":
-    #!/usr/bin/env bash
-    set -euo pipefail
-
-    case "{{profile}}" in
-        python|bun|bun-playwright|bun-python|docs-and-configs|rust|sage) ;;
-        *)
-            echo "Error: profile must be one of: python, bun, bun-playwright, bun-python, docs-and-configs, rust, sage"
-            exit 1
-            ;;
-    esac
-
-    source_dir="{{ scaffold_source_dir }}/{{profile}}"
-    target_repo="{{target}}"
-
-    if [[ ! -d "$source_dir" ]]; then
-        echo "Error: missing scaffold source: $source_dir"
-        exit 1
-    fi
-    if [[ ! -d "$target_repo" ]]; then
-        echo "Error: target repository directory does not exist: $target_repo"
-        exit 1
-    fi
-
-    while IFS= read -r -d '' source_file; do
-        relative_path="${source_file#$source_dir/}"
-        target_path="$target_repo/$relative_path"
-        if [[ -e "$target_path" ]]; then
-            echo "Error: refusing to overwrite existing scaffold target: $target_path"
-            exit 1
-        fi
-    done < <(find "$source_dir" -type f -print0)
-
-    cp -R "$source_dir/." "$target_repo/"
-    echo "$target_repo"
+    cp tests/fixture.sage.in tests/test_generated.sage
+    printf 'QC_FIXTURE_PROVISIONED=1\n' >> "$GITHUB_ENV"
+    printf 'SAGE_BIN=%s\n' "${SAGE_BIN:-$(command -v sage)}" >> "$GITHUB_ENV"
+    uv build --wheel --out-dir "$RUNNER_TEMP/fixture-wheel"
+    python -c 'import pathlib,sys,zipfile; (wheel,) = pathlib.Path(sys.argv[1]).glob("*.whl"); assert "hook-marker.toml" in zipfile.ZipFile(wheel).namelist()' "$RUNNER_TEMP/fixture-wheel"
