@@ -39,7 +39,7 @@ test-file file case="":
 setup-fixture:
     #!/usr/bin/env bash
     set -euo pipefail
-    test "$(git -C "$HOME/ai-review-ci" rev-parse HEAD)" = 4b1cb2135367fdbba0c83d4194abe82da445e14d
+    test "$(git -C "$HOME/ai-review-ci" rev-parse HEAD)" = ce90dd846a6acbb182e347135c9f1e3c06404921
     test -S /run/ai-review-ci/native-build.sock
     test ! -S /var/run/docker.sock
     test ! -S /run/docker.sock

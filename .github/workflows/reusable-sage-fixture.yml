@@ -7,7 +7,7 @@ permissions:
   issues: read
 jobs:
   sage:
-    uses: dzackgarza/ai-review-ci/.github/workflows/_qc.yml@4b1cb2135367fdbba0c83d4194abe82da445e14d
+    uses: dzackgarza/ai-review-ci/.github/workflows/_qc.yml@ce90dd846a6acbb182e347135c9f1e3c06404921
     with:
       profile: sage
       tier: test-ci
