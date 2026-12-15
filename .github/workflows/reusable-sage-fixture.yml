@@ -56,8 +56,8 @@ jobs:
           assert checks['ai-slop']['status'] == 'failed' and checks['ai-slop']['category'] == 'debt', checks['ai-slop']
           log = Path('triage/ai-slop.log').read_text()
           assert 'import hatchling owned by directly declared distribution(s): hatchling' in log, log
-          assert 'runtime_negative/runtime.py:1 [ai-slop/hallucinated-import]' in log, log
-          assert 'unconfigured/hatch_build.py:1 [ai-slop/hallucinated-import]' in log, log
+          assert 'runtime_negative_fresh/runtime.py:1 [ai-slop/hallucinated-import]' in log, log
+          assert 'unconfigured_fresh/hatch_build.py:1 [ai-slop/hallucinated-import]' in log, log
           assert not any(line.startswith('hatch_build.py:') and '[ai-slop/hallucinated-import]' in line for line in log.splitlines()), log
           assert list(Path('history').rglob('*.jsonl'))
           print('Setup cache:', Path('setup/setup-cache.txt').read_text().strip())
