@@ -48,12 +48,34 @@ prepare() {
     "$docker" exec "$prep" bash -ec 'ln -s "$(readlink -f "$(uv python find --no-project --no-config 3.14)")" /opt/ai-review-ci/bin/python'
     copy_runtime "$(realpath "$(command -v just)")" /opt/ai-review-ci/bin/just
     copy_runtime "$state/run-step.py" /opt/ai-review-ci/run-step.py
-    "$docker" exec "$prep" mkdir -p "$GITHUB_WORKSPACE" /tmp/ai-review-ci-runner
+    "$docker" exec "$prep" mkdir -p "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
     if [[ -n "${GITHUB_EVENT_PATH:-}" ]]; then
-        copy_runtime "$GITHUB_EVENT_PATH" /tmp/ai-review-ci-runner/event.json
+        copy_runtime "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/event.json"
     fi
     "$docker" exec "$prep" python -c 'import sys; assert sys.version_info[:2] == (3, 14)'
     printf '%s\n' "$prep" > "$state/active"
+}
+
+
+prepare_actions() {
+    local source=$state/action-sources tree=$state/action-tree name url ref
+    mkdir -m700 "$source" "$tree"
+    for name in cache upload-artifact; do
+        case "$name" in
+            cache) ref=55cc8345863c7cc4c66a329aec7e433d2d1c52a9 ;;
+            upload-artifact) ref=ea165f8d65b6e75b540449e92b4886f43607fa02 ;;
+        esac
+        url="https://github.com/actions/$name.git"
+        git init --quiet "$source/$name"
+        git -C "$source/$name" fetch --quiet --no-tags --depth 1 "$url" "$ref"
+        test "$(git -C "$source/$name" rev-parse FETCH_HEAD)" = "$ref"
+        mkdir "$tree/$name"
+        case "$name" in
+            cache) git -C "$source/$name" archive "$ref" dist/restore-only dist/save-only | tar -xf - -C "$tree/$name" ;;
+            upload-artifact) git -C "$source/$name" archive "$ref" dist/upload | tar -xf - -C "$tree/$name" ;;
+        esac
+    done
+    copy_runtime "$tree" /opt/ai-review-ci/actions
 }
 
 containerd_runtime() {
@@ -165,21 +187,45 @@ assert endpoint["Source"] == sys.argv[2]
 run_step() {
     local mode=$1 script=$2 target status=0
     target=$(cat "$state/active")
-    local args=() name
+    local args=(--env "QC_CALLER_RUNNER_TEMP=$RUNNER_TEMP") action_args=() name
     for name in GITHUB_WORKSPACE GITHUB_REPOSITORY GITHUB_REPOSITORY_OWNER GITHUB_REPOSITORY_ID \
         GITHUB_REF GITHUB_REF_NAME GITHUB_REF_TYPE GITHUB_SHA GITHUB_BASE_REF GITHUB_HEAD_REF \
         GITHUB_EVENT_NAME GITHUB_RUN_ID GITHUB_RUN_ATTEMPT GITHUB_RUN_NUMBER GITHUB_ACTOR \
         GITHUB_TRIGGERING_ACTOR GITHUB_SERVER_URL GITHUB_API_URL GITHUB_GRAPHQL_URL GITHUB_JOB \
         GITHUB_ACTIONS RUNNER_OS RUNNER_ARCH CI QC_TIER QC_PROFILE QC_ENFORCEMENT QC_SETUP_RECIPE \
-        QC_INFRA_REF DIFF_COVER_BASE QC_SETUP_CACHE_PATHS QC_SETUP_CACHE_KEY_FILES QC_SETUP_CACHE_PERIOD GH_TOKEN; do
+        QC_INFRA_REF DIFF_COVER_BASE QC_SETUP_CACHE_PATHS QC_SETUP_CACHE_KEY_FILES QC_SETUP_CACHE_PERIOD; do
         if [[ -v "$name" ]]; then args+=(--env "$name"); fi
     done
-    "$docker" exec -i "${args[@]}" --workdir "$PWD" "$target" python /opt/ai-review-ci/run-step.py \
+    if [[ "$mode" == action ]]; then
+        test "$target" = "$caller"
+        test -n "${ACTIONS_RUNTIME_TOKEN:-}"
+        for name in ACTIONS_RUNTIME_TOKEN ACTIONS_RUNTIME_URL ACTIONS_RESULTS_URL ACTIONS_CACHE_URL ACTIONS_CACHE_SERVICE_V2 ACTIONS_ARTIFACT_MAXIMUM_RETENTION_DAYS; do
+            if [[ -v "$name" ]]; then args+=(--env "$name"); fi
+        done
+        args+=(--env "INPUT_PATH=${QC_ACTION_PATH:?}")
+        case "$script" in
+            cache-restore)
+                args+=(--env "INPUT_KEY=${QC_ACTION_KEY:?}" --env "INPUT_RESTORE-KEYS=${QC_ACTION_RESTORE_KEYS:-}" --env INPUT_ENABLECROSSOSARCHIVE=false --env INPUT_FAIL-ON-CACHE-MISS=false --env INPUT_LOOKUP-ONLY=false)
+                ;;
+            cache-save)
+                args+=(--env "INPUT_KEY=${QC_ACTION_KEY:?}" --env INPUT_ENABLECROSSOSARCHIVE=false)
+                ;;
+            artifact-upload)
+                args+=(--env "INPUT_NAME=${QC_ACTION_NAME:-artifact}" --env "INPUT_IF-NO-FILES-FOUND=${QC_ACTION_IF_NO_FILES_FOUND:-warn}" --env "INPUT_INCLUDE-HIDDEN-FILES=${QC_ACTION_INCLUDE_HIDDEN_FILES:-false}" --env "INPUT_RETENTION-DAYS=${QC_ACTION_RETENTION_DAYS:-}" --env INPUT_COMPRESSION-LEVEL=6 --env INPUT_OVERWRITE=false)
+                ;;
+            *) exit 2 ;;
+        esac
+        action_args=("$script")
+        script=/dev/null
+    elif [[ -v GH_TOKEN ]]; then
+        args+=(--env GH_TOKEN)
+    fi
+    "$docker" exec -i "${args[@]}" --workdir "$PWD" "$target" python /opt/ai-review-ci/run-step.py "${action_args[@]}" \
         < "$script" || status=$?
     if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
         "$docker" exec "$target" cat /opt/ai-review-ci/step-state/last-summary >> "$GITHUB_STEP_SUMMARY"
     fi
-    if [[ "$mode" == outputs ]]; then
+    if [[ "$mode" == outputs || "$mode" == action ]]; then
         "$docker" exec "$target" cat /opt/ai-review-ci/step-state/last-output >> "$GITHUB_OUTPUT"
     fi
     return "$status"
@@ -199,10 +245,11 @@ stop() {
 
 case "${1:-}" in
     prepare) prepare "$2" ;;
+    prepare-actions) prepare_actions ;;
     freeze) freeze ;;
     mount-runtime) mount_runtime "$2" "$3" ;;
     unmount-runtime) unmount_runtime "$2" ;;
-    run|outputs) run_step "$1" "$2" ;;
+    run|outputs|action) run_step "$1" "$2" ;;
     stop) stop ;;
     *) exit 2 ;;
 esac

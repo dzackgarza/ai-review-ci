@@ -13,6 +13,17 @@ import sys
 import tempfile
 
 
+ACTION_ENTRYPOINTS = {
+    "cache-restore": "cache/dist/restore-only/index.js",
+    "cache-save": "cache/dist/save-only/index.js",
+    "artifact-upload": "upload-artifact/dist/upload/index.js",
+}
+
+
+def step_only(name: str) -> bool:
+    return name.startswith(("ACTIONS_", "INPUT_")) or name in {"GH_TOKEN", "GITHUB_TOKEN"}
+
+
 def updates(text: str) -> dict[str, str]:
     lines = iter(text.splitlines())
     result = {}
@@ -35,22 +46,37 @@ def updates(text: str) -> dict[str, str]:
             raise ValueError("Malformed GitHub environment command")
         if not name or "\x00" in name or "\x00" in value:
             raise ValueError("Invalid GitHub environment command")
-        if not name.startswith(("GITHUB_", "RUNNER_")) and name != "NODE_OPTIONS":
+        if not name.startswith(("GITHUB_", "RUNNER_")) and name != "NODE_OPTIONS" and not step_only(name):
             result[name] = value
     return result
 
 
-def main() -> int:
-    state = Path("/opt/ai-review-ci/step-state")
+def main(
+    action: str | None = None,
+    *,
+    state: Path = Path("/opt/ai-review-ci/step-state"),
+    actions: Path = Path("/opt/ai-review-ci/actions"),
+    node: str = "/opt/ai-review-ci/node/bin/node",
+) -> int:
+    if action is not None and action not in ACTION_ENTRYPOINTS:
+        raise ValueError(f"Unsupported Sage action: {action}")
     state.mkdir(exist_ok=True)
     persisted = state / "environment.json"
     paths = state / "paths.json"
     env = os.environ.copy()
-    previous = json.loads(persisted.read_text()) if persisted.exists() else {}
+    previous = {
+        name: value
+        for name, value in (json.loads(persisted.read_text()) if persisted.exists() else {}).items()
+        if not step_only(name)
+    }
+    if action is not None:
+        env = {name: value for name, value in env.items() if name not in {"GH_TOKEN", "GITHUB_TOKEN"} and not name.startswith("ACTIONS_ID_TOKEN_")}
+    else:
+        env = {name: value for name, value in env.items() if not name.startswith(("ACTIONS_", "INPUT_"))}
     path_entries = json.loads(paths.read_text()) if paths.exists() else []
     env.update(previous)
     env["PATH"] = os.pathsep.join([*path_entries, env["PATH"]])
-    env["RUNNER_TEMP"] = "/tmp/ai-review-ci-runner"
+    env["RUNNER_TEMP"] = os.environ.get("QC_CALLER_RUNNER_TEMP", "/tmp/ai-review-ci-runner")
     env["GITHUB_EVENT_PATH"] = env["RUNNER_TEMP"] + "/event.json"
     with tempfile.TemporaryDirectory(prefix="step-", dir=state) as directory:
         step = Path(directory)
@@ -58,9 +84,14 @@ def main() -> int:
             command_file = step / name
             command_file.touch()
             env[name] = str(command_file)
-        script = step / "script.sh"
-        script.write_bytes(sys.stdin.buffer.read())
-        result = subprocess.run(["/bin/bash", "--noprofile", "--norc", "-eo", "pipefail", str(script)], env=env)
+        if action is None:
+            script = step / "script.sh"
+            script.write_bytes(sys.stdin.buffer.read())
+            argv = ["/bin/bash", "--noprofile", "--norc", "-eo", "pipefail", str(script)]
+        else:
+            entrypoint = actions / ACTION_ENTRYPOINTS[action]
+            argv = [node, str(entrypoint)]
+        result = subprocess.run(argv, env=env)
         previous.update(updates((step / "GITHUB_ENV").read_text()))
         for entry in (step / "GITHUB_PATH").read_text().splitlines():
             if entry:
@@ -73,4 +104,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1] if len(sys.argv) == 2 else None))
