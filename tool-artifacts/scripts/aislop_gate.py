@@ -172,7 +172,12 @@ def _snapshot_git_context(root: Path, snapshot: Path) -> None:
         return
     environment = {"PATH": os.defpath, "HOME": str(snapshot.parent), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0"}
     metadata = snapshot.parent / "git-context"
-    _command_output(["git", "-c", f"safe.directory={root}", "clone", "--quiet", "--no-local", "--no-checkout", "--template=", "--", str(root), str(metadata)], root, env=environment)
+    git_dir = _command_output(["git", "-c", f"safe.directory={root}", "rev-parse", "--absolute-git-dir"], root, env=environment).rstrip("\n")
+    with tempfile.TemporaryDirectory(prefix="git-trust-", dir=snapshot.parent) as directory:
+        config = Path(directory) / "gitconfig"
+        for path in (str(root), git_dir):
+            _command_output(["git", "config", "--file", str(config), "--add", "safe.directory", path], snapshot.parent, env=environment)
+        _command_output(["git", "clone", "--quiet", "--no-local", "--no-checkout", "--template=", "--", str(root), str(metadata)], root, env=environment | {"GIT_CONFIG_GLOBAL": str(config)})
     shutil.move(metadata / ".git", snapshot / ".git")
     metadata.rmdir()
     _command_output(["git", "config", "--local", "--remove-section", "remote.origin"], snapshot, env=environment)
