@@ -1,7 +1,9 @@
 import importlib.util
 import json
+import os
 from pathlib import Path
 import shutil
+import subprocess
 
 import pytest
 
@@ -79,3 +81,35 @@ def test_reusable_workflow_keeps_caller_code_and_action_paths_inside_sage():
             assert str(sage["env"][env_key]).lower() == str(value).lower(), (name, key)
         assert "ai-review-ci-sage/runner" in sage["with"]["script"]
     assert steps["Dispose the Sage caller and native build broker"]["if"].startswith("always()")
+
+
+def test_sage_checkout_trust_covers_both_exact_mounted_repositories(tmp_path):
+    import yaml
+
+    home = tmp_path / "caller-home"
+    workspace = tmp_path / "workspace"
+    infra = home / "ai-review-ci"
+    unrelated = home / "untrusted"
+    for repository in (workspace, infra, unrelated):
+        repository.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(repository)], check=True)
+    env = {**os.environ, "HOME": str(home), "GITHUB_WORKSPACE": str(workspace),
+           "GIT_CONFIG_GLOBAL": str(home / ".gitconfig"), "GIT_CONFIG_NOSYSTEM": "1",
+           "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1", "LC_ALL": "C"}
+
+    def inspect(repository):
+        return subprocess.run(["git", "-C", str(repository), "rev-parse", "--is-inside-work-tree"],
+                              env=env, capture_output=True, text=True)
+
+    for repository in (workspace, infra, unrelated):
+        denied = inspect(repository)
+        assert denied.returncode != 0 and "dubious ownership" in denied.stderr
+    job = yaml.safe_load((ROOT / ".github/workflows/_qc.yml").read_text())["jobs"]["qc"]
+    trust = next(step for step in job["steps"] if step.get("name") == "Trust the CI checkout")
+    subprocess.run(["bash", "-eo", "pipefail", "-c", trust["run"]], env=env, check=True)
+    for repository in (workspace, infra):
+        trusted = inspect(repository)
+        assert trusted.returncode == 0, trusted.stderr
+        assert trusted.stdout.strip() == "true"
+    denied = inspect(unrelated)
+    assert denied.returncode != 0 and "dubious ownership" in denied.stderr
