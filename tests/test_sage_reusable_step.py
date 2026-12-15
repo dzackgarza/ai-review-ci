@@ -1,6 +1,5 @@
 import importlib.util
 import json
-import os
 from pathlib import Path
 import shutil
 
@@ -53,3 +52,30 @@ fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, 'restored\\n');
 def test_action_step_rejects_arbitrary_entrypoint(tmp_path):
     with pytest.raises(ValueError, match="Unsupported Sage action"):
         STEP.main("../../untrusted.js", state=tmp_path, actions=tmp_path, node="node")
+
+
+def test_reusable_workflow_keeps_caller_code_and_action_paths_inside_sage():
+    import yaml
+
+    job = yaml.safe_load((ROOT / ".github/workflows/_qc.yml").read_text())["jobs"]["qc"]
+    steps = {step["name"]: step for step in job["steps"] if "name" in step}
+    assert "container" not in job
+    for name in (
+        "Install QC commands", "Install QC system packages", "Install pandoc-flowmark (pinned)",
+        "Trust the CI checkout", "Key the project CI environment cache", "Provision project CI environment",
+        "Install project dependencies", "Resolve diff base on first branch push", "Fetch repository policy metadata",
+        "Run QC tier", "Preserve current diagnostics as next branch baseline", "Run gh-boundary tests",
+    ):
+        assert steps[name]["shell"] == "qc-run {0}", name
+    for name, step in steps.items():
+        if not step.get("uses", "").startswith(("actions/cache/", "actions/upload-artifact@")):
+            continue
+        sage = steps[f"{name} (Sage caller)"]
+        assert sage["uses"] == "actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd"
+        assert "inputs.profile == 'sage' && inputs.tier == 'test-ci'" in sage["if"]
+        assert "inputs.profile != 'sage' || inputs.tier != 'test-ci'" in step["if"]
+        for key, value in step["with"].items():
+            env_key = "QC_ACTION_" + key.upper().replace("-", "_")
+            assert str(sage["env"][env_key]).lower() == str(value).lower(), (name, key)
+        assert "ai-review-ci-sage/runner" in sage["with"]["script"]
+    assert steps["Dispose the Sage caller and native build broker"]["if"].startswith("always()")
