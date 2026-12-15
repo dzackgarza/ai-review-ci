@@ -401,10 +401,27 @@ def _execute_build_probe(
                 raise ValueError("Native build namespace destination overlaps executor resources")
         if any(a.is_relative_to(b) or b.is_relative_to(a) for index, a in enumerate(roots) for b in roots[index + 1:]):
             raise ValueError("Overlapping native build mount destinations")
+    indexes = {}
+    selected = {
+        entry["index"]
+        for value in request["sources"].values()
+        for entry in (value if isinstance(value, list) else [value])
+        if "index" in entry
+    }
+    for directory in dict.fromkeys((workspace, manifest.parent)):
+        metadata = tomllib.loads((frozen / "workspace" / directory.relative_to(workspace) / "pyproject.toml").read_text(encoding="utf-8"))
+        for index in metadata.get("tool", {}).get("uv", {}).get("index", []):
+            name = index.get("name")
+            if name not in selected:
+                continue
+            path = _local_build_path(index["url"], directory, resolve=False)
+            if path is not None:
+                index["url"] = path.as_uri()
+            indexes[name] = index
     config = scratch / "pyproject.toml"
     config.write_text(tomli_w.dumps({
         "project": {"name": "aislop-build-ownership-probe", "version": "0.0.0", "dependencies": request["requirements"]},
-        "tool": {"uv": {"sources": request["sources"]}},
+        "tool": {"uv": {"sources": request["sources"], "index": list(indexes.values())}},
     }), encoding="utf-8")
     mounts = [(origin, frozen / name, scratch / name) for origin, name in zip(roots, ["workspace", *(f"input-{index}" for index in range(len(roots) - 1))], strict=True)]
     install = ["pip", "install", "--python", str(python), "--no-editable", "--project", str(manifest.parent), "-r", str(config)]
