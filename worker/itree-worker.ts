@@ -45,7 +45,8 @@ export function buildObjective(issue: Issue, packagePath: string, branch: string
   lines.push(
     `Do the work on branch ${branch}. Commit as you go and push the branch to origin.`,
     `When the work is verified, land it on main as one commit: rebase ${branch} onto origin/main, then squash it into a single commit on top of origin/main (\`git reset --soft origin/main\`, then \`git commit\`). That commit holds only the change the issue asks for and nothing origin/main already has. Leave out process files: pull-request bodies (\`.pr/\`), retry logs, and records of this run. Its message says what changed and contains "Closes #${issue.number}". Run the verification again on that commit and push it straight to main with \`git push origin HEAD:main\`. Do not open a pull request.`,
-    `The goal is met only when the issue's requirements are implemented and verified, every change is committed, and origin/main contains HEAD and a commit whose message contains "Closes #${issue.number}".`,
+    `Before you push to main, the issue body must carry an acceptance checklist that restores every acceptance criterion of the issue without narrowing it, each item ticked only when its work is done and followed by its evidence (the commit on main, the test or the run that shows it). Edit the body with \`gh api -X PATCH repos/${issue.repo}/issues/${issue.number} -F body=@FILE\`. The worker closes the issue after the push; a closure without that checklist is reopened.`,
+    `The goal is met only when the issue's requirements are implemented and verified, every change is committed, the issue body carries that checklist with every item ticked, and origin/main contains HEAD and a commit whose message contains "Closes #${issue.number}".`,
   )
   return lines.join("\n")
 }
@@ -271,9 +272,18 @@ export async function main(argv: ReadonlyArray<string>): Promise<number> {
   return finish(config, issue, branch, outcome)
 }
 
+export function closeIssueCommand(issue: Issue): ReadonlyArray<string> {
+  return ["gh", "api", "-X", "PATCH", `repos/${issue.repo}/issues/${issue.number}`, "-f", "state=closed", "-f", "state_reason=completed"]
+}
+
+function closeIssue(issue: Issue, cwd: string): void {
+  run(closeIssueCommand(issue), cwd)
+}
+
 function finish(config: Config, issue: Issue, branch: string, outcome: Outcome): number {
   switch (outcome.kind) {
     case "complete":
+      closeIssue(issue, config.target)
       writeSummary(config, `## itree worker\n\n#${issue.number} is done: landed on main at ${outcome.commit}\n`)
       return 0
     case "handoff":

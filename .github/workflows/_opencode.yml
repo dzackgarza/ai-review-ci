@@ -161,7 +161,7 @@ jobs:
           if-no-files-found: warn
     permissions:
       contents: write
-      issues: read
+      issues: write
     outputs:
       handoff_issue: ${{ steps.worker.outputs.handoff_issue }}
       handoff_branch: ${{ steps.worker.outputs.handoff_branch }}

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { buildObjective, handOff, landedCommit, parseNext, redact, retryAction, selectModel, superviseGoal } from "./itree-worker"
+import { buildObjective, closeIssueCommand, handOff, landedCommit, parseNext, redact, retryAction, selectModel, superviseGoal } from "./itree-worker"
 
 const issue = { repo: "dzackgarza/example", number: 42, title: "Fix parser", url: "https://github.com/dzackgarza/example/issues/42" }
 
@@ -52,6 +52,12 @@ describe("buildObjective", () => {
     expect(objective).toContain("as one commit")
     expect(objective).toContain("git reset --soft origin/main")
     expect(objective).toContain("`.pr/`")
+    expect(objective).toContain("acceptance checklist")
+    expect(objective).toContain("repos/dzackgarza/example/issues/42")
+  })
+
+  test("a completed issue is closed as completed in its own repository", () => {
+    expect(closeIssueCommand(issue)).toEqual(["gh", "api", "-X", "PATCH", "repos/dzackgarza/example/issues/42", "-f", "state=closed", "-f", "state_reason=completed"])
   })
 
   test("a continuation objective says the earlier work is on the branch", () => {
