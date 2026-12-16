@@ -12,6 +12,7 @@ from ai_review_ci.gates import PROJECT_PROFILES, SUPPORTED_PROFILES
 SCAFFOLD_FILES = ("justfile",)
 DEVELOPMENT_WORKFLOW = "development.yml"
 AMBIENT_WORKFLOW = "ambient.yml"
+ISSUE_CLOSE_AUDIT_WORKFLOW = "issue-close-audit.yml"
 AISLOP_CONFIG = ".aislop/config.yml"
 DEFAULT_INFRA_REF = "main"
 DEFERRED_SCAFFOLD_SURFACES = ("justfile_contract", "justfile_delegation", "justfile_conformance")
@@ -94,12 +95,13 @@ def _write_scaffold(
 
 
 def _write_trigger_workflows(target: pathlib.Path, profile: str, ref: str = DEFAULT_INFRA_REF) -> None:
-    """Write the push-triggered development workflow and, where the profile has one, the ambient audit."""
+    """Write the push-triggered development workflow, the issue-close audit trigger, and, where the profile has one, the ambient audit."""
     _validate_profile(profile)
     target = _git_repo_root(target)
     workflows = [DEVELOPMENT_WORKFLOW]
     if PROJECT_PROFILES[profile].has_ambient_audit:
         workflows.append(AMBIENT_WORKFLOW)
+    workflows.append(ISSUE_CLOSE_AUDIT_WORKFLOW)
 
     existing = [name for name in workflows if (target / ".github" / "workflows" / name).exists()]
     if existing:
