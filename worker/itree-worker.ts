@@ -41,10 +41,10 @@ export function buildObjective(issue: Issue, packagePath: string, branch: string
     `Resolve itree issue #${issue.number} in ${issue.repo}: ${issue.title} (${issue.url}).`,
     `Its complete work package (issue body, comments and ancestor context) is in ${packagePath}. Read all of it before you start.`,
   ]
-  if (state === "existing") lines.push(`Earlier work on this issue is already on branch ${branch}, which is checked out. Read its commits and continue from them.`)
+  if (state === "existing") lines.push(`Earlier work on this issue is already on branch ${branch}, which is checked out. Read its commits and continue from them. Compare them with origin/main first: part or all of that work may already be on main.`)
   lines.push(
     `Do the work on branch ${branch}. Commit as you go and push the branch to origin.`,
-    `When the work is verified, rebase ${branch} onto origin/main, run the verification again, and push it straight to main with \`git push origin HEAD:main\`. Do not open a pull request. The last commit's message contains "Closes #${issue.number}".`,
+    `When the work is verified, land it on main as one commit: rebase ${branch} onto origin/main, then squash it into a single commit on top of origin/main (\`git reset --soft origin/main\`, then \`git commit\`). That commit holds only the change the issue asks for and nothing origin/main already has. Leave out process files: pull-request bodies (\`.pr/\`), retry logs, and records of this run. Its message says what changed and contains "Closes #${issue.number}". Run the verification again on that commit and push it straight to main with \`git push origin HEAD:main\`. Do not open a pull request.`,
     `The goal is met only when the issue's requirements are implemented and verified, every change is committed, and origin/main contains HEAD and a commit whose message contains "Closes #${issue.number}".`,
   )
   return lines.join("\n")
@@ -217,7 +217,7 @@ async function followGoal(client: Client, goals: GoalEvents, deadline: Promise<"
     if (action.kind === "wedged") return { kind: "wedged", reason: stop.reason }
     retries += 1
     await sleep(action.delaySeconds)
-    const text = stop.kind === "paused" ? "resume" : `${objective}\nThe previous goal was judged complete, but origin/main does not contain HEAD and a commit since ${base} whose message contains "Closes #${issue.number}". Rebase ${branch} onto origin/main, verify it, and push it with \`git push origin HEAD:main\`.`
+    const text = stop.kind === "paused" ? "resume" : `${objective}\nThe previous goal was judged complete, but origin/main does not contain HEAD and a commit since ${base} whose message contains "Closes #${issue.number}". Land it on main as one commit as the goal says, verify it, and push it with \`git push origin HEAD:main\`.`
     await client.session.command({ sessionID, name: "goal", text })
   }
 }

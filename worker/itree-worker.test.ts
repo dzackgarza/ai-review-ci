@@ -49,6 +49,9 @@ describe("buildObjective", () => {
     expect(objective).toContain("git push origin HEAD:main")
     expect(objective).toContain("Closes #42")
     expect(objective).toContain("Do not open a pull request")
+    expect(objective).toContain("as one commit")
+    expect(objective).toContain("git reset --soft origin/main")
+    expect(objective).toContain("`.pr/`")
   })
 
   test("a continuation objective says the earlier work is on the branch", () => {
