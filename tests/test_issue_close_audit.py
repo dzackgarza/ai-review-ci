@@ -325,8 +325,11 @@ def test_rapid_reclosures_are_audited_independently() -> None:
 
     first_outcome = audit_one(backend, REPOSITORY, 245, closed_at="2026-12-01T00:00:00Z")
 
-    assert first_outcome.action == "comment"
-    assert audit_marker("comment", f"commit:{COMMIT_CLOSER['oid']}:2026-12-01T00:00:00Z") in backend.posted[0][1]
+    # Deterministic evidence alone cannot confirm coverage (E02): without an
+    # authoritative semantic judgment the disposition is unverified/reopen.
+    assert first_outcome.action == "reopen"
+    assert "semantic judgment is required" in first_outcome.reason
+    assert audit_marker("reopen", f"commit:{COMMIT_CLOSER['oid']}:2026-12-01T00:00:00Z") in backend.posted[0][1]
 
 
 def test_triggering_event_missing_from_the_timeline_is_not_mis_audited() -> None:
@@ -341,6 +344,8 @@ def test_triggering_event_missing_from_the_timeline_is_not_mis_audited() -> None
 
 
 def test_sweep_visits_closure_events_on_a_reopened_issue() -> None:
+    # The closure event is audited even if the issue was reopened later.  With no
+    # authoritative semantic judgment, deterministic evidence yields reopen.
     backend = FakeBackend(
         {245: graphql_payload(body=FULL_BODY, closer=COMMIT_CLOSER, state="OPEN", state_reason=None)},
         commits={COMMIT_CLOSER["oid"]: CommitSummary(message="fix: audit closures", committed_at=CLOSED_AT)},
@@ -350,19 +355,23 @@ def test_sweep_visits_closure_events_on_a_reopened_issue() -> None:
 
     outcomes = audit_sweep(backend, REPOSITORY, since_hours=48)
 
-    assert [(outcome.issue, outcome.action) for outcome in outcomes] == [(245, "comment")]
+    assert [(outcome.issue, outcome.action) for outcome in outcomes] == [(245, "reopen")]
 
 
 def test_repeated_delivery_of_the_same_closure_is_idempotent() -> None:
-    backend = commit_backend(body=FULL_BODY, files=FULL_FILES)
+    # Idempotency is about the same closure key, not about semantic confirmation.
+    # A null-closer closure is reopened (unverified) and a repeated delivery of
+    # that same closure must not post a second ledger.
+    body = "## Requirements\n\n- Implement `reconcile_closer`.\n"
+    backend = FakeBackend({245: graphql_payload(body=body, closer=None)})
 
     first = audit_one(backend, REPOSITORY, 245, closed_at=CLOSED_AT)
     second = audit_one(backend, REPOSITORY, 245, closed_at=CLOSED_AT)
 
-    assert first.action == "comment"
+    assert first.action == "reopen"
     assert second.action == "skip"
     assert len(backend.posted) == 1
-    assert backend.reopened == []
+    assert backend.reopened == [245]
 
 
 def test_scheduled_sweep_visits_recent_closures() -> None:
@@ -379,24 +388,30 @@ def test_scheduled_sweep_visits_recent_closures() -> None:
 
     outcomes = audit_sweep(backend, REPOSITORY, since_hours=48)
 
-    assert [(outcome.issue, outcome.action) for outcome in outcomes] == [(245, "comment"), (246, "skip")]
+    # #245 has deterministic candidate evidence but no semantic judgment, so it is
+    # reopened as unverified rather than confirmed. #246 has no asks.
+    assert [(outcome.issue, outcome.action) for outcome in outcomes] == [(245, "reopen"), (246, "skip")]
 
 
 # --- Classification: coverage, direction, and negative controls ------------
 
 
 def test_pull_request_closer_full_coverage_posts_confirmation() -> None:
+    """Deterministic candidate evidence is recorded, but semantic confirmation
+    requires an authoritative itree judgment (#245 E02).  Without it the audit
+    reopens with an unverified ledger rather than posting a confirmation."""
     backend = pr_backend(body=FULL_BODY, files=FULL_FILES)
 
     outcome = audit_one(backend, REPOSITORY, 245)
 
-    assert outcome.action == "comment"
-    assert backend.reopened == []
+    assert outcome.action == "reopen"
+    assert backend.reopened == [245]
     (number, body) = backend.posted[0]
     assert number == 245
-    assert audit_marker("comment", f"pull_request:552:{CLOSED_AT}") in body
-    assert "coverage confirmed" in body
-    assert "All 3 extracted ask(s) have directional added-line evidence" in body
+    assert audit_marker("reopen", f"pull_request:552:{CLOSED_AT}") in body
+    assert "coverage confirmed" not in body
+    assert "semantic judgment" in body.lower() or "unverified" in body.lower()
+    assert "| unverified |" in body
 
 
 def test_commit_closer_partial_coverage_reopens_with_ledger() -> None:
@@ -510,9 +525,11 @@ def test_added_executable_test_confirms_a_prose_behaviour() -> None:
 
     coverage = classify_asks(extract_asks(body), DiffEvidence(files=files))
 
-    assert coverage[0].classification == "done" or "added test" in " ".join(coverage[0].evidence)
+    # Deterministic test evidence is a candidate, not semantic confirmation.
+    assert coverage[0].classification == "unverified"
+    assert "deterministic candidate evidence only" in " ".join(coverage[0].evidence)
     outcome = audit_one(backend, REPOSITORY, 245)
-    assert outcome.action == "comment", outcome.reason
+    assert outcome.action == "reopen", outcome.reason
 
 
 def test_lean_implementation_without_executable_evidence_is_not_certified() -> None:
@@ -544,8 +561,10 @@ def test_narrative_body_without_ask_section_audits_the_title() -> None:
 
     outcome = audit_one(backend, REPOSITORY, 245)
 
-    assert outcome.action == "comment", outcome.reason
-    assert "all 1 ask(s) covered" in outcome.reason
+    # The title ask is extracted and matched by deterministic evidence, but
+    # confirmation still requires semantic judgment.
+    assert outcome.action == "reopen", outcome.reason
+    assert "semantic judgment is required" in outcome.reason
 
 
 def test_unanchored_ask_with_unrelated_diff_reopens() -> None:
@@ -838,7 +857,10 @@ def test_text_coverage_is_preserved_beside_a_binary_file() -> None:
 
     outcome = audit_one(backend, REPOSITORY, 245)
 
-    assert outcome.action == "comment", outcome.reason
+    # The textual diff is deterministic candidate evidence, but confirmation
+    # still requires semantic judgment (E02).
+    assert outcome.action == "reopen", outcome.reason
+    assert "semantic judgment is required" in outcome.reason
 
 
 def test_commit_file_cap_is_labelled_incomplete() -> None:
@@ -934,10 +956,13 @@ def test_comment_reference_is_independently_attributable_evidence() -> None:
 
     outcome = audit_one(backend, REPOSITORY, 245)
 
-    assert outcome.action == "comment"
-    assert backend.reopened == []
-    confirmation = backend.posted[0][1]
-    assert "single independently attributable, pre-closure reference" in confirmation
+    # The comment reference resolves deterministic candidate evidence, but a
+    # coverage confirmation still requires an authoritative semantic judgment.
+    assert outcome.action == "reopen"
+    assert backend.reopened == [245]
+    ledger = backend.posted[0][1]
+    assert "single independently attributable, pre-closure reference" in ledger
+    assert "semantic judgment is required" in outcome.reason
 
 
 def test_comment_reference_accepts_a_commit_url() -> None:
@@ -959,10 +984,74 @@ def test_comment_reference_accepts_a_commit_url() -> None:
 
     outcome = audit_one(backend, REPOSITORY, 245)
 
+    # Candidate evidence is resolved, but confirmation requires semantic judgment.
+    assert outcome.action == "reopen"
+    assert backend.reopened == [245]
+    assert "single independently attributable, pre-closure reference" in backend.posted[0][1]
+    assert "semantic judgment is required" in outcome.reason
+
+
+
+def test_authoritative_semantic_judgment_allows_confirmation() -> None:
+    """#245 E02: deterministic evidence alone is not enough, but an
+    authoritative itree judgment (satisfied) confirms coverage."""
+    body = "## Requirements\n\n- Implement `audit_closures` in `issue_close_audit.py`.\n"
+    key = f"pull_request:552:{CLOSED_AT}"
+    comments = (
+        IssueComment(
+            created_at="2026-12-05T10:00:00Z",
+            author="github-actions[bot]",
+            author_association="OWNER",
+            body=f"<!-- ai-review-ci:issue-close-judgment satisfied {key} -->\njudged satisfied",
+        ),
+    )
+    backend = pr_backend(body=FULL_BODY, files=FULL_FILES, comments=comments)
+
+    outcome = audit_one(backend, REPOSITORY, 245)
+
     assert outcome.action == "comment"
     assert backend.reopened == []
-    assert "single independently attributable, pre-closure reference" in backend.posted[0][1]
+    confirmation = backend.posted[0][1]
+    assert "coverage confirmed" in confirmation
+    assert "authoritative semantic judgment" in outcome.reason
 
+
+def test_non_author_judgment_cannot_confirm_coverage() -> None:
+    body = "## Requirements\n\n- Implement `audit_closures` in `issue_close_audit.py`.\n"
+    key = f"pull_request:552:{CLOSED_AT}"
+    comments = (
+        IssueComment(
+            created_at="2026-12-05T10:00:00Z",
+            author="someone-else",
+            author_association="MEMBER",
+            body=f"<!-- ai-review-ci:issue-close-judgment satisfied {key} -->\nspoofed",
+        ),
+    )
+    backend = pr_backend(body=FULL_BODY, files=FULL_FILES, comments=comments)
+
+    outcome = audit_one(backend, REPOSITORY, 245)
+
+    assert outcome.action == "reopen"
+    assert "semantic judgment is required" in outcome.reason
+
+
+def test_authoritative_non_satisfied_judgment_does_not_confirm() -> None:
+    body = "## Requirements\n\n- Implement `audit_closures` in `issue_close_audit.py`.\n"
+    key = f"pull_request:552:{CLOSED_AT}"
+    comments = (
+        IssueComment(
+            created_at="2026-12-05T10:00:00Z",
+            author="github-actions[bot]",
+            author_association="OWNER",
+            body=f"<!-- ai-review-ci:issue-close-judgment partial {key} -->\npartial",
+        ),
+    )
+    backend = pr_backend(body=FULL_BODY, files=FULL_FILES, comments=comments)
+
+    outcome = audit_one(backend, REPOSITORY, 245)
+
+    assert outcome.action == "reopen"
+    assert "semantic judgment is required" in outcome.reason
 
 def test_comment_reference_merged_after_closure_is_not_evidence() -> None:
     body = "## Requirements\n\n- Implement `audit_closures` in `issue_close_audit.py`.\n"

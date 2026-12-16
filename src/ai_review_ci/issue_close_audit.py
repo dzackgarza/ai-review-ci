@@ -38,6 +38,15 @@ AUDITOR_LOGIN = "github-actions[bot]"
 MARKER_PREFIX = "<!-- ai-review-ci:issue-close-audit"
 _MARKER_RE = re.compile(r"<!-- ai-review-ci:issue-close-audit (comment|reopen) (\S+) -->")
 
+# A semantic coverage judgment is owned by itree (itree#73 / #64).  The auditor
+# records deterministic candidate evidence but must not confirm coverage from it
+# alone (#245 E02).  An authoritative judgment record can mark a closure key as
+# satisfied; only then may the auditor post a coverage confirmation.
+JUDGMENT_MARKER_PREFIX = "<!-- ai-review-ci:issue-close-judgment"
+_JUDGMENT_RE = re.compile(
+    r"<!-- ai-review-ci:issue-close-judgment (satisfied|missing|partial|contradicts) (\S+) -->"
+)
+
 EXCLUDED_STATE_REASONS = frozenset({"NOT_PLANNED", "DUPLICATE"})
 EXCLUDED_LABELS = frozenset({"duplicate", "not planned", "not-planned"})
 
@@ -724,7 +733,15 @@ def _classification(ask: Ask, evidence: DiffEvidence) -> Coverage:
             )
         if ask_direction in {"negative", "positive"} and evidence_direction == "neutral":
             return Coverage(ask=ask, classification="partial", evidence=evidence_files)
-        return Coverage(ask=ask, classification="done", evidence=evidence_files)
+        # Deterministic evidence alone cannot confirm semantic coverage (#245 E02).
+        # The itree judgment component (itree#73) owns confirmation; until it
+        # records a satisfied judgment for this closure, the disposition is at most
+        # unverified.
+        return Coverage(
+            ask=ask,
+            classification="unverified",
+            evidence=("deterministic candidate evidence only; semantic judgment required", *evidence_files),
+        )
 
     # No anchors: the only deterministic proof that a prose behaviour is
     # implemented is an added executable test that asserts it.
@@ -737,7 +754,12 @@ def _classification(ask: Ask, evidence: DiffEvidence) -> Coverage:
             for line in _added_lines(file.patch)
         ))):
             return Coverage(ask=ask, classification="unverified", evidence=("added test runs opposite to the ask", *test_files))
-        return Coverage(ask=ask, classification="done", evidence=test_files)
+        # A deterministic test is candidate evidence, not semantic confirmation.
+        return Coverage(
+            ask=ask,
+            classification="unverified",
+            evidence=("deterministic candidate evidence only; semantic judgment required", *test_files),
+        )
     if _direction_contradicts(ask_direction, evidence_direction):
         return Coverage(
             ask=ask,
@@ -861,6 +883,27 @@ def prior_action(
     return None
 
 
+def prior_judgment(
+    comments: tuple[IssueComment, ...],
+    key: str,
+    *,
+    auditor: str = AUDITOR_LOGIN,
+) -> str | None:
+    """Return the authoritative semantic judgment recorded for this closure key.
+
+    The itree convergence/completion check (#73 / #64) owns semantic coverage.
+    Only an auditor-authored judgment marker is authoritative; arbitrary comment
+    text cannot certify coverage.
+    """
+    for comment in comments:
+        if comment.author.casefold() != auditor.casefold():
+            continue
+        for match in _JUDGMENT_RE.finditer(comment.body):
+            if match.group(2) == key:
+                return match.group(1)
+    return None
+
+
 def _evidence_note() -> str:
     return (
         "Coverage is judged from added lines of the closer's diff: the direction of the change must match the "
@@ -923,12 +966,22 @@ def render_ledger(issue: IssueSnapshot, event: ClosureEvent, coverage: tuple[Cov
     return "\n".join(lines)
 
 
+_CANDIDATE_EVIDENCE = "deterministic candidate evidence only; semantic judgment required"
+
+
+def _is_candidate_only(item: Coverage) -> bool:
+    return item.classification == "unverified" and any(
+        evidence == _CANDIDATE_EVIDENCE for evidence in item.evidence
+    )
+
+
 def plan_audit(
     issue: IssueSnapshot,
     event: ClosureEvent,
     coverage: tuple[Coverage, ...],
     *,
     prior: str | None,
+    judgment: str | None = None,
 ) -> AuditPlan:
     """Decide the single remediation for this closure.
 
@@ -938,10 +991,26 @@ def plan_audit(
     duplicate ledger.  A later closure of the same issue by the same closer is
     a different closure event and is audited again, so every closure gets its
     own record.
+
+    Coverage confirmation requires an authoritative semantic judgment recorded by
+    the itree convergence/completion check (#73 / #64).  Deterministic candidate
+    evidence alone yields at most an ``unverified`` disposition (#245 E02).
     """
     key = closure_key(event)
+    candidate_only = coverage and all(
+        item.classification == "done" or _is_candidate_only(item) for item in coverage
+    )
     if prior is not None:
         if prior == "reopen" and issue.state == "CLOSED":
+            # If an authoritative semantic judgment has since arrived, post the
+            # confirmation instead of retrying the reopen.
+            if candidate_only and judgment == "satisfied":
+                return AuditPlan(
+                    action="comment",
+                    reason=f"all {len(coverage)} ask(s) covered by authoritative semantic judgment",
+                    marker=audit_marker("comment", key),
+                    body=render_confirmation(issue, event, coverage),
+                )
             return AuditPlan(
                 action="reopen",
                 reason="previous reopen did not stick; retry reopen",
@@ -949,13 +1018,22 @@ def plan_audit(
                 body="",
             )
         return AuditPlan(action="skip", reason=f"already audited as {prior} for this closure", marker=audit_marker("comment", key))
-    if coverage and all(item.classification == "done" for item in coverage):
+
+    if candidate_only:
+        if judgment == "satisfied":
+            return AuditPlan(
+                action="comment",
+                reason=f"all {len(coverage)} ask(s) covered by authoritative semantic judgment",
+                marker=audit_marker("comment", key),
+                body=render_confirmation(issue, event, coverage),
+            )
         return AuditPlan(
-            action="comment",
-            reason=f"all {len(coverage)} ask(s) covered",
-            marker=audit_marker("comment", key),
-            body=render_confirmation(issue, event, coverage),
+            action="reopen",
+            reason="deterministic candidate evidence exists but semantic judgment is required before confirmation",
+            marker=audit_marker("reopen", key),
+            body=render_ledger(issue, event, coverage),
         )
+
     return AuditPlan(
         action="reopen",
         reason="one or more asks are not covered by the closer's diff",

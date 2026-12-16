@@ -37,6 +37,7 @@ from ai_review_ci.issue_close_audit import (
     extract_asks,
     plan_audit,
     prior_action,
+    prior_judgment,
 )
 
 _REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -564,9 +565,11 @@ def audit_one(
     provenance, evidence = resolve_evidence(backend, repository, issue, event)
     resolved_event = event.model_copy(update={"provenance": provenance})
     coverage = classify_asks(asks, evidence)
+    comments = backend.comments(number)
     key = closure_key(resolved_event)
-    prior = prior_action(backend.comments(number), key)
-    plan = plan_audit(issue, resolved_event, coverage, prior=prior)
+    prior = prior_action(comments, key)
+    judgment = prior_judgment(comments, key)
+    plan = plan_audit(issue, resolved_event, coverage, prior=prior, judgment=judgment)
     if plan.action == "comment":
         if not dry_run:
             backend.comment(number, plan.body)
