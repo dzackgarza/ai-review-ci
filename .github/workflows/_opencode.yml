@@ -111,6 +111,9 @@ jobs:
         with:
           toolchain: 1.88.0
       - name: Provision OpenMath OS and infrastructure
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPENMATH_RESEARCH_IMAGE: job
         run: |
           git clone --depth 1 --single-branch --branch main https://github.com/dzackgarza/ai.git "$HOME/ai"
           bash "$HOME/ai/scripts/setup-openmath-os"
