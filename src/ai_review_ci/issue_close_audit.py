@@ -906,9 +906,11 @@ def prior_judgment(
 
 def _evidence_note() -> str:
     return (
-        "Coverage is judged from added lines of the closer's diff: the direction of the change must match the "
-        "ask. Removed lines, unchanged context, comment-only mentions, and the commit message are leads, not "
-        "coverage. Prose behaviour is confirmed only by an added executable test that asserts it."
+        "Coverage candidate evidence is taken from added lines of the closer's diff: the direction of the change "
+        "must match the ask. Removed lines, unchanged context, comment-only mentions, and the commit message are "
+        "leads, not coverage. Prose behaviour needs an added executable test that asserts it as candidate evidence. "
+        "Deterministic evidence alone yields at most an unverified disposition; a coverage-confirming comment "
+        "requires an authoritative itree semantic judgment record for this closure (#245, itree#73/#64)."
     )
 
 
