@@ -62,7 +62,7 @@ export function redact(text: string, secrets: ReadonlyArray<string>): string {
 
 function run(command: ReadonlyArray<string>, cwd: string): string {
   const result = Bun.spawnSync([...command], { cwd, stdout: "pipe", stderr: "pipe" })
-  if (result.exitCode !== 0) throw new Error(`${command.slice(0, 3).join(" ")} failed (exit ${result.exitCode}): ${result.stderr.toString().trim()}`)
+  if (result.exitCode !== 0) throw new Error(`${command.slice(0, 3).join(" ")} failed (exit ${result.exitCode}): ${[result.stdout.toString().trim(), result.stderr.toString().trim()].filter((part) => part.length > 0).join("\n")}`)
   return result.stdout.toString()
 }
 
