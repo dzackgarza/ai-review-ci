@@ -397,7 +397,7 @@ def test_qc_workflow_installs_flowmark_runtime_dependencies() -> None:
     ]
     assert commands[commands.index("fi") + 1 :] == [
         "sudo DEBIAN_FRONTEND=noninteractive apt-get update",
-        "sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pandoc ripgrep unzip jq gh",
+        "sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pandoc ripgrep unzip jq gh bubblewrap",
     ]
 
 
@@ -409,7 +409,7 @@ def test_sage_container_provisions_qc_tool_dependencies() -> None:
     rust = steps[names.index("Install Rust in the Sage job container")]
 
     assert "jq" in install["run"].split()
-    assert rust["if"] == "job.container.id != ''"
+    assert rust["if"] == "inputs.profile == 'sage' && inputs.tier == 'test-ci'"
     assert rust["with"]["toolchain"] == "1.88.0"
     assert names.index("Install Rust in the Sage job container") < names.index("Run QC tier")
 
@@ -426,15 +426,31 @@ def test_qc_workflow_installs_project_profile_before_running_acceptance() -> Non
 
 def test_sage_ci_runs_the_setup_recipe_in_the_published_runtime() -> None:
     job = _workflow_jobs("_qc.yml")["qc"]
-    assert job["container"] == "${{ inputs.profile == 'sage' && inputs.tier == 'test-ci' && 'ghcr.io/dzackgarza/sage:develop' || '' }}"
+    assert "container" not in job
     assert job["defaults"]["run"]["shell"] == "bash"
 
     names = [step.get("name") for step in job["steps"]]
     node = job["steps"][names.index("Install node in the job container")]
     assert node["uses"].startswith("actions/setup-node@")
-    assert node["if"] == "job.container.id != ''"
+    assert node["if"] == "inputs.profile == 'sage' && inputs.tier == 'test-ci'"
+    assert names.index("Prepare the Sage image and pinned cache and artifact actions") < names.index("Install QC commands")
+    assert names.index("Install node in the job container") < names.index("Start the isolated native build broker and Sage caller")
+    assert names.index("Start the isolated native build broker and Sage caller") < names.index("Provision project CI environment")
+    for name in ("Provision project CI environment", "Install project dependencies", "Run QC tier"):
+        assert job["steps"][names.index(name)]["shell"] == "qc-run {0}"
     assert names.index("Install bun") < names.index("Provision project CI environment")
     assert names.index("Install node in the job container") < names.index("Provision project CI environment")
+
+
+def test_sage_hatch_boundary_provisions_the_qc_node_runtime() -> None:
+    shared = _workflow_jobs("_qc.yml")["qc"]["steps"]
+    expected = next(step for step in shared if step.get("name") == "Install node in the job container")
+    steps = _workflow_jobs("ci.yml")["sage-syntax-boundary"]["steps"]
+    probe_index = next(index for index, step in enumerate(steps) if step.get("name") == "Check Hatch source build isolation in the Sage container")
+    node, = [step for step in steps[:probe_index] if step.get("uses", "").startswith("actions/setup-node@")]
+    assert node["uses"] == expected["uses"]
+    assert node["with"] == expected["with"]
+    assert "if" not in node
 
 
 def test_sage_ambient_does_not_require_project_dependencies() -> None:
@@ -477,9 +493,15 @@ def test_qc_workflow_caches_project_setup_around_the_recipe(tmp_path: pathlib.Pa
     assert names.index("Restore the project CI environment") < names.index("Provision project CI environment")
     assert names.index("Provision project CI environment") < names.index("Save the project CI environment")
     assert names.index("Save the project CI environment") < names.index("Run QC tier")
-    for step in (key_step, restore):
-        assert step["if"] == "inputs.setup_cache_paths != ''"
-    assert save["if"] == "inputs.setup_cache_paths != '' && steps.setup-cache.outputs.cache-hit != 'true'"
+    assert key_step["if"] == "inputs.setup_cache_paths != ''"
+    assert restore["if"] == "(inputs.profile != 'sage' || inputs.tier != 'test-ci') && (inputs.setup_cache_paths != '')"
+    assert save["if"] == "(inputs.profile != 'sage' || inputs.tier != 'test-ci') && (inputs.setup_cache_paths != '' && steps.setup-cache.outputs.cache-hit != 'true')"
+    sage_restore = job["steps"][names.index("Restore the project CI environment (Sage caller)")]
+    sage_save = job["steps"][names.index("Save the project CI environment (Sage caller)")]
+    assert sage_restore["id"] == "setup-cache-sage"
+    assert sage_restore["env"] == sage_save["env"]
+    assert sage_save["if"] == "(inputs.profile == 'sage' && inputs.tier == 'test-ci') && (inputs.setup_cache_paths != '' && steps.setup-cache-sage.outputs.cache-hit != 'true')"
+    assert names.index(sage_restore["name"]) < names.index("Provision project CI environment") < names.index(sage_save["name"])
     assert restore["with"] == save["with"]
 
     (tmp_path / "setup.sh").write_text("install v1\n")
@@ -661,7 +683,7 @@ def test_qc_retains_pytest_history_after_all_test_steps(profile: str) -> None:
     steps = _workflow_jobs("_qc.yml")["qc"]["steps"]
     upload = next(step for step in steps if step.get("name") == f"Retain {profile} pytest history")
     assert steps.index(upload) > next(i for i, step in enumerate(steps) if step.get("name") == "Run gh-boundary tests")
-    assert upload["if"] == "always()"
+    assert upload["if"] == "always() && (inputs.profile != 'sage' || inputs.tier != 'test-ci')"
     assert upload["uses"].startswith("actions/upload-artifact@")
     assert upload["with"] == {
         "name": "${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.tier }}-${{ inputs.profile }}-" + profile + "-pytest-history",
