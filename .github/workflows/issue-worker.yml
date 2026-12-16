@@ -17,7 +17,6 @@ jobs:
     uses: dzackgarza/ai-review-ci/.github/workflows/_opencode.yml@main
     permissions:
       contents: write
-      pull-requests: write
       issues: write
       actions: write
     with:

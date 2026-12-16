@@ -23,7 +23,7 @@ test("a failure inside supervision stops the OpenCode server it started", async 
   const config = { repo: issue.repo, target: work, artifactDir: artifacts, model: "nope/nope", backoffSeconds: 1 }
   const before = servers()
 
-  await expect(superviseGoal(config, issue, "itree/7", "Unused.", [])).rejects.toBeInstanceOf(Error)
+  await expect(superviseGoal(config, issue, "itree/7", "0000000000000000000000000000000000000000", "Unused.", [])).rejects.toBeInstanceOf(Error)
 
   expect(servers()).toBe(before)
 }, 55_000)

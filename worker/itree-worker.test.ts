@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { buildObjective, handOff, parseNext, redact, retryAction, selectModel, superviseGoal } from "./itree-worker"
+import { buildObjective, handOff, landedCommit, parseNext, redact, retryAction, selectModel, superviseGoal } from "./itree-worker"
 
 const issue = { repo: "dzackgarza/example", number: 42, title: "Fix parser", url: "https://github.com/dzackgarza/example/issues/42" }
 
@@ -42,11 +42,13 @@ describe("selectModel", () => {
 })
 
 describe("buildObjective", () => {
-  test("a new branch objective names the package, the branch, and the closing pull request", () => {
+  test("a new branch objective names the package, the branch, the push to main, and the closing commit", () => {
     const objective = buildObjective(issue, "/artifacts/work-package.md", "itree/42", "new")
     expect(objective).toContain("/artifacts/work-package.md")
     expect(objective).toContain("itree/42")
+    expect(objective).toContain("git push origin HEAD:main")
     expect(objective).toContain("Closes #42")
+    expect(objective).toContain("Do not open a pull request")
   })
 
   test("a continuation objective says the earlier work is on the branch", () => {
@@ -116,7 +118,7 @@ describe("stop policy against a real OpenCode service whose provider returns 402
   test("each wedged goal is retried, three are salvaged in new sessions, and the fourth hands the work to the issue branch", async () => {
     const config = { repo: probeIssue.repo, target: work, artifactDir: artifacts, model: "failprov/m", backoffSeconds: 0.01 }
 
-    const outcome = await superviseGoal(config, probeIssue, "itree/7", "Create a.txt and commit it.", [])
+    const outcome = await superviseGoal(config, probeIssue, "itree/7", git(["rev-parse", "HEAD"], work), "Create a.txt and commit it.", [])
 
     expect(outcome.kind).toBe("handoff")
     const paused = readFileSync(join(artifacts, "events.ndjson"), "utf8").split("\n").filter((line) => line.includes('"status":"paused"')).map((line) => JSON.parse(line).data.sessionID)
@@ -131,4 +133,56 @@ describe("stop policy against a real OpenCode service whose provider returns 402
     expect(git(["show", "refs/heads/itree/7:draft.txt"], origin)).toBe("unfinished")
     expect(readFileSync(outputs, "utf8")).toBe("handoff_issue=7\nhandoff_branch=itree/7\nhandoff_reason<<HANDOFF_REASON\nprobe stop\nHANDOFF_REASON\n")
   }, 55_000)
+})
+
+describe("landedCommit", () => {
+  const root = mkdtempSync(join(tmpdir(), "itree-landed-"))
+  const origin = join(root, "origin.git")
+  const work = join(root, "work")
+  const landedIssue = { repo: "dzackgarza/example", number: 7, title: "Land", url: "https://github.com/dzackgarza/example/issues/7" }
+  let base = ""
+
+  function commit(file: string, message: string): string {
+    writeFileSync(join(work, file), `${file}\n`)
+    git(["add", file], work)
+    git(["commit", "-q", "-m", message], work)
+    return git(["rev-parse", "HEAD"], work)
+  }
+
+  beforeAll(() => {
+    git(["init", "--bare", "-q", "-b", "main", origin], root)
+    git(["init", "-q", "-b", "main", work], root)
+    git(["config", "user.name", "probe"], work)
+    git(["config", "user.email", "probe@example.invalid"], work)
+    git(["config", "core.hooksPath", "/dev/null"], work)
+    base = commit("init.txt", "init")
+    git(["remote", "add", "origin", origin], work)
+    git(["push", "-q", "origin", "main"], work)
+    git(["checkout", "-q", "-b", "itree/7"], work)
+  })
+
+  afterAll(() => {
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  test("work pushed only to the issue branch has not landed", () => {
+    commit("a.txt", "Fix the parser\n\nCloses #7")
+    git(["push", "-q", "origin", "HEAD:refs/heads/itree/7"], work)
+    expect(landedCommit(landedIssue, base, work)).toBe("")
+  })
+
+  test("a closing commit for another issue does not count", () => {
+    git(["reset", "-q", "--hard", base], work)
+    commit("b.txt", "Fix the lexer\n\nCloses #70")
+    git(["push", "-q", "origin", "HEAD:main"], work)
+    expect(landedCommit(landedIssue, base, work)).toBe("")
+  })
+
+  test("a closing commit pushed to main lands the issue when main contains HEAD", () => {
+    const closing = commit("c.txt", "Fix the parser\n\nCloses #7")
+    git(["push", "-q", "origin", "HEAD:main"], work)
+    expect(landedCommit(landedIssue, base, work)).toBe(closing)
+    commit("d.txt", "Unpushed follow-up")
+    expect(landedCommit(landedIssue, base, work)).toBe("")
+  })
 })

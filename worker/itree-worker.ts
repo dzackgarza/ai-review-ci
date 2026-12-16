@@ -16,8 +16,8 @@ export type BranchState = "new" | "existing"
 export type RetryAction = { kind: "retry"; delaySeconds: number } | { kind: "wedged" }
 type GoalStatus = "active" | "paused" | "complete"
 type Goal = { status: GoalStatus; reason?: string }
-type Stop = { kind: "paused"; reason: string } | { kind: "complete-without-pr"; reason: string }
-type Outcome = { kind: "complete"; pr: string } | { kind: "handoff"; reason: string }
+type Stop = { kind: "paused"; reason: string } | { kind: "complete-unlanded"; reason: string }
+type Outcome = { kind: "complete"; commit: string } | { kind: "handoff"; reason: string }
 type GoalResult = Outcome | { kind: "wedged"; reason: string }
 
 export function parseNext(repo: string, raw: string): QueueSelection {
@@ -44,7 +44,8 @@ export function buildObjective(issue: Issue, packagePath: string, branch: string
   if (state === "existing") lines.push(`Earlier work on this issue is already on branch ${branch}, which is checked out. Read its commits and continue from them.`)
   lines.push(
     `Do the work on branch ${branch}. Commit as you go and push the branch to origin.`,
-    `The goal is met only when the issue's requirements are implemented and verified, every change is committed and pushed to ${branch}, and an open pull request from ${branch} has a body that contains "Closes #${issue.number}".`,
+    `When the work is verified, rebase ${branch} onto origin/main, run the verification again, and push it straight to main with \`git push origin HEAD:main\`. Do not open a pull request. The last commit's message contains "Closes #${issue.number}".`,
+    `The goal is met only when the issue's requirements are implemented and verified, every change is committed, and origin/main contains HEAD and a commit whose message contains "Closes #${issue.number}".`,
   )
   return lines.join("\n")
 }
@@ -86,8 +87,19 @@ function writeSummary(config: Config, text: string): void {
   if (stepSummary !== undefined) appendFileSync(stepSummary, text)
 }
 
-function openPullRequest(issue: Issue, branch: string, cwd: string): string {
-  return run(["gh", "pr", "list", "--repo", issue.repo, "--head", branch, "--state", "open", "--json", "url", "--jq", ".[0].url // \"\""], cwd).trim()
+export function closingPattern(issue: Issue): string {
+  return `Closes #${issue.number}([^0-9]|$)`
+}
+
+export function mainHead(cwd: string): string {
+  run(["git", "fetch", "origin", "refs/heads/main:refs/remotes/origin/main"], cwd)
+  return run(["git", "rev-parse", "refs/remotes/origin/main"], cwd).trim()
+}
+
+export function landedCommit(issue: Issue, base: string, cwd: string): string {
+  const head = mainHead(cwd)
+  if (!succeeds(["git", "merge-base", "--is-ancestor", "HEAD", head], cwd)) return ""
+  return run(["git", "log", "-E", `--grep=${closingPattern(issue)}`, "--format=%H", "-n", "1", `${base}..${head}`], cwd).trim()
 }
 
 function checkoutIssueBranch(branch: string, cwd: string): BranchState {
@@ -159,17 +171,17 @@ async function chooseModel(client: Client, requested: string): Promise<ModelRef>
   throw new Error(requested === "auto" ? "the OpenCode model catalog has no active free opencode model" : `${requested} is not in the OpenCode model catalog`)
 }
 
-export async function superviseGoal(config: Config, issue: Issue, branch: string, objective: string, secrets: ReadonlyArray<string>): Promise<Outcome> {
+export async function superviseGoal(config: Config, issue: Issue, branch: string, base: string, objective: string, secrets: ReadonlyArray<string>): Promise<Outcome> {
   const { client, server } = await startServer(config.target)
   const subscriptions = new AbortController()
-  return runSession(client, config, issue, branch, objective, secrets, subscriptions).finally(async () => {
+  return runSession(client, config, issue, branch, base, objective, secrets, subscriptions).finally(async () => {
     subscriptions.abort()
     server.kill()
     await server.exited
   })
 }
 
-async function runSession(client: Client, config: Config, issue: Issue, branch: string, objective: string, secrets: ReadonlyArray<string>, subscriptions: AbortController): Promise<Outcome> {
+async function runSession(client: Client, config: Config, issue: Issue, branch: string, base: string, objective: string, secrets: ReadonlyArray<string>, subscriptions: AbortController): Promise<Outcome> {
   const model = await chooseModel(client, config.model)
   const logging = logSessionEvents(client, join(config.artifactDir, "events.ndjson"), secrets, subscriptions.signal)
   const goals = client.event.subscribe({ types: ["rpc.opencode.goal.changed"], signal: subscriptions.signal })[Symbol.asyncIterator]()
@@ -178,7 +190,7 @@ async function runSession(client: Client, config: Config, issue: Issue, branch: 
   let outcome: Outcome | undefined
   for (let salvages = 0; outcome === undefined; salvages += 1) {
     const session = await client.session.create({ location: { directory: config.target }, model })
-    const result = await followGoal(client, goals, deadline, session.id, config, issue, branch, salvages === 0 ? objective : salvageObjective)
+    const result = await followGoal(client, goals, deadline, session.id, config, issue, branch, base, salvages === 0 ? objective : salvageObjective)
     if (result.kind !== "wedged") outcome = result
     else if (salvages === MAX_SALVAGES) outcome = { kind: "handoff", reason: result.reason }
   }
@@ -189,7 +201,7 @@ async function runSession(client: Client, config: Config, issue: Issue, branch: 
 
 type GoalEvents = ReturnType<ReturnType<Client["event"]["subscribe"]>[typeof Symbol.asyncIterator]>
 
-async function followGoal(client: Client, goals: GoalEvents, deadline: Promise<"timer">, sessionID: string, config: Config, issue: Issue, branch: string, objective: string): Promise<GoalResult> {
+async function followGoal(client: Client, goals: GoalEvents, deadline: Promise<"timer">, sessionID: string, config: Config, issue: Issue, branch: string, base: string, objective: string): Promise<GoalResult> {
   await client.session.command({ sessionID, name: "goal", text: objective })
   let retries = 0
   while (true) {
@@ -199,21 +211,22 @@ async function followGoal(client: Client, goals: GoalEvents, deadline: Promise<"
     const data = next.value.data
     if (typeof data !== "object" || data === null || !isGoalChange(data)) continue
     if (data.sessionID !== sessionID || data.goal === null || data.goal.status === "active") continue
-    const stop = classify(data.goal, issue, branch, config.target)
-    if (stop === "met") return { kind: "complete", pr: openPullRequest(issue, branch, config.target) }
+    const stop = classify(data.goal, issue, base, config.target)
+    if (typeof stop === "string") return { kind: "complete", commit: stop }
     const action = retryAction(retries, config.backoffSeconds)
     if (action.kind === "wedged") return { kind: "wedged", reason: stop.reason }
     retries += 1
     await sleep(action.delaySeconds)
-    const text = stop.kind === "paused" ? "resume" : `${objective}\nThe previous goal was judged complete, but no open pull request from ${branch} exists. Open it.`
+    const text = stop.kind === "paused" ? "resume" : `${objective}\nThe previous goal was judged complete, but origin/main does not contain HEAD and a commit since ${base} whose message contains "Closes #${issue.number}". Rebase ${branch} onto origin/main, verify it, and push it with \`git push origin HEAD:main\`.`
     await client.session.command({ sessionID, name: "goal", text })
   }
 }
 
-function classify(goal: Goal, issue: Issue, branch: string, cwd: string): Stop | "met" {
+function classify(goal: Goal, issue: Issue, base: string, cwd: string): Stop | string {
   if (goal.status === "paused") return { kind: "paused", reason: goal.reason ?? "the goal paused" }
-  if (openPullRequest(issue, branch, cwd) !== "") return "met"
-  return { kind: "complete-without-pr", reason: "the goal was judged complete without an open pull request" }
+  const commit = landedCommit(issue, base, cwd)
+  if (commit !== "") return commit
+  return { kind: "complete-unlanded", reason: "the goal was judged complete without landing on main" }
 }
 
 export async function main(argv: ReadonlyArray<string>): Promise<number> {
@@ -248,24 +261,20 @@ export async function main(argv: ReadonlyArray<string>): Promise<number> {
   }
   const issue = selection.issue
   const branch = `itree/${issue.number}`
+  const base = mainHead(config.target)
   const state = checkoutIssueBranch(branch, config.target)
-  const existingPr = openPullRequest(issue, branch, config.target)
-  if (existingPr !== "") {
-    writeSummary(config, `## itree worker\n\n#${issue.number} already has an open pull request: ${existingPr}\n`)
-    return 0
-  }
   const packagePath = join(config.artifactDir, "work-package.md")
   writeFileSync(packagePath, run(["itree", "work", `${issue.repo}#${issue.number}`], config.target))
   const objective = buildObjective(issue, packagePath, branch, state)
   writeFileSync(join(config.artifactDir, "objective.md"), objective)
-  const outcome = await superviseGoal(config, issue, branch, objective, secrets)
+  const outcome = await superviseGoal(config, issue, branch, base, objective, secrets)
   return finish(config, issue, branch, outcome)
 }
 
 function finish(config: Config, issue: Issue, branch: string, outcome: Outcome): number {
   switch (outcome.kind) {
     case "complete":
-      writeSummary(config, `## itree worker\n\n#${issue.number} is done: ${outcome.pr}\n`)
+      writeSummary(config, `## itree worker\n\n#${issue.number} is done: landed on main at ${outcome.commit}\n`)
       return 0
     case "handoff":
       handOff(config, issue, branch, outcome.reason)

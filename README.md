@@ -319,33 +319,31 @@ jobs:
     uses: dzackgarza/ai-review-ci/.github/workflows/_opencode.yml@main
     permissions:
       contents: write
-      pull-requests: write
       issues: write
       actions: write
     with:
       profile: python
 ```
 
-The caller grants these permissions. The `work` job, which runs the agent, keeps only `contents: write`, `pull-requests: write` and `issues: read`, so the agent cannot write issues. The `handoff` job keeps only `issues: write` and `actions: write`.
+The caller grants these permissions. The `work` job, which runs the agent, keeps only `contents: write` and `issues: read`, so the agent cannot write issues. The `handoff` job keeps only `issues: write` and `actions: write`.
 
 | Permission | Use |
 | --- | --- |
-| `contents: write` | the agent and the worker push the issue branch |
-| `pull-requests: write` | the agent opens the pull request |
+| `contents: write` | the agent pushes the issue branch and lands it on `main`; the worker pushes a handoff branch |
 | `issues: write` | the handoff comments on the issue |
 | `actions: write` | the handoff dispatches the next run, so the caller needs `workflow_dispatch` |
 
-The caller repository must also allow GitHub Actions to create pull requests (Settings → Actions → General, or `gh api -X PUT repos/OWNER/REPO/actions/permissions/workflow -F can_approve_pull_request_reviews=true`). Without it, the agent cannot open the pull request.
+`main` must accept pushes from the workflow's `GITHUB_TOKEN`. A branch protection rule or ruleset that requires pull requests on `main` stops the agent from landing the work.
 
 The worker, `worker/itree-worker.ts`, does these steps:
 
 1. It runs `itree next --json <owner/repo>`. If no work unit is ready, it exits `0`.
 2. It writes the `itree work` package (issue body, comments and ancestor context) to the artifact directory.
-3. It checks out the branch `itree/<number>`. If that branch is on origin, the agent continues from the earlier work. If the branch already has an open pull request, the worker exits `0`.
-4. It starts a private `opencode serve` and sets a `/goal`. The goal is met when the work is pushed to `itree/<number>` and an open pull request has `Closes #<number>`.
-5. It follows the goal state through the OpenCode API (`rpc.opencode.goal.changed`). The run succeeds when the goal is `complete` and the pull request is open.
+3. It records the tip of `origin/main` and checks out the branch `itree/<number>`. If that branch is on origin, the agent continues from the earlier work.
+4. It starts a private `opencode serve` and sets a `/goal`. The agent rebases its verified work onto `origin/main` and pushes it with `git push origin HEAD:main`; it opens no pull request. The goal is met when `origin/main` contains `HEAD` and a commit since the recorded tip whose message contains `Closes #<number>`.
+5. It follows the goal state through the OpenCode API (`rpc.opencode.goal.changed`). The run succeeds when the goal is `complete` and the work has landed on `main`.
 
-A stop is a paused goal (for example, a provider failure or three stalled rounds), or a complete goal without an open pull request. The worker retries a stopped goal in the same session up to 4 times, with a delay of 60 s, 120 s, 240 s, then 480 s. A stop after the last retry wedges the goal. The worker salvages a wedged goal with a new session and a new goal, which continues from the working tree, up to 3 times in one run. After the fourth wedged goal, or after 330 minutes, the run hands off:
+A stop is a paused goal (for example, a provider failure or three stalled rounds), or a complete goal whose work has not landed on `main`. The worker retries a stopped goal in the same session up to 4 times, with a delay of 60 s, 120 s, 240 s, then 480 s. A stop after the last retry wedges the goal. The worker salvages a wedged goal with a new session and a new goal, which continues from the working tree, up to 3 times in one run. After the fourth wedged goal, or after 330 minutes, the run hands off:
 
 1. The worker commits all changes as a WIP commit, pushes `itree/<number>`, and exits `0` with the issue, branch and reason as job outputs.
 2. The `handoff` job comments on the issue with the branch name and the stop reason.
