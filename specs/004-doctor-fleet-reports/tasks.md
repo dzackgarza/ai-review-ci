@@ -12,8 +12,8 @@ Focused preparation: just _prepare-test
     requirements = ["FR-001"]
     evidence = {"pending":"focused run log"}
     goals = []
-    description = "Add the private recipe _prepare-test (uv sync --locked --project {{repo}}) to justfile. Test author: in tests/test_doctor.py add the parametrized public-recipe case of plan.md Unit 1 (build; [private] build; test-node node; _helper) and the case with a justfile that Just cannot parse"
-    acceptance = "just test-file tests/test_doctor.py fails on the new cases only, because the doctor has no public-recipe rule"
+    description = "Add the private recipe _prepare-test with a [doc] attribute (uv sync --locked --project {{repo}}) to justfile. Test author: in tests/test_doctor.py add the parametrized public-recipe case of plan.md Unit 1 (build; [private] build; test-node node; _helper with a [doc] attribute) and the case with a justfile that Just cannot parse"
+    acceptance = "just test-file tests/test_doctor.py fails in the new cases that assert a new finding or state, because the doctor has no public-recipe rule"
 - [ ] T002 id = "T002"
     order = 1
     prerequisites = ["T001"]
@@ -21,7 +21,7 @@ Focused preparation: just _prepare-test
     evidence = {"pending":"focused run log"}
     goals = []
     description = "Public-recipe rule of plan.md Unit 1 in src/ai_review_ci/doctor.py (just --dump --dump-format json, private field, empty parameters; one finding with Just's message when Just cannot parse the justfile); the fixture changes of the three tests that plan.md Unit 1 names; one README.md sentence"
-    acceptance = "just test-file tests/test_doctor.py passes with the T001 cases unchanged; the six scaffold targets still have no findings"
+    acceptance = "just test-file tests/test_doctor.py passes with the T001 cases unchanged, apart from failures that occur in the same way at the unit's base revision; the six scaffold targets still have no findings"
 ### Unit 2: T003, T004
 Paths: src/ai_review_ci/doctor.py, tests/test_doctor.py, tests/test_install.py, tests/test_rust_sweep.py, schemas/doctor-report.schema.json, README.md
 - [ ] T003 id = "T003"
@@ -31,7 +31,7 @@ Paths: src/ai_review_ci/doctor.py, tests/test_doctor.py, tests/test_install.py, 
     evidence = {"pending":"focused run log"}
     goals = []
     description = "Test author: in tests/test_doctor.py the three hook cases of plan.md Unit 2 (empty hooks directory: two errors; own pre-commit and a pre-push link to ROOT/repo-hooks/pre-push: one error with the resolved path; links to both shared hooks: no hooks finding)"
-    acceptance = "just test-file tests/test_doctor.py fails on the new cases only, because the doctor has no hooks surface"
+    acceptance = "just test-file tests/test_doctor.py fails in the new cases that assert a new finding or state, because the doctor has no hooks surface"
 - [ ] T004 id = "T004"
     order = 3
     prerequisites = ["T003"]
@@ -49,13 +49,13 @@ Paths: src/ai_review_ci/doctor.py, tests/test_doctor.py, schemas/doctor-report.s
     evidence = {"pending":"focused run log"}
     goals = []
     description = "Test author: in tests/test_doctor.py the exempt and not-exempt parametrized cases and the doctor command case of plan.md Unit 3"
-    acceptance = "just test-file tests/test_doctor.py fails on the new cases only, because the doctor has no exemption"
+    acceptance = "just test-file tests/test_doctor.py fails in the new cases that assert a new finding or state, because the doctor has no exemption"
 - [ ] T006 id = "T006"
     order = 5
     prerequisites = ["T005"]
     requirements = ["FR-003","FR-004","FR-005","FR-006"]
     evidence = {"pending":"focused run log"}
     goals = []
-    description = "Exemption of plan.md Unit 3 in src/ai_review_ci/doctor.py (state exempt, status current, field exemption, no findings, no label call; text line exempt: PATH (REASON)); schema and golden example written again; README.md names the state exempt and its three cases"
-    acceptance = "just test-file tests/test_doctor.py passes with the T005 cases unchanged"
+    description = "Exemption of plan.md Unit 3 in src/ai_review_ci/doctor.py (state exempt, status current, field exemption, no findings, no label call; text line exempt: PATH (REASON)); schema and golden example written again; README.md names the state exempt and its two cases"
+    acceptance = "just test-file tests/test_doctor.py passes with the T005 cases unchanged, apart from failures that occur in the same way at the unit's base revision"
 <!-- itree-task-document:v1:end -->

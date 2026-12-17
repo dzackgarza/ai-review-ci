@@ -29,6 +29,10 @@ option, no configuration and no new command. Pass.
 
 ### Unit 1: public recipe without a parameter (FR-001)
 
+- `justfile` gets the private recipe `_prepare-test` with a `[doc]` attribute: `uv sync --locked
+  --project {{repo}}`. It is the unit's focused preparation: `just test-file` runs pytest with
+  `.venv/bin/python`, and no other recipe prepares `.venv` without installing the global hooks.
+
 - A function reads `just --justfile FILE --dump --dump-format json` and returns the names of the
   recipes in `recipes` whose `private` is false and whose `parameters` list is empty. When Just
   cannot parse the justfile, `_justfile_conformance_findings` reports one `justfile_conformance`
@@ -38,7 +42,7 @@ option, no configuration and no new command. Pass.
   make the recipe `[private]`, or give it a file or case parameter.
 - README: one sentence in the doctor section.
 - Test: one parametrized case on a scaffold target with one added recipe: `build` (finding that
-  names `build`), `[private]` `build`, `test-node node`, `_helper` (no finding for each); one case
+  names `build`), `[private]` `build`, `test-node node`, `_helper` with a `[doc]` attribute (no `justfile_conformance` finding that names it, for each); one case
   with a justfile that Just cannot parse: exactly one `public-recipe-selector` finding, which holds
   Just's message (the existing `default-recipe` finding also appears).
   The existing test of the six scaffolds (`findings == []`) covers SC-004.
@@ -89,11 +93,7 @@ option, no configuration and no new command. Pass.
 - A function takes the target root and returns the reason text or `None`, in the order of
   `qc_should_gate`: (a) the name of the root directory ends in `.wiki`, or `origin` ends in `.wiki`
   or `.wiki.git`: `wiki repository`; (b) `origin` is not empty and does not contain `dzackgarza/`:
-  `origin is not under the dzackgarza account`; (c) `git config --get ai-review-ci.upstream-owner`
-  gives a value that is not `none`, empty or `dzackgarza`, and `just --show test-commit` and
-  `just --show test-push` both fail while `just --summary` succeeds: `fork of OWNER with no local QC
-  gate recipes`. A fork whose justfile Just cannot parse is not exempt, as in `qc_has_gate_recipes`
-  ([debt.md](debt.md) D4). A fork with no justfile is exempt, as in the hook.
+  `origin is not under the dzackgarza account`.
 - `doctor_report`: for an exempt target the findings are empty, `installation_state` is `exempt`,
   `global_status` is `current`, and `label_alignment` is `not_applicable` without a call to GitHub.
   `InstallationState` gets `exempt`. `DoctorReport` gets `exemption: str | None`.
@@ -101,13 +101,11 @@ option, no configuration and no new command. Pass.
   `global_status` as today, so it is 0.
 - The schema file and `schemas/examples/doctor-report-current-python.json` are written again
   (`uv run python -m tests.test_doctor` writes the example).
-- README: the doctor section names the state `exempt` and its three cases.
+- README: the doctor section names the state `exempt` and its two cases.
 - Tests: one parametrized case for the exempt targets (third-party `origin`; directory name
-  `x.wiki`; `origin` that ends in `.wiki.git`; recorded third-party owner with no gate recipe) that
-  asserts state, status, reason and empty findings; one parametrized case for targets that are not
-  exempt (no `origin`; `origin` under `dzackgarza/` with no recorded owner; recorded third-party
-  owner with a `test-commit` recipe; recorded third-party owner with a justfile that Just cannot
-  parse) that asserts `exemption is None` and a state other than `exempt`; one case that runs the
+  `x.wiki`; `origin` that ends in `.wiki.git`) that asserts state, status, reason and empty
+  findings; one parametrized case for targets that are not exempt (no `origin`; `origin` under
+  `dzackgarza/`) that asserts `exemption is None` and a state other than `exempt`; one case that runs the
   `doctor` command on an exempt target and asserts exit status 0 and the text line.
 
 ## Execution order

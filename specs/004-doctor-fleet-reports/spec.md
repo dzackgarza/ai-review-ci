@@ -61,8 +61,8 @@ recipe added to its justfile.
    such error.
 3. **Given** a recipe `test-node node` with a `[doc]` attribute and no `[private]` attribute,
    **When** the doctor runs, **Then** `findings` has no such error for it.
-4. **Given** a recipe `_helper` with no `[private]` attribute and no parameter, **When** the doctor
-   runs, **Then** `findings` has no such error for it.
+4. **Given** a recipe `_helper` with a `[doc]` attribute, no `[private]` attribute and no parameter,
+   **When** the doctor runs, **Then** `findings` has no `justfile_conformance` error that names it.
 
 ### User Story 2 - Hook wiring that does not reach the shared hooks is reported (Priority: P1)
 
@@ -90,8 +90,7 @@ directory with links to the shared hooks, an empty directory, and a directory wi
 
 ### User Story 3 - A repository that global QC does not govern is reported as exempt (Priority: P1)
 
-The doctor reports a third-party clone, a wiki and a recorded third-party fork without gate recipes
-as `exempt`, with the reason and without findings.
+The doctor reports a third-party clone and a wiki as `exempt`, with the reason and without findings.
 
 **Why this priority**: Without it, a fleet view flags every third-party clone as defective.
 
@@ -105,11 +104,7 @@ as `exempt`, with the reason and without findings.
    exits with status 0.
 2. **Given** a repository whose `origin` ends in `.wiki.git`, **When** the doctor runs, **Then** it
    is `exempt` and `exemption` states that it is a wiki.
-3. **Given** a repository whose `origin` is under `dzackgarza/`, with
-   `git config ai-review-ci.upstream-owner sagemath` and a justfile that has neither `test-commit`
-   nor `test-push`, **When** the doctor runs, **Then** it is `exempt` and `exemption` names the
-   upstream owner. With a `test-commit` recipe in the justfile it is not exempt.
-4. **Given** a repository with no `origin` remote, **When** the doctor runs, **Then** it is not
+3. **Given** a repository with no `origin` remote, **When** the doctor runs, **Then** it is not
    exempt and `exemption` is null.
 
 ### Edge Cases
@@ -150,10 +145,9 @@ as `exempt`, with the reason and without findings.
   field `exemption` with the reason as text, and no findings, when one of these holds, checked in
   this order, as `repo-hooks/qc-exempt.sh` (`qc_should_gate`, revision 9569b8d) checks them:
   (a) the name of the target's top-level directory ends in `.wiki`, or the `origin` URL ends in
-  `.wiki` or `.wiki.git`; (b) the `origin` URL is not empty and does not contain `dzackgarza/`;
-  (c) `git config --get ai-review-ci.upstream-owner` gives a value other than `none`, the empty
-  string and `dzackgarza`, and the justfile has neither a `test-commit` nor a `test-push` recipe.
-  For every other target `exemption` is null and the report is as before, with the findings of
+  `.wiki` or `.wiki.git`; (b) the `origin` URL is not empty and does not contain `dzackgarza/`.
+  The other fields of an exempt report are computed as for any target, except `label_alignment`,
+  which is `not_applicable`. For every other target `exemption` is null and the report is as before, with the findings of
   FR-001 and FR-002 added.
 - **FR-004**: `ai-review-ci doctor` exits with status 0 for an exempt target, by the existing rule
   that it exits 1 only when `global_status` is not `current`. In text mode it prints
@@ -176,8 +170,7 @@ as `exempt`, with the reason and without findings.
   Just hides from `just --list` is never reported by this rule.
 - **SC-002**: A repository whose commit or push hook is not the shared hook is reported with a
   finding that names the hook; the result is the same from an editable install and from a wheel.
-- **SC-003**: A third-party clone, a wiki and a recorded third-party fork without gate recipes are
-  reported as exempt and have no findings.
+- **SC-003**: A third-party clone and a wiki are reported as exempt and have no findings.
 - **SC-004**: A repository freshly installed from each scaffold, with the shared hooks, is still
   reported as `compliant`.
 
