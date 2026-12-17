@@ -137,4 +137,5 @@ tests/test_doctor.py
 tests/test_install.py
 tests/test_rust_sweep.py
 README.md
+justfile
 ```
