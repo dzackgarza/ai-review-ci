@@ -915,6 +915,15 @@ def _justfile_conformance_findings(target: Path, profile: ProfileName) -> list[D
                     remediation_commands=(f"just install-qc-scaffold {profile} <target-repo>",),
                 )
             )
+    for violation in _public_recipe_selector_violations(justfile):
+        findings.append(
+            DoctorFinding(
+                severity="error",
+                surface="justfile_conformance",
+                evidence=f"{justfile} public-recipe-selector: {violation}",
+                remediation_commands=("mark the recipe [private], or give it a parameter that selects one file or one case",),
+            )
+        )
     for violation in rust_build_cleanup_violations(target, justfile):
         findings.append(
             DoctorFinding(
@@ -927,6 +936,22 @@ def _justfile_conformance_findings(target: Path, profile: ProfileName) -> list[D
             )
         )
     return findings
+
+
+def _public_recipe_selector_violations(justfile: Path) -> list[str]:
+    result = subprocess.run(
+        ["just", "--justfile", str(justfile), "--dump", "--dump-format", "json"],
+        text=True,
+        capture_output=True,
+    )
+    if result.returncode != 0:
+        return [f"just cannot read the recipes: {result.stderr.strip()}"]
+    recipes = jsonlib.loads(result.stdout)["recipes"]
+    return [
+        f"public recipe `{name}` declares no parameter"
+        for name, recipe in recipes.items()
+        if not recipe["private"] and not recipe["parameters"]
+    ]
 
 
 def _justfile_recipes(lines: list[str]) -> dict[str, int]:

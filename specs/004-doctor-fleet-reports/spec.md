@@ -31,7 +31,7 @@ Decisions and the alternatives that were rejected:
 | --- | --- | --- |
 | Public recipes | A structural rule: a public recipe declares a parameter. Public is what Just reports as not private. | An allow-list of names (`test-file`, `check-file`): measured on 60 local justfiles, it flags 30, among them one-file test recipes that the `justfile` skill prescribes. A list of lifecycle names: a second list to maintain. Analysis of recipe bodies: a heuristic, which the request excludes. |
 | Hook wiring | One comparison: the hook file that Git uses is the shared hook file. | Detection of each hook manager (husky, the pre-commit framework, a local `core.hooksPath`). A reference relative to the doctor's own location: a wheel install has no `repo-hooks/` directory. |
-| Exemption | The doctor reports the cases in which the shared hooks do not gate. | A filter in the fleet loop: a copy of this repository's rule in another repository. |
+| Exemption | The doctor reports the wiki case and the case of an `origin` outside the `dzackgarza` account, in which the shared hooks do not gate. | A filter in the fleet loop: a copy of this repository's rule in another repository. |
 
 Measured on bahamut, 2026-12-17, on every `*/justfile` at depth 1 under `~/Dropbox/repos` and
 `~/gitclones` (98 that Just parses): the public-recipe rule finds 173 recipes in 27 repositories
@@ -143,7 +143,7 @@ The doctor reports a third-party clone and a wiki as `exempt`, with the reason a
   file does not exist. The rule does not depend on where the doctor is installed.
 - **FR-003**: The doctor MUST report `installation_state` `exempt`, `global_status` `current`, a
   field `exemption` with the reason as text, and no findings, when one of these holds, checked in
-  this order, as `repo-hooks/qc-exempt.sh` (`qc_should_gate`, revision 9569b8d) checks them:
+  this order, as `repo-hooks/qc-exempt.sh` (`qc_should_gate`, revision 9569b8d) checks these two of its cases:
   (a) the name of the target's top-level directory ends in `.wiki`, or the `origin` URL ends in
   `.wiki` or `.wiki.git`; (b) the `origin` URL is not empty and does not contain `dzackgarza/`.
   The other fields of an exempt report are computed as for any target, except `label_alignment`,

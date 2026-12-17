@@ -42,7 +42,7 @@ option, no configuration and no new command. Pass.
   make the recipe `[private]`, or give it a file or case parameter.
 - README: one sentence in the doctor section.
 - Test: one parametrized case on a scaffold target with one added recipe: `build` (finding that
-  names `build`), `[private]` `build`, `test-node node`, `_helper` with a `[doc]` attribute (no `justfile_conformance` finding that names it, for each); one case
+  names `build`), `[private]` `build`, `test-node node` with a `[doc]` attribute, `_helper` with a `[doc]` attribute (no `justfile_conformance` finding that names it, for each); one case
   with a justfile that Just cannot parse: exactly one `public-recipe-selector` finding, which holds
   Just's message (the existing `default-recipe` finding also appears).
   The existing test of the six scaffolds (`findings == []`) covers SC-004.

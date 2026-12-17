@@ -526,10 +526,12 @@ def test_doctor_reports_justfile_baseline_violations(tmp_path: pathlib.Path) -> 
                 "    @just -f ~/ai-review-ci/justfiles/python.just -d . test-commit",
                 "",
                 '[doc("Run push-tier Python QC through the central implementation.")]',
+                "[private]",
                 "test-push:",
                 "    @just -f ~/ai-review-ci/justfiles/python.just -d . test-push",
                 "",
                 '[doc("Run CI-tier Python QC through the central implementation.")]',
+                "[private]",
                 "test-ci:",
                 "    @just -f ~/ai-review-ci/justfiles/python.just -d . test-ci",
                 "",
@@ -544,6 +546,7 @@ def test_doctor_reports_justfile_baseline_violations(tmp_path: pathlib.Path) -> 
     assert [finding["evidence"].split(" ", 1)[1] for finding in justfile_findings] == [
         "default-recipe: no default recipe; bare just must list recipes",
         "public-recipe-doc: recipe `test-commit` has no [doc(\"...\")] attribute",
+        "public-recipe-selector: public recipe `test-commit` declares no parameter",
     ]
 
 
@@ -561,14 +564,17 @@ def test_check_justfile_cli_reports_baseline_violations(tmp_path: pathlib.Path) 
                 'ai_review_ci_default_branch := "main"',
                 "",
                 '[doc("Run commit-tier Python QC through the central implementation.")]',
+                "[private]",
                 "test-commit:",
                 "    @just -f ~/ai-review-ci/justfiles/python.just -d . test-commit",
                 "",
                 '[doc("Run push-tier Python QC through the central implementation.")]',
+                "[private]",
                 "test-push:",
                 "    @just -f ~/ai-review-ci/justfiles/python.just -d . test-push",
                 "",
                 '[doc("Run CI-tier Python QC through the central implementation.")]',
+                "[private]",
                 "test-ci:",
                 "    @just -f ~/ai-review-ci/justfiles/python.just -d . test-ci",
                 "",
@@ -604,6 +610,7 @@ def test_doctor_justfile_parser_accepts_parameter_defaults_and_recipe_attributes
                 "",
                 '[doc("List available recipes.")]',
                 "[no-cd]",
+                "[private]",
                 "default:",
                 "    @just --list",
                 "",
@@ -613,14 +620,17 @@ def test_doctor_justfile_parser_accepts_parameter_defaults_and_recipe_attributes
                 "    @just -f ~/ai-review-ci/justfiles/python.just -d . test-commit",
                 "",
                 '[doc("Run push-tier Python QC through the central implementation.")]',
+                "[private]",
                 "test-push:",
                 "    @just -f ~/ai-review-ci/justfiles/python.just -d . test-push",
                 "",
                 '[doc("Run CI-tier Python QC through the central implementation.")]',
+                "[private]",
                 "test-ci:",
                 "    @just -f ~/ai-review-ci/justfiles/python.just -d . test-ci",
                 "",
                 '[doc("Run the scheduled whole-tree audit through the central implementation.")]',
+                "[private]",
                 "ambient:",
                 "    @just -f ~/ai-review-ci/justfiles/python.just -d . ambient",
                 "",
@@ -815,10 +825,12 @@ def test_doctor_accepts_doc_attributes_in_a_justfile_the_comment_hook_accepts(tm
                 'ai_review_ci_default_branch := "main"',
                 "",
                 '[doc("List available recipes.")]',
+                "[private]",
                 "default:",
                 "    @just --list",
                 "",
                 '[doc("Run commit-tier Python QC through the central implementation.")]',
+                "[private]",
                 "test-commit:",
                 "    @just -f ~/ai-review-ci/justfiles/python.just -d . test-commit",
                 "",
@@ -828,10 +840,12 @@ def test_doctor_accepts_doc_attributes_in_a_justfile_the_comment_hook_accepts(tm
                 "    @just -f ~/ai-review-ci/justfiles/python.just -d . test-push",
                 "",
                 '[doc("Run CI-tier Python QC through the central implementation.")]',
+                "[private]",
                 "test-ci:",
                 "    @just -f ~/ai-review-ci/justfiles/python.just -d . test-ci",
                 "",
                 '[doc("Run the scheduled whole-tree audit through the central implementation.")]',
+                "[private]",
                 "ambient:",
                 "    @just -f ~/ai-review-ci/justfiles/python.just -d . ambient",
                 "",
@@ -846,8 +860,51 @@ def test_doctor_accepts_doc_attributes_in_a_justfile_the_comment_hook_accepts(tm
 
     status, payload = status_for(project)
 
-    assert [finding["evidence"] for finding in payload["findings"]] == []
-    assert status == "current"
+    assert [finding["evidence"].split(" ", 1)[1] for finding in payload["findings"]] == [
+        "public-recipe-selector: public recipe `test-push` declares no parameter"
+    ]
+    assert status == "misconfigured"
+
+
+@pytest.mark.parametrize(
+    ("name", "recipe", "flagged"),
+    [
+        ("build", "build:\n    @true", True),
+        ("build", "[private]\nbuild:\n    @true", False),
+        ("test-node", '[doc("Run one node test.")]\ntest-node node:\n    @echo {{node}}', False),
+        ("_helper", '[doc("Shared helper.")]\n_helper:\n    @true', False),
+    ],
+)
+def test_doctor_reports_a_public_recipe_without_a_parameter(tmp_path: pathlib.Path, name: str, recipe: str, flagged: bool) -> None:
+    project = create_target(tmp_path, "python")
+    justfile = project / "justfile"
+    justfile.write_text(justfile.read_text() + "\n" + recipe + "\n")
+
+    _, payload = status_for(project)
+
+    conformance = [finding["evidence"] for finding in payload["findings"] if finding["surface"] == "justfile_conformance"]
+    selector = [evidence for evidence in conformance if "public-recipe-selector" in evidence]
+    if flagged:
+        assert len(selector) == 1
+        assert f"`{name}`" in selector[0]
+    else:
+        assert [evidence for evidence in conformance if f"`{name}`" in evidence] == []
+
+
+def test_doctor_reports_just_parse_error_for_public_recipe_rule(tmp_path: pathlib.Path) -> None:
+    project = create_target(tmp_path, "python")
+    justfile = project / "justfile"
+    justfile.write_text(justfile.read_text() + "\nbuild: (\n")
+
+    _, payload = status_for(project)
+
+    selector = [
+        finding["evidence"]
+        for finding in payload["findings"]
+        if finding["surface"] == "justfile_conformance" and "public-recipe-selector" in finding["evidence"]
+    ]
+    assert len(selector) == 1
+    assert "error:" in selector[0]
 
 
 if __name__ == "__main__":

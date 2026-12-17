@@ -6,7 +6,7 @@
 ### Unit 1: T001, T002
 Paths: justfile, src/ai_review_ci/doctor.py, tests/test_doctor.py, README.md
 Focused preparation: just _prepare-test
-- [ ] T001 id = "T001"
+- [x] T001 id = "T001"
     order = 0
     prerequisites = []
     requirements = ["FR-001"]
@@ -14,7 +14,7 @@ Focused preparation: just _prepare-test
     goals = []
     description = "Add the private recipe _prepare-test with a [doc] attribute (uv sync --locked --project {{repo}}) to justfile. Test author: in tests/test_doctor.py add the parametrized public-recipe case of plan.md Unit 1 (build; [private] build; test-node node; _helper with a [doc] attribute) and the case with a justfile that Just cannot parse"
     acceptance = "just test-file tests/test_doctor.py fails in the new cases that assert a new finding or state, because the doctor has no public-recipe rule"
-- [ ] T002 id = "T002"
+- [x] T002 id = "T002"
     order = 1
     prerequisites = ["T001"]
     requirements = ["FR-001","FR-006"]

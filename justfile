@@ -38,6 +38,11 @@ check-skill-links:
 test-file file test_case="":
     @python3 "{{repo}}/scripts/test-focus.py" --runner {{if file =~ '\.ts$' { "bun" } else { "pytest" } }} --file {{quote(file)}} {{if test_case == "" { "" } else { "--case " + quote(test_case) }}}
 
+[doc("Prepare the locked .venv that test-file runs pytest with.")]
+[private]
+_prepare-test:
+    uv sync --locked --project "{{repo}}"
+
 [doc("Commit gate: supported staged-source syntax; no behavioral tests.")]
 [private]
 test-commit:
