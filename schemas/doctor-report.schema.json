@@ -101,7 +101,8 @@
             "justfile_delegation",
             "justfile_conformance",
             "label_alignment",
-            "qc_suppression"
+            "qc_suppression",
+            "hooks"
           ],
           "title": "Surface",
           "type": "string"
@@ -129,7 +130,7 @@
     },
     "LabelAlignmentObservation": {
       "additionalProperties": false,
-      "description": "How the repo's live GitHub labels compare to the canonical taxonomy.\n\n``missing`` / ``drifted`` / ``variants`` are the canonical labels absent, present but\ndrifted (color or description), or present only as a case/spelling variant. Extra\nrepo-specific labels are not recorded — extras are allowed.",
+      "description": "How the repo's live GitHub labels compare to the canonical taxonomy.\n\n``missing`` / ``drifted`` / ``variants`` are the canonical labels absent, present but\ndrifted (color or description), or present only as a case/spelling variant. Extra\nrepo-specific labels are not recorded \u2014 extras are allowed.",
       "properties": {
         "observed_state": {
           "enum": [

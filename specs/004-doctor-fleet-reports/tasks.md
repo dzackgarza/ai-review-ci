@@ -24,7 +24,7 @@ Focused preparation: just _prepare-test
     acceptance = "just test-file tests/test_doctor.py passes with the T001 cases unchanged, apart from failures that occur in the same way at the unit's base revision; the six scaffold targets still have no findings"
 ### Unit 2: T003, T004
 Paths: src/ai_review_ci/doctor.py, tests/test_doctor.py, tests/test_install.py, tests/test_rust_sweep.py, schemas/doctor-report.schema.json, README.md
-- [ ] T003 id = "T003"
+- [x] T003 id = "T003"
     order = 2
     prerequisites = ["T002"]
     requirements = ["FR-002"]
@@ -32,7 +32,7 @@ Paths: src/ai_review_ci/doctor.py, tests/test_doctor.py, tests/test_install.py, 
     goals = []
     description = "Test author: in tests/test_doctor.py the three hook cases of plan.md Unit 2 (empty hooks directory: two errors; own pre-commit and a pre-push link to ROOT/repo-hooks/pre-push: one error with the resolved path; links to both shared hooks: no hooks finding)"
     acceptance = "just test-file tests/test_doctor.py fails in the new cases that assert a new finding or state, because the doctor has no hooks surface"
-- [ ] T004 id = "T004"
+- [x] T004 id = "T004"
     order = 3
     prerequisites = ["T003"]
     requirements = ["FR-002","FR-005","FR-006"]

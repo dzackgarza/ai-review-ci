@@ -69,6 +69,7 @@ ai-review-ci doctor --target . --json
 
 The doctor checks the development workflow and delegation without requiring label alignment.
 It reports each public recipe that declares no parameter: a public recipe is a focused check whose parameter selects one file or one case, and every other recipe is `[private]` (Just also treats a name that starts with `_` as private).
+It reports a `pre-commit` or `pre-push` hook, as Git resolves it for the repository, that is not the file `repo-hooks/NAME` at the top level of a checkout of `dzackgarza/ai-review-ci`; `install-global-hooks` installs links to those files. `ai-review-ci install` ends with the doctor, so it fails on a machine where the shared hooks are not installed.
 For every ai-review-ci reusable workflow job it checks the caller's `with:` keys against the callee's `workflow_call.inputs`, reporting missing required inputs and undeclared inputs.
 For `@main` it uses the canonical workflows from the installed tool version (the source checkout for an editable install); other refs are resolved through `gh api` at the specified ref.
 An unresolvable contract is an error, not a successful check.

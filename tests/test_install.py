@@ -35,6 +35,7 @@ def _git_repo(tmp_path: pathlib.Path) -> pathlib.Path:
     repo = tmp_path / "repo"
     repo.mkdir()
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    subprocess.run(["git", "-C", str(repo), "config", "core.hooksPath", str(ROOT / "repo-hooks")], check=True)
     return repo
 
 

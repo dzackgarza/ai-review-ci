@@ -26,6 +26,8 @@ ACCEPTANCE_WORKFLOW = "acceptance.yml"
 ACCEPTANCE_REUSABLE_WORKFLOW = "dzackgarza/ai-review-ci/.github/workflows/_acceptance.yml"
 REUSABLE_WORKFLOW_PREFIX = "dzackgarza/ai-review-ci/.github/workflows/"
 REUSABLE_WORKFLOWS = ("_acceptance.yml", "_opencode.yml", "_qc.yml")
+SHARED_HOOKS = ("pre-commit", "pre-push")
+SHARED_HOOKS_REPOSITORY = "dzackgarza/ai-review-ci"
 QC_SUPPRESSION_FILES = (".semgrepignore", "vulture_whitelist.py", "whitelist.py", "lizard-whitelist.txt", "semgrep-exceptions.toml", "qc-excludes.toml")
 QC_FROZEN_PROVENANCE_ROOT = PurePosixPath("archives/provenance")
 MISSING_JUSTFILE_NAME = ".ai-review-ci-missing-justfile"
@@ -53,6 +55,7 @@ FindingSurface = Literal[
     "justfile_conformance",
     "label_alignment",
     "qc_suppression",
+    "hooks",
 ]
 LabelAlignmentState = Literal["not_applicable", "compliant", "misaligned", "unverifiable"]
 
@@ -867,6 +870,7 @@ def _findings(
                 )
             )
     findings.extend(_justfile_conformance_findings(target_root, report_profile))
+    findings.extend(_hook_findings(target_root))
     findings.extend(_label_alignment_findings(label_alignment))
     findings.extend(_qc_suppression_findings(target_root))
     return findings
@@ -936,6 +940,47 @@ def _justfile_conformance_findings(target: Path, profile: ProfileName) -> list[D
             )
         )
     return findings
+
+
+def _hook_findings(target: Path) -> list[DoctorFinding]:
+    findings: list[DoctorFinding] = []
+    for name in SHARED_HOOKS:
+        defect = _hook_defect(target, name)
+        if defect is not None:
+            findings.append(
+                DoctorFinding(
+                    severity="error",
+                    surface="hooks",
+                    evidence=defect,
+                    remediation_commands=("GIT_GLOBAL_HOOKS_DIR=~/.config/git/hooks just -f ~/ai-review-ci/justfile install-global-hooks",),
+                )
+            )
+    return findings
+
+
+def _hook_defect(target: Path, name: str) -> str | None:
+    result = subprocess.run(
+        ["git", "-C", str(target), "rev-parse", "--git-path", f"hooks/{name}"],
+        text=True,
+        capture_output=True,
+    )
+    hook = (target / result.stdout.strip()).resolve()
+    if not hook.is_file():
+        return f"{name} hook {hook} does not exist"
+    if hook.parent.name == "repo-hooks" and _is_shared_hooks_checkout(hook.parent.parent):
+        return None
+    return f"{name} hook resolves to {hook}, which is not a shared ai-review-ci hook"
+
+
+def _is_shared_hooks_checkout(directory: Path) -> bool:
+    result = subprocess.run(
+        ["git", "-C", str(directory), "rev-parse", "--show-toplevel"],
+        text=True,
+        capture_output=True,
+    )
+    if result.returncode != 0 or Path(result.stdout.strip()).resolve() != directory:
+        return False
+    return _github_repo(_remote(directory)) == SHARED_HOOKS_REPOSITORY
 
 
 def _public_recipe_selector_violations(justfile: Path) -> list[str]:

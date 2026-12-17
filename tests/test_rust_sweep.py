@@ -57,6 +57,7 @@ def _init_git_repo(project: pathlib.Path) -> None:
         ["git", "-C", str(project), "init", "-q"],
         ["git", "-C", str(project), "config", "user.email", "test@example.invalid"],
         ["git", "-C", str(project), "config", "user.name", "Test"],
+        ["git", "-C", str(project), "config", "core.hooksPath", str(ROOT / "repo-hooks")],
     ):
         assert subprocess.run(cmd, check=False, capture_output=True).returncode == 0
     (project / "README.md").write_text("# fixture\n", encoding="utf-8")

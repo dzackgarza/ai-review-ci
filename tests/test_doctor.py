@@ -53,6 +53,7 @@ def create_target(tmp_path: pathlib.Path, profile: str) -> pathlib.Path:
     project = tmp_path / f"{profile}-target"
     project.mkdir()
     init_git_repo(project)
+    assert run_git(project, "config", "core.hooksPath", str(ROOT / "repo-hooks")).returncode == 0
     write_profile_shape(project, profile)
     (project / "justfile").write_text((ROOT / "scaffolds" / profile / "justfile").read_text())
     _write_trigger_workflows(project, profile)
@@ -905,6 +906,53 @@ def test_doctor_reports_just_parse_error_for_public_recipe_rule(tmp_path: pathli
     ]
     assert len(selector) == 1
     assert "error:" in selector[0]
+
+
+def hook_target(tmp_path: pathlib.Path, hooks: dict[str, pathlib.Path | str]) -> pathlib.Path:
+    project = create_target(tmp_path, "python")
+    hooks_dir = tmp_path / "hooks"
+    hooks_dir.mkdir()
+    for name, source in hooks.items():
+        if isinstance(source, pathlib.Path):
+            (hooks_dir / name).symlink_to(source)
+        else:
+            (hooks_dir / name).write_text(source)
+            (hooks_dir / name).chmod(0o755)
+    assert run_git(project, "config", "core.hooksPath", str(hooks_dir)).returncode == 0
+    return project
+
+
+def test_doctor_reports_each_missing_hook(tmp_path: pathlib.Path) -> None:
+    project = hook_target(tmp_path, {})
+
+    status, payload = status_for(project)
+
+    evidence = [finding["evidence"] for finding in payload["findings"] if finding["surface"] == "hooks"]
+    assert status == "misconfigured"
+    assert payload["installation_state"] == "noncompliant"
+    assert len(evidence) == 2
+    assert "pre-commit" in evidence[0] and "does not exist" in evidence[0]
+    assert "pre-push" in evidence[1] and "does not exist" in evidence[1]
+
+
+def test_doctor_reports_a_hand_written_hook_beside_a_shared_one(tmp_path: pathlib.Path) -> None:
+    project = hook_target(tmp_path, {"pre-commit": "#!/bin/sh\nexit 0\n", "pre-push": ROOT / "repo-hooks" / "pre-push"})
+
+    _, payload = status_for(project)
+
+    evidence = [finding["evidence"] for finding in payload["findings"] if finding["surface"] == "hooks"]
+    assert len(evidence) == 1
+    assert "pre-commit" in evidence[0]
+    assert str((tmp_path / "hooks" / "pre-commit").resolve()) in evidence[0]
+
+
+def test_doctor_accepts_links_to_the_shared_hooks(tmp_path: pathlib.Path) -> None:
+    project = hook_target(tmp_path, {name: ROOT / "repo-hooks" / name for name in ("pre-commit", "pre-push")})
+
+    status, payload = status_for(project)
+
+    assert [finding["evidence"] for finding in payload["findings"] if finding["surface"] == "hooks"] == []
+    assert status == "current"
 
 
 if __name__ == "__main__":
