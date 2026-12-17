@@ -905,7 +905,6 @@ def test_doctor_reports_just_parse_error_for_public_recipe_rule(tmp_path: pathli
         if finding["surface"] == "justfile_conformance" and "public-recipe-selector" in finding["evidence"]
     ]
     assert len(selector) == 1
-    assert "error:" in selector[0]
 
 
 def hook_target(tmp_path: pathlib.Path, hooks: dict[str, pathlib.Path | str]) -> pathlib.Path:
@@ -1016,6 +1015,22 @@ def test_doctor_reports_a_hook_linked_to_another_shared_hook(tmp_path: pathlib.P
     evidence = [finding["evidence"] for finding in payload["findings"] if finding["surface"] == "hooks"]
     assert len(evidence) == 1
     assert evidence[0].startswith("pre-commit hook")
+
+
+@pytest.mark.parametrize("recipe", ["test-commit", "test-push"])
+def test_doctor_reports_a_tier_that_delegates_to_the_ci_tier(tmp_path: pathlib.Path, recipe: str) -> None:
+    project = create_target(tmp_path, "python")
+    justfile = project / "justfile"
+    delegation = f"@just -f ~/ai-review-ci/justfiles/python.just -d . {recipe}"
+    assert delegation in justfile.read_text()
+    justfile.write_text(justfile.read_text().replace(delegation, "@just -f ~/ai-review-ci/justfiles/python.just -d . test-ci"))
+
+    status, payload = status_for(project)
+
+    assert status == "misconfigured"
+    delegation_findings = [finding["evidence"] for finding in payload["findings"] if finding["surface"] == "justfile_delegation"]
+    assert len(delegation_findings) == 1
+    assert recipe in delegation_findings[0]
 
 
 if __name__ == "__main__":

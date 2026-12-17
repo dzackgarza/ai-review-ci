@@ -76,4 +76,22 @@ Paths: src/ai_review_ci/doctor.py, tests/test_doctor.py
     goals = []
     description = "Convergence: the hook check in src/ai_review_ci/doctor.py also requires the resolved file name to be the hook name"
     acceptance = "just test-file tests/test_doctor.py passes with the T007 case unchanged, apart from failures that occur in the same way at the unit's base revision"
+### Unit 5: T009, T010
+Paths: src/ai_review_ci/gates.py, tests/test_doctor.py, README.md
+- [x] T009 id = "T009"
+    order = 8
+    prerequisites = ["T008"]
+    requirements = ["FR-007"]
+    evidence = {"pending":"focused run log"}
+    goals = []
+    description = "Test author (contribution audit 1, H1 and H2): in tests/test_doctor.py a case for test-commit and for test-push that delegates to the central test-ci recipe and expects a justfile_delegation finding for that recipe; delete the assertion on Just's message text in the parse-error case"
+    acceptance = "just test-file tests/test_doctor.py fails in the new cases, because the doctor accepts a delegation to another tier"
+- [x] T010 id = "T010"
+    order = 9
+    prerequisites = ["T009"]
+    requirements = ["FR-007"]
+    evidence = {"pending":"focused run log"}
+    goals = []
+    description = "delegates_to_global_qc in src/ai_review_ci/gates.py requires, for test-commit and test-push, that each ai-review-ci/justfiles delegation line names the recipe of its own tier; README.md doctor section states it and names the two exempt kinds as two of the cases that the hooks do not gate (audit 1, D-a)"
+    acceptance = "just test-file tests/test_doctor.py passes with the T009 cases unchanged, apart from failures that occur in the same way at the unit's base revision"
 <!-- itree-task-document:v1:end -->

@@ -246,6 +246,9 @@ def delegates_to_global_qc(output: str, project_profile: ProjectProfile, recipe:
     if recipe != "test-ci" and re.search(r"\blake\s+(?:build|exe)\b|\blean-axiom-audit\b|\blean\.just\b.*\btest-ci\b", output):
         return False
     command_lines = output.splitlines()
+    delegations = [line for line in command_lines if "ai-review-ci/justfiles/" in line]
+    if recipe in {"test-commit", "test-push"} and not all(re.search(rf"(?<![\w-]){recipe}(?![\w-])", line) for line in delegations):
+        return False
     return expected <= observed <= allowed and all(
         any(f"ai-review-ci/justfiles/{justfile_name}" in line and re.search(r"(?:-d|--working-directory)\s+\.", line) is not None for line in command_lines)
         for justfile_name in observed

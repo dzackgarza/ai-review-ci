@@ -13,7 +13,7 @@ request divides the work: this repository carries the check of one repository (`
 coordinator repository loops over its index of clones and stores the doctor's output.
 
 At revision 9569b8d the doctor reports the delegation of `test-commit`, `test-push` and `test-ci`,
-the CI workflows and the form of the justfile. It does not report a public recipe that is not a
+the CI workflows and the form of the justfile. It does not report a `test-commit` or `test-push` that delegates to another tier's central recipe, a public recipe that is not a
 focused check, hook wiring that does not reach the shared hooks, or that global QC does not govern a
 repository (a third-party clone reads as `uninstalled`).
 
@@ -154,6 +154,10 @@ The doctor reports a third-party clone and a wiki as `exempt`, with the reason a
   `exempt: PATH (REASON)`.
 - **FR-005**: The report model, `ai-review-ci doctor-schema` and `schemas/doctor-report.schema.json`
   MUST include the surface `hooks`, the state `exempt` and the field `exemption`.
+- **FR-007**: In `test-commit` and `test-push`, each line of the recipe's dry run that delegates to
+  `ai-review-ci/justfiles/NAME.just` MUST name the recipe of its own tier; otherwise the delegation of
+  that recipe is reported as not delegating to global QC (existing `justfile_delegation` error).
+  Source: the request ("strict commit/push/CI test separation"); contribution audit 1, H1.
 - **FR-006**: `README.md` MUST state the three reports where it describes the doctor.
 
 ### Key Entities
