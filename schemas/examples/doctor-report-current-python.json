@@ -172,5 +172,6 @@
     ".github/workflows/issue-close-audit.yml:5723fdd6b1e5b34640f8865b86d7764e422871b61ceac23859ef77486434a676"
   ],
   "installation_state": "compliant",
-  "global_status": "current"
+  "global_status": "current",
+  "exemption": null
 }

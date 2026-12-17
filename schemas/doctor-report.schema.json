@@ -476,7 +476,8 @@
         "outdated",
         "noncompliant",
         "uninstalled",
-        "unknown"
+        "unknown",
+        "exempt"
       ],
       "title": "Installation State",
       "type": "string"
@@ -490,6 +491,17 @@
       ],
       "title": "Global Status",
       "type": "string"
+    },
+    "exemption": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Exemption"
     }
   },
   "required": [
@@ -507,7 +519,8 @@
     "findings",
     "invalidation_inputs",
     "installation_state",
-    "global_status"
+    "global_status",
+    "exemption"
   ],
   "title": "DoctorReport",
   "type": "object"

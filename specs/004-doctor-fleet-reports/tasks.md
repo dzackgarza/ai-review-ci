@@ -42,7 +42,7 @@ Paths: src/ai_review_ci/doctor.py, tests/test_doctor.py, tests/test_install.py, 
     acceptance = "just test-file tests/test_doctor.py, just test-file tests/test_install.py and just test-file tests/test_rust_sweep.py pass, apart from failures that occur in the same way at the unit's base revision"
 ### Unit 3: T005, T006
 Paths: src/ai_review_ci/doctor.py, tests/test_doctor.py, schemas/doctor-report.schema.json, schemas/examples/doctor-report-current-python.json, README.md
-- [ ] T005 id = "T005"
+- [x] T005 id = "T005"
     order = 4
     prerequisites = ["T004"]
     requirements = ["FR-003","FR-004"]
@@ -50,7 +50,7 @@ Paths: src/ai_review_ci/doctor.py, tests/test_doctor.py, schemas/doctor-report.s
     goals = []
     description = "Test author: in tests/test_doctor.py the exempt and not-exempt parametrized cases and the doctor command case of plan.md Unit 3"
     acceptance = "just test-file tests/test_doctor.py fails in the new cases that assert a new finding or state, because the doctor has no exemption"
-- [ ] T006 id = "T006"
+- [x] T006 id = "T006"
     order = 5
     prerequisites = ["T005"]
     requirements = ["FR-003","FR-004","FR-005","FR-006"]

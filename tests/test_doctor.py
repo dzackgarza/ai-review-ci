@@ -955,6 +955,59 @@ def test_doctor_accepts_links_to_the_shared_hooks(tmp_path: pathlib.Path) -> Non
     assert status == "current"
 
 
+def exempt_target(tmp_path: pathlib.Path, name: str, origin: str) -> pathlib.Path:
+    project = create_target(tmp_path, "python")
+    target = project.rename(tmp_path / name)
+    if origin:
+        assert run_git(target, "remote", "add", "origin", origin).returncode == 0
+    return target
+
+
+@pytest.mark.parametrize(
+    ("name", "origin", "reason"),
+    [
+        ("target", "git@github.com:aseprite/aseprite.git", "origin is not under the dzackgarza account"),
+        ("notes.wiki", "", "wiki repository"),
+        ("target", "https://github.com/dzackgarza/notes.wiki.git", "wiki repository"),
+    ],
+)
+def test_doctor_reports_a_repository_outside_global_qc_as_exempt(tmp_path: pathlib.Path, name: str, origin: str, reason: str) -> None:
+    project = exempt_target(tmp_path, name, origin)
+    (project / "justfile").write_text("build:\n    @true\n")
+
+    status, payload = status_for(project)
+
+    assert status == "current"
+    assert payload["installation_state"] == "exempt"
+    assert payload["exemption"] == reason
+    assert payload["findings"] == []
+
+
+@pytest.mark.parametrize("origin", ["", "git@github.com:dzackgarza/target.git"])
+def test_doctor_does_not_exempt_a_repository_under_global_qc(tmp_path: pathlib.Path, origin: str) -> None:
+    project = exempt_target(tmp_path, "target", origin)
+
+    status, payload = status_for(project)
+
+    assert payload["exemption"] is None
+    assert payload["installation_state"] == "compliant"
+    assert status == "current"
+
+
+def test_doctor_cli_prints_the_exemption_and_exits_zero(tmp_path: pathlib.Path) -> None:
+    project = exempt_target(tmp_path, "target", "git@github.com:aseprite/aseprite.git")
+
+    result = subprocess.run(
+        [sys.executable, "-m", "ai_review_ci.cli", "doctor", "--target", str(project)],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.splitlines() == [f"exempt: {project.resolve()} (origin is not under the dzackgarza account)"]
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         DOCTOR_EXAMPLE.write_bytes(render_doctor_example(pathlib.Path(directory)))

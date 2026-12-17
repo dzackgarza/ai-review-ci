@@ -43,7 +43,7 @@ JUSTFILE_CONTRACT_VARIABLES = {
 
 ProfileName = Literal["python", "bun", "bun-playwright", "bun-python", "docs-and-configs", "rust", "sage"]
 ObservedProfile = Literal["python", "bun", "bun-playwright", "bun-python", "docs-and-configs", "rust", "sage", "unknown"]
-InstallationState = Literal["compliant", "outdated", "noncompliant", "uninstalled", "unknown"]
+InstallationState = Literal["compliant", "outdated", "noncompliant", "uninstalled", "unknown", "exempt"]
 GlobalStatus = Literal["current", "stale", "misconfigured", "unverifiable"]
 FindingSeverity = Literal["error", "warning"]
 FindingSurface = Literal[
@@ -186,6 +186,7 @@ class DoctorReport(BaseModel):
     invalidation_inputs: tuple[str, ...]
     installation_state: InstallationState
     global_status: GlobalStatus
+    exemption: str | None
 
 
 def justfile_contract_variables_text(
@@ -216,6 +217,8 @@ def doctor(target: Path, *, json: Annotated[int, Parameter(name="--json", count=
     report = doctor_report(target)
     if json > 0:
         print(report.model_dump_json(indent=2))
+    elif report.exemption is not None:
+        print(f"exempt: {target.resolve()} ({report.exemption})")
     else:
         print(f"{report.global_status}: {target.resolve()}")
         for finding in report.findings:
@@ -304,7 +307,13 @@ def doctor_report(target: Path) -> DoctorReport:
     profile_proof = _profile_proofs(target_root)
     workflow_refs = _workflow_refs(target_root, contract, report_profile)
     justfile_delegation = _justfile_delegation(target_root, report_profile)
-    if _development_mode(target_root):
+    exemption = _exemption(target_root)
+    if exemption is not None:
+        label_alignment = LabelAlignmentObservation(
+            observed_state="not_applicable", missing=(), drifted=(), variants=(),
+            evidence=f"exempt: {exemption}",
+        )
+    elif _development_mode(target_root):
         label_alignment = LabelAlignmentObservation(
             observed_state="not_applicable", missing=(), drifted=(), variants=(),
             evidence="development phase does not enforce label alignment",
@@ -323,6 +332,9 @@ def doctor_report(target: Path) -> DoctorReport:
         profile_proof=profile_proof,
     )
     installation_state, global_status = _classify(contract, findings)
+    if exemption is not None:
+        findings = []
+        installation_state, global_status = "exempt", "current"
     declaration_hash = _sha256(justfile_path) if justfile_path.is_file() else ""
     return DoctorReport(
         schema_version=SCHEMA_VERSION,
@@ -344,7 +356,17 @@ def doctor_report(target: Path) -> DoctorReport:
         invalidation_inputs=_invalidation_inputs(target_root, declaration_hash),
         installation_state=installation_state,
         global_status=global_status,
+        exemption=exemption,
     )
+
+
+def _exemption(target: Path) -> str | None:
+    remote = _remote(target)
+    if target.name.endswith(".wiki") or remote.endswith((".wiki", ".wiki.git")):
+        return "wiki repository"
+    if remote and "dzackgarza/" not in remote:
+        return "origin is not under the dzackgarza account"
+    return None
 
 
 def _target_root(target: Path) -> Path:
