@@ -989,7 +989,7 @@ def _hook_defect(target: Path, name: str) -> str | None:
     hook = (target / result.stdout.strip()).resolve()
     if not hook.is_file():
         return f"{name} hook {hook} does not exist"
-    if hook.parent.name == "repo-hooks" and _is_shared_hooks_checkout(hook.parent.parent):
+    if hook.name == name and hook.parent.name == "repo-hooks" and _is_shared_hooks_checkout(hook.parent.parent):
         return None
     return f"{name} hook resolves to {hook}, which is not a shared ai-review-ci hook"
 

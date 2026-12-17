@@ -58,4 +58,22 @@ Paths: src/ai_review_ci/doctor.py, tests/test_doctor.py, schemas/doctor-report.s
     goals = []
     description = "Exemption of plan.md Unit 3 in src/ai_review_ci/doctor.py (state exempt, status current, field exemption, no findings, no label call; text line exempt: PATH (REASON)); schema and golden example written again; README.md names the state exempt and its two cases"
     acceptance = "just test-file tests/test_doctor.py passes with the T005 cases unchanged, apart from failures that occur in the same way at the unit's base revision"
+### Unit 4: T007, T008
+Paths: src/ai_review_ci/doctor.py, tests/test_doctor.py
+- [x] T007 id = "T007"
+    order = 6
+    prerequisites = ["T006"]
+    requirements = ["FR-002"]
+    evidence = {"pending":"focused run log"}
+    goals = []
+    description = "Test author (convergence): in tests/test_doctor.py a case whose pre-commit hook is a link to the shared repo-hooks/pre-push, which FR-002 does not accept because the path does not end in repo-hooks/pre-commit"
+    acceptance = "just test-file tests/test_doctor.py fails in the new case, because the doctor accepts any file in repo-hooks"
+- [x] T008 id = "T008"
+    order = 7
+    prerequisites = ["T007"]
+    requirements = ["FR-002"]
+    evidence = {"pending":"focused run log"}
+    goals = []
+    description = "Convergence: the hook check in src/ai_review_ci/doctor.py also requires the resolved file name to be the hook name"
+    acceptance = "just test-file tests/test_doctor.py passes with the T007 case unchanged, apart from failures that occur in the same way at the unit's base revision"
 <!-- itree-task-document:v1:end -->

@@ -1008,6 +1008,16 @@ def test_doctor_cli_prints_the_exemption_and_exits_zero(tmp_path: pathlib.Path) 
     assert result.stdout.splitlines() == [f"exempt: {project.resolve()} (origin is not under the dzackgarza account)"]
 
 
+def test_doctor_reports_a_hook_linked_to_another_shared_hook(tmp_path: pathlib.Path) -> None:
+    project = hook_target(tmp_path, {name: ROOT / "repo-hooks" / "pre-push" for name in ("pre-commit", "pre-push")})
+
+    _, payload = status_for(project)
+
+    evidence = [finding["evidence"] for finding in payload["findings"] if finding["surface"] == "hooks"]
+    assert len(evidence) == 1
+    assert evidence[0].startswith("pre-commit hook")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         DOCTOR_EXAMPLE.write_bytes(render_doctor_example(pathlib.Path(directory)))
