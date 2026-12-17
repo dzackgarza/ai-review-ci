@@ -29,11 +29,12 @@ Decisions and the alternatives that were rejected:
 
 | Rule | Selected | Rejected |
 | --- | --- | --- |
-| Public recipes | A structural rule: a recipe without `[private]` declares a parameter. | An allow-list of names (`test-file`, `check-file`): measured on 60 local justfiles, it flags 30, among them one-file test recipes that the `justfile` skill prescribes. A list of lifecycle names: a second list to maintain. Analysis of recipe bodies: a heuristic, which the request excludes. |
+| Public recipes | A structural rule: a public recipe declares a parameter. Public is what Just reports as not private. | An allow-list of names (`test-file`, `check-file`): measured on 60 local justfiles, it flags 30, among them one-file test recipes that the `justfile` skill prescribes. A list of lifecycle names: a second list to maintain. Analysis of recipe bodies: a heuristic, which the request excludes. |
 | Hook wiring | One comparison: the hook file that Git uses is the shared hook file. | Detection of each hook manager (husky, the pre-commit framework, a local `core.hooksPath`). A reference relative to the doctor's own location: a wheel install has no `repo-hooks/` directory. |
 | Exemption | The doctor reports the cases in which the shared hooks do not gate. | A filter in the fleet loop: a copy of this repository's rule in another repository. |
 
-Measured on bahamut, 2026-12-17: the public-recipe rule finds 91 recipes in 17 of 60 local justfiles
+Measured on bahamut, 2026-12-17, on every `*/justfile` at depth 1 under `~/Dropbox/repos` and
+`~/gitclones` (98 that Just parses): the public-recipe rule finds 173 recipes in 27 repositories
 (for example `build`, `deploy`, `gh-sync`, `machine`, `test-hosted`). It passes
 `test-file file case=""`, `test-skill-cli case=""`, `test-capture test_name`, `test-node node` and every
 scaffold justfile of this repository.
@@ -60,6 +61,8 @@ recipe added to its justfile.
    such error.
 3. **Given** a recipe `test-node node` with a `[doc]` attribute and no `[private]` attribute,
    **When** the doctor runs, **Then** `findings` has no such error for it.
+4. **Given** a recipe `_helper` with no `[private]` attribute and no parameter, **When** the doctor
+   runs, **Then** `findings` has no such error for it.
 
 ### User Story 2 - Hook wiring that does not reach the shared hooks is reported (Priority: P1)
 
@@ -125,14 +128,17 @@ as `exempt`, with the reason and without findings.
 
 ### Functional Requirements
 
-- **FR-001**: For each recipe of the target's justfile that has no `[private]` attribute and declares
-  no parameter, the doctor MUST report a `justfile_conformance` error whose evidence names the
-  justfile and the recipe. The recipes, their attributes and their parameters come from
-  `just --dump --dump-format json`. A recipe whose name starts with `_` and that has no `[private]`
-  attribute is treated as any other recipe without the attribute. Source of the rule: `justfile`
-  skill (`dzackgarza/ai`, `opencode/skills/justfile/SKILL.md`), *What a public recipe is*: "Its
-  selector is a parameter that accepts one file or one exact case ... A recipe that is bound to one
-  small test file, with an optional case, has the same property."
+- **FR-001**: For each public recipe of the target's justfile that declares no parameter, the doctor
+  MUST report a `justfile_conformance` error whose evidence names the justfile and the recipe. A
+  recipe is public when Just reports it as not private: the `private` field of the recipe in
+  `just --dump --dump-format json` is false. Just sets that field to true for a recipe with the
+  `[private]` attribute and for a recipe whose name starts with `_`. The parameters come from the same
+  dump. The rule covers the recipes of the root justfile (the `recipes` object of the dump). It does
+  not cover aliases or `mod` submodules. Sources of the rule: `justfile` skill (`dzackgarza/ai`,
+  `opencode/skills/justfile/SKILL.md`), *What a public recipe is*: "Its selector is a parameter that
+  accepts one file or one exact case ... A recipe that is bound to one small test file, with an
+  optional case, has the same property."; and *Internal recipes*: "Use `[private]` or a leading
+  underscore to keep the recipe out of `just --list`".
 - **FR-002**: For each of `pre-commit` and `pre-push`, the doctor MUST resolve the path that
   `git -C TARGET rev-parse --git-path hooks/NAME` gives, following symbolic links. The hook is the
   shared hook when the resolved file exists, its path ends in `repo-hooks/NAME`, and the directory
@@ -166,7 +172,8 @@ as `exempt`, with the reason and without findings.
 ### Measurable Outcomes
 
 - **SC-001**: A repository with a public recipe that takes no parameter is reported with a finding
-  that names the recipe; a repository whose public recipes all take a parameter is not.
+  that names the recipe; a repository whose public recipes all take a parameter is not. A recipe that
+  Just hides from `just --list` is never reported by this rule.
 - **SC-002**: A repository whose commit or push hook is not the shared hook is reported with a
   finding that names the hook; the result is the same from an editable install and from a wheel.
 - **SC-003**: A third-party clone, a wiki and a recorded third-party fork without gate recipes are
