@@ -15,6 +15,8 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
+
 from ai_review_ci import timing
 from ai_review_ci.focused_test import run_logged
 from tests.test_timing_history import PLUGINS, commit_all, committed_caller, git, read_history
@@ -267,6 +269,11 @@ def test_cut_includes_runs_recorded_in_other_worktrees(tmp_path: Path) -> None:
     (row,) = rows(read_history(caller, "test_selected").stdout)
     assert revision[:12] in row
     assert timing.publish(caller).published == [] and timing.publish(other).published == []
+
+
+def test_publication_fails_when_the_worktrees_cannot_be_listed(tmp_path: Path) -> None:
+    with pytest.raises(subprocess.CalledProcessError):
+        timing.publish(tmp_path)
 
 
 def test_published_history_reads_from_a_fresh_checkout(tmp_path: Path) -> None:

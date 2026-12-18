@@ -335,11 +335,10 @@ def _opened_at(path: Path) -> str | None:
     return None
 
 
-def worktrees(cwd: Path, root: Path) -> list[Path]:
+def worktrees(cwd: Path) -> list[Path]:
     """Every checked-out worktree of the clone, whose ignored run stores are pending stores too."""
-    listing = _git(cwd, "worktree", "list", "--porcelain")
-    trees = [Path(line.removeprefix("worktree ")) for line in (listing or "").splitlines() if line.startswith("worktree ")]
-    return trees or [root]
+    listing = subprocess.run(["git", "worktree", "list", "--porcelain"], cwd=cwd, capture_output=True, text=True, check=True).stdout
+    return [Path(line.removeprefix("worktree ")) for line in listing.splitlines() if line.startswith("worktree ")]
 
 
 def publish(cwd: Path, cut: datetime | None = None) -> Publication:
@@ -357,7 +356,7 @@ def publish(cwd: Path, cut: datetime | None = None) -> Publication:
     root = Path(_git(cwd, "rev-parse", "--show-toplevel") or cwd)
     destination = root / PUBLISHED
     result = Publication(cut=moment.isoformat())
-    candidates = sorted(pending_dir(cwd).glob("*.jsonl")) + [path for tree in worktrees(cwd, root) for store in LEGACY_STORES for path in sorted((tree / store).glob("*.jsonl"))]
+    candidates = sorted(pending_dir(cwd).glob("*.jsonl")) + [path for tree in worktrees(cwd) for store in LEGACY_STORES for path in sorted((tree / store).glob("*.jsonl"))]
     for path in candidates:
         try:
             opened = _opened_at(path)
