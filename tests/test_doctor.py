@@ -514,6 +514,42 @@ def test_doctor_reports_an_installed_checkout_that_lacks_its_fetched_origin_main
     ]
 
 
+def stale_installed_checkout(tmp_path: pathlib.Path) -> pathlib.Path:
+    installed = tmp_path / "ai-review-ci"
+    installed.mkdir()
+    init_git_repo(installed)
+    shutil.copytree(ROOT / "src", installed / "src")
+    shutil.copytree(ROOT / ".github" / "workflows", installed / ".github" / "workflows")
+    assert run_git(installed, "add", "src", ".github").returncode == 0
+    assert run_git(installed, "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "installed").returncode == 0
+    origin = tmp_path / "origin.git"
+    assert run_git(tmp_path, "clone", "-q", "--bare", str(installed), str(origin)).returncode == 0
+    assert run_git(installed, "remote", "add", "origin", str(origin)).returncode == 0
+    publisher = tmp_path / "publisher"
+    assert run_git(tmp_path, "clone", "-q", str(origin), str(publisher)).returncode == 0
+    published = run_git(publisher, "-c", "user.name=Upstream", "-c", "user.email=upstream@example.invalid", "-c", "core.hooksPath=/dev/null", "commit", "-q", "--allow-empty", "-m", "upstream change")
+    assert published.returncode == 0, published.stdout + published.stderr
+    assert run_git(publisher, "-c", "core.hooksPath=/dev/null", "push", "-q", "origin", "HEAD").returncode == 0
+    assert run_git(installed, "fetch", "-q", "origin").returncode == 0
+    return installed
+
+
+def test_doctor_reports_a_stale_installed_checkout_for_an_exempt_target(tmp_path: pathlib.Path) -> None:
+    installed = stale_installed_checkout(tmp_path)
+    project = exempt_target(tmp_path, "target", "git@github.com:aseprite/aseprite.git")
+    evidence = f"installed ai-review-ci checkout {installed} does not contain its fetched origin/main: 0 ahead, 1 behind"
+    env = {**os.environ, "PYTHONPATH": str(installed / "src")}
+
+    report = subprocess.run([sys.executable, "-m", "ai_review_ci.cli", "doctor", "--json", str(project)], text=True, capture_output=True, check=False, env=env)
+    printed = subprocess.run([sys.executable, "-m", "ai_review_ci.cli", "doctor", str(project)], text=True, capture_output=True, check=False, env=env)
+
+    payload = json.loads(report.stdout)
+    assert (payload["installation_state"], payload["exemption"], payload["global_status"]) == ("exempt", "origin is not under the dzackgarza account", "misconfigured")
+    assert [(finding["severity"], finding["surface"], finding["evidence"]) for finding in payload["findings"]] == [("error", "installation", evidence)]
+    assert printed.returncode == 1
+    assert printed.stdout.splitlines() == [f"exempt: {project.resolve()} (origin is not under the dzackgarza account)", f"- installation: {evidence}"]
+
+
 def test_doctor_requires_ambient_recipe_delegation(tmp_path: pathlib.Path) -> None:
     project = create_target(tmp_path, "sage")
     scaffold = (ROOT / "scaffolds" / "sage" / "justfile").read_text()

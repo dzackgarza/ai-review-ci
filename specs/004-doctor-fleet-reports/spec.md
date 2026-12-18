@@ -3,7 +3,7 @@
 **Feature Branch**: `main`
 **Created**: 2026-12-17
 **Status**: Draft
-**Input**: Owner request recorded in `.specify/workflows/runs/343c0e23/request.md`; owning issue [#576](https://github.com/dzackgarza/ai-review-ci/issues/576)
+**Input**: Owner request recorded in `.specify/workflows/runs/343c0e23/request.md`; owning issue [#576](https://github.com/dzackgarza/ai-review-ci/issues/576); installation check: [#580](https://github.com/dzackgarza/ai-review-ci/issues/580)
 
 ## Purpose and design rationale
 
@@ -32,6 +32,7 @@ Decisions and the alternatives that were rejected:
 | Public recipes | A structural rule: a public recipe declares a parameter. Public is what Just reports as not private. | An allow-list of names (`test-file`, `check-file`): measured on 60 local justfiles, it flags 30, among them one-file test recipes that the `justfile` skill prescribes. A list of lifecycle names: a second list to maintain. Analysis of recipe bodies: a heuristic, which the request excludes. |
 | Hook wiring | One comparison: the hook file that Git uses is the shared hook file. | Detection of each hook manager (husky, the pre-commit framework, a local `core.hooksPath`). A reference relative to the doctor's own location: a wheel install has no `repo-hooks/` directory. |
 | Exemption | The doctor reports the wiki case and the case of an `origin` outside the `dzackgarza` account, in which the shared hooks do not gate. | A filter in the fleet loop: a copy of this repository's rule in another repository. |
+| Installation (#580) | The doctor compares the Git checkout it runs from with that checkout's fetched `origin/main` and reports an error when `HEAD` lacks commits of it, on every target, exempt targets included: a stale installation is a fact about the host, not about the target. Prior art: `git status -sb` and `git rev-list --left-right --count` (ahead and behind against the last-fetched ref, no network); `brew doctor` checks the Git state of its own install in its ordinary report (Homebrew `diagnostic.rb`, `check_git_status`, `check_brew_git_origin`). | A fetch inside the doctor: a network call and a write to the checkout in a diagnostic, and the issue asks for the last-fetched ref. A separate command: the result must show in every doctor run. Dropping the finding on exempt targets: 41 of 125 repositories on bahamut are exempt, and their runs would hide the host's stale installation. |
 
 Measured on bahamut, 2026-12-17, on every `*/justfile` at depth 1 under `~/Dropbox/repos` and
 `~/gitclones` (98 that Just parses): the public-recipe rule finds 173 recipes in 27 repositories
@@ -90,7 +91,7 @@ directory with links to the shared hooks, an empty directory, and a directory wi
 
 ### User Story 3 - A repository that global QC does not govern is reported as exempt (Priority: P1)
 
-The doctor reports a third-party clone and a wiki as `exempt`, with the reason and without findings.
+The doctor reports a third-party clone and a wiki as `exempt`, with the reason and without findings about the repository.
 
 **Why this priority**: Without it, a fleet view flags every third-party clone as defective.
 
@@ -101,11 +102,36 @@ The doctor reports a third-party clone and a wiki as `exempt`, with the reason a
 1. **Given** a repository whose `origin` is `git@github.com:aseprite/aseprite.git`, **When** the
    doctor runs, **Then** `installation_state` is `exempt`, `global_status` is `current`, `exemption`
    states that the origin is outside the `dzackgarza` account, `findings` is empty and the command
-   exits with status 0.
+   exits with status 0, when the installation is current (FR-008).
 2. **Given** a repository whose `origin` ends in `.wiki.git`, **When** the doctor runs, **Then** it
    is `exempt` and `exemption` states that it is a wiki.
 3. **Given** a repository with no `origin` remote, **When** the doctor runs, **Then** it is not
    exempt and `exemption` is null.
+4. **Given** the exempt repository of scenario 1 and an installed checkout that lacks commits of its
+   fetched `origin/main`, **When** the doctor runs, **Then** `installation_state` is `exempt`,
+   `exemption` keeps its reason, `findings` holds the `installation` error of FR-008, `global_status`
+   is `misconfigured`, the text output prints the exempt line and then the finding, and the command
+   exits with status 1.
+
+### User Story 4 - A stale installation of ai-review-ci is reported (Priority: P1)
+
+Every governed repository on a host runs central QC from the installed `ai-review-ci`. When that
+install is a Git checkout that does not contain its fetched `origin/main`, every doctor run says so.
+
+**Why this priority**: On bahamut the installed checkout stayed 25 commits behind `origin/main` for
+three days and every doctor run reported `current` (#580).
+
+**Independent Test**: Run the doctor from a temporary `ai-review-ci` checkout that is 1 ahead and 2
+behind its fetched `origin/main`.
+
+**Acceptance Scenarios**:
+
+1. **Given** that checkout, **When** the doctor runs on any target, **Then** `findings` has one
+   `installation` error whose evidence is `installed ai-review-ci checkout PATH does not contain its
+   fetched origin/main: 1 ahead, 2 behind`, and `global_status` is `misconfigured`.
+2. **Given** a checkout that is only ahead of its fetched `origin/main`, a checkout with no fetched
+   `origin/main`, or a wheel install, **When** the doctor runs, **Then** `findings` has no
+   `installation` error.
 
 ### Edge Cases
 
@@ -141,24 +167,33 @@ The doctor reports a third-party clone and a wiki as `exempt`, with the reason a
   `dzackgarza/ai-review-ci` (SSH or HTTPS URL form). Otherwise the doctor MUST report one error on
   the surface `hooks`. The evidence gives the hook name and the resolved path, or states that the
   file does not exist. The rule does not depend on where the doctor is installed.
-- **FR-003**: The doctor MUST report `installation_state` `exempt`, `global_status` `current`, a
-  field `exemption` with the reason as text, and no findings, when one of these holds, checked in
+- **FR-003**: The doctor MUST report `installation_state` `exempt`, a field `exemption` with the
+  reason as text, and no findings about the target, when one of these holds, checked in
   this order, as `repo-hooks/qc-exempt.sh` (`qc_should_gate`, revision 9569b8d) checks these two of its cases:
   (a) the name of the target's top-level directory ends in `.wiki`, or the `origin` URL ends in
   `.wiki` or `.wiki.git`; (b) the `origin` URL is not empty and does not contain `dzackgarza/`.
   The other fields of an exempt report are computed as for any target, except `label_alignment`,
-  which is `not_applicable`. For every other target `exemption` is null and the report is as before, with the findings of
+  which is `not_applicable`. The `installation` finding of FR-008 is not about the target and stays in
+  an exempt report; `global_status` is `misconfigured` with it and `current` without it. For every other target `exemption` is null and the report is as before, with the findings of
   FR-001 and FR-002 added.
-- **FR-004**: `ai-review-ci doctor` exits with status 0 for an exempt target, by the existing rule
-  that it exits 1 only when `global_status` is not `current`. In text mode it prints
-  `exempt: PATH (REASON)`.
+- **FR-004**: `ai-review-ci doctor` exits with status 0 for an exempt target with no `installation`
+  finding, by the existing rule that it exits 1 only when `global_status` is not `current`. In text
+  mode it prints `exempt: PATH (REASON)`, followed by one line `- installation: EVIDENCE` for each
+  `installation` finding.
 - **FR-005**: The report model, `ai-review-ci doctor-schema` and `schemas/doctor-report.schema.json`
-  MUST include the surface `hooks`, the state `exempt` and the field `exemption`.
+  MUST include the surfaces `hooks` and `installation`, the state `exempt` and the field `exemption`.
 - **FR-007**: In `test-commit` and `test-push`, each line of the recipe's dry run that delegates to
   `ai-review-ci/justfiles/NAME.just` MUST name the recipe of its own tier; otherwise the delegation of
   that recipe is reported as not delegating to global QC (existing `justfile_delegation` error).
   Source: the request ("strict commit/push/CI test separation"); contribution audit 1, H1.
-- **FR-006**: `README.md` MUST state the three reports where it describes the doctor.
+- **FR-006**: `README.md` MUST state the three reports and the installation check where it describes the doctor.
+- **FR-008**: When the running `ai_review_ci` package lies in a Git checkout whose top level holds
+  `src/ai_review_ci`, that checkout has `refs/remotes/origin/main`, and
+  `git rev-list --left-right --count HEAD...refs/remotes/origin/main` gives a nonzero behind count,
+  the doctor MUST report one error on the surface `installation` with the evidence
+  `installed ai-review-ci checkout PATH does not contain its fetched origin/main: A ahead, B behind`
+  and the remediation `git -C PATH merge origin/main`. It MUST NOT fetch. A wheel install, a checkout
+  with no fetched `origin/main`, and a checkout that is only ahead give no finding.
 
 ### Key Entities
 
@@ -174,9 +209,13 @@ The doctor reports a third-party clone and a wiki as `exempt`, with the reason a
   Just hides from `just --list` is never reported by this rule.
 - **SC-002**: A repository whose commit or push hook is not the shared hook is reported with a
   finding that names the hook; the result is the same from an editable install and from a wheel.
-- **SC-003**: A third-party clone and a wiki are reported as exempt and have no findings.
-- **SC-004**: A repository freshly installed from each scaffold, with the shared hooks, is still
-  reported as `compliant`.
+- **SC-003**: A third-party clone and a wiki are reported as exempt and have no findings about the
+  repository.
+- **SC-004**: A repository freshly installed from each scaffold, with the shared hooks and a current
+  installation, is still reported as `compliant`.
+- **SC-005**: Run from an installed checkout that lacks commits of its fetched `origin/main`, every
+  doctor report, exempt or not, carries the `installation` error that names the checkout and both
+  counts.
 
 ## Assumptions
 
