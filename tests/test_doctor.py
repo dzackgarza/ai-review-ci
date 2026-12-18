@@ -1,5 +1,7 @@
 import json
+import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -471,6 +473,45 @@ def test_doctor_knows_every_reusable_workflow_ai_review_ci_provides() -> None:
     provided = {name for name, data in workflows.items() if isinstance(data[True], dict) and "workflow_call" in data[True]}
 
     assert set(REUSABLE_WORKFLOWS) == provided
+
+def test_doctor_reports_an_installed_checkout_that_lacks_its_fetched_origin_main(tmp_path: pathlib.Path) -> None:
+    installed = tmp_path / "ai-review-ci"
+    installed.mkdir()
+    init_git_repo(installed)
+    shutil.copytree(ROOT / "src", installed / "src")
+    shutil.copytree(ROOT / ".github" / "workflows", installed / ".github" / "workflows")
+    assert run_git(installed, "add", "src", ".github").returncode == 0
+    assert run_git(installed, "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "installed").returncode == 0
+    origin = tmp_path / "origin.git"
+    assert run_git(tmp_path, "clone", "-q", "--bare", str(installed), str(origin)).returncode == 0
+    assert run_git(installed, "remote", "add", "origin", str(origin)).returncode == 0
+    publisher = tmp_path / "publisher"
+    assert run_git(tmp_path, "clone", "-q", str(origin), str(publisher)).returncode == 0
+    for message in ("first upstream change", "second upstream change"):
+        published = run_git(publisher, "-c", "user.name=Upstream", "-c", "user.email=upstream@example.invalid", "-c", "core.hooksPath=/dev/null", "commit", "-q", "--allow-empty", "-m", message)
+        assert published.returncode == 0, published.stdout + published.stderr
+    assert run_git(publisher, "-c", "core.hooksPath=/dev/null", "push", "-q", "origin", "HEAD").returncode == 0
+    assert run_git(installed, "-c", "core.hooksPath=/dev/null", "commit", "-q", "--allow-empty", "-m", "local change").returncode == 0
+    assert run_git(installed, "fetch", "-q", "origin").returncode == 0
+    project = create_target(tmp_path, "python")
+
+    result = subprocess.run(
+        [sys.executable, "-m", "ai_review_ci.cli", "doctor", "--json", str(project)],
+        text=True,
+        capture_output=True,
+        check=False,
+        env={**os.environ, "PYTHONPATH": str(installed / "src")},
+    )
+
+    payload = json.loads(result.stdout)
+    assert payload["global_status"] == "misconfigured"
+    assert [(finding["severity"], finding["surface"], finding["evidence"]) for finding in payload["findings"]] == [
+        (
+            "error",
+            "installation",
+            f"installed ai-review-ci checkout {installed} does not contain its fetched origin/main: 1 ahead, 2 behind",
+        )
+    ]
 
 
 def test_doctor_requires_ambient_recipe_delegation(tmp_path: pathlib.Path) -> None:
