@@ -36,7 +36,7 @@ export function selectModel(requested: string, catalog: ReadonlyArray<CatalogMod
   return chosen === undefined ? undefined : { providerID: chosen.providerID, id: chosen.modelID }
 }
 
-export function buildObjective(issue: Issue, packagePath: string, branch: string, state: BranchState): string {
+export function buildObjective(issue: Issue, packagePath: string, branch: string, state: BranchState, bodyPath: string): string {
   const lines = [
     `Resolve itree issue #${issue.number} in ${issue.repo}: ${issue.title} (${issue.url}).`,
     `Its complete work package (issue body, comments and ancestor context) is in ${packagePath}. Read all of it before you start.`,
@@ -45,8 +45,8 @@ export function buildObjective(issue: Issue, packagePath: string, branch: string
   lines.push(
     `Do the work on branch ${branch}. Commit as you go and push the branch to origin.`,
     `When the work is verified, land it on main as one commit: rebase ${branch} onto origin/main, then squash it into a single commit on top of origin/main (\`git reset --soft origin/main\`, then \`git commit\`). That commit holds only the change the issue asks for and nothing origin/main already has. Leave out process files: pull-request bodies (\`.pr/\`), retry logs, and records of this run. Its message says what changed and contains "Closes #${issue.number}". Run the verification again on that commit and push it straight to main with \`git push origin HEAD:main\`. Do not open a pull request.`,
-    `Before you push to main, the issue body must carry an acceptance checklist that restores every acceptance criterion of the issue without narrowing it, each item ticked only when its work is done and followed by its evidence (the commit on main, the test or the run that shows it). Edit the body with \`gh api -X PATCH repos/${issue.repo}/issues/${issue.number} -F body=@FILE\`. The worker closes the issue after the push; a closure without that checklist is reopened.`,
-    `The goal is met only when the issue's requirements are implemented and verified, every change is committed, the issue body carries that checklist with every item ticked, and origin/main contains HEAD and a commit whose message contains "Closes #${issue.number}".`,
+    `Before you push to main, write the complete new body of the issue to ${bodyPath}: the current issue body followed by an acceptance checklist that restores every acceptance criterion of the issue without narrowing it, each item ticked only when its work is done and followed by its evidence (the commit on main, the test or the run that shows it). You cannot write the issue: after your push the workflow sets the issue body from that file and closes the issue; a closure without that checklist is reopened.`,
+    `The goal is met only when the issue's requirements are implemented and verified, every change is committed, ${bodyPath} carries that checklist with every item ticked, and origin/main contains HEAD and a commit whose message contains "Closes #${issue.number}".`,
   )
   return lines.join("\n")
 }
@@ -117,9 +117,17 @@ export function handOff(config: Config, issue: Issue, branch: string, reason: st
   run(["git", "add", "-A"], config.target)
   if (run(["git", "status", "--porcelain"], config.target).trim() !== "") run(["git", "commit", "-m", `wip: hand off #${issue.number}`], config.target)
   run(["git", "push", "origin", `HEAD:refs/heads/${branch}`], config.target)
+  writeJobOutputs(`handoff_issue=${issue.number}\nhandoff_branch=${branch}\nhandoff_reason<<HANDOFF_REASON\n${reason}\nHANDOFF_REASON\n`)
+}
+
+export function reportLanded(issue: Issue): void {
+  writeJobOutputs(`landed_issue=${issue.number}\n`)
+}
+
+function writeJobOutputs(text: string): void {
   const outputs = process.env.GITHUB_OUTPUT
-  if (outputs === undefined) throw new Error("GITHUB_OUTPUT is not set, so the handoff job cannot receive the handoff")
-  appendFileSync(outputs, `handoff_issue=${issue.number}\nhandoff_branch=${branch}\nhandoff_reason<<HANDOFF_REASON\n${reason}\nHANDOFF_REASON\n`)
+  if (outputs === undefined) throw new Error("GITHUB_OUTPUT is not set, so the handoff job cannot receive the result")
+  appendFileSync(outputs, text)
 }
 
 function freePort(): number {
@@ -266,24 +274,16 @@ export async function main(argv: ReadonlyArray<string>): Promise<number> {
   const state = checkoutIssueBranch(branch, config.target)
   const packagePath = join(config.artifactDir, "work-package.md")
   writeFileSync(packagePath, run(["itree", "work", `${issue.repo}#${issue.number}`], config.target))
-  const objective = buildObjective(issue, packagePath, branch, state)
+  const objective = buildObjective(issue, packagePath, branch, state, join(config.artifactDir, "issue-body.md"))
   writeFileSync(join(config.artifactDir, "objective.md"), objective)
   const outcome = await superviseGoal(config, issue, branch, base, objective, secrets)
   return finish(config, issue, branch, outcome)
 }
 
-export function closeIssueCommand(issue: Issue): ReadonlyArray<string> {
-  return ["gh", "api", "-X", "PATCH", `repos/${issue.repo}/issues/${issue.number}`, "-f", "state=closed", "-f", "state_reason=completed"]
-}
-
-function closeIssue(issue: Issue, cwd: string): void {
-  run(closeIssueCommand(issue), cwd)
-}
-
 function finish(config: Config, issue: Issue, branch: string, outcome: Outcome): number {
   switch (outcome.kind) {
     case "complete":
-      closeIssue(issue, config.target)
+      reportLanded(issue)
       writeSummary(config, `## itree worker\n\n#${issue.number} is done: landed on main at ${outcome.commit}\n`)
       return 0
     case "handoff":

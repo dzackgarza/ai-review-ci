@@ -1,5 +1,7 @@
 # ai-review-ci
 
+[Architecture map](ARCHITECTURE.md) — implemented subsystems, source references, diagrams and machine-readable model.
+
 `ai-review-ci` owns deterministic quality control for the repositories it governs.
 It supplies fast local syntax checks and separate CI diagnostics.
 Development CI blocks on correctness failures and retains quality-debt failures as nonblocking evidence.
@@ -86,7 +88,7 @@ This prepares the central scanner environment; commit and push execution then us
 just install-global-hooks
 ```
 
-The pre-commit hook first requires an open Spec Kit workflow run in the working tree: a run in `.specify/workflows/runs/` whose status is not `completed` or `aborted`. With no open run it refuses the commit and prints the `speckit-flow start` command. A commit with `SPECKIT_TRIVIAL=1` in its environment declares a trivial task and passes with no run. `scripts/check_open_run.py` owns this check. For QC the pre-commit hook then runs exactly the repository's `just test-commit`, and the pre-push hook runs exactly its `just test-push`. The installed `ai-review-ci local-check --scope staged|push` command parses the candidate Git index at commit and outgoing refs at push.
+The pre-commit hook first requires an open Spec Kit workflow run in the working tree: a run in `.specify/workflows/runs/` whose status is not `completed` or `aborted`. With no open run it refuses the commit and prints the `speckit-flow start` command. A commit with `SPECKIT_TRIVIAL=1` in its environment declares a trivial task and passes with no run. `scripts/check_open_run.py` owns this check. For QC the pre-commit hook then runs exactly the repository's `just test-commit`, and the pre-push hook runs exactly its `just test-push`. The installed `ai-review-ci local-check --scope staged|push` command parses the candidate Git index at commit and outgoing refs at push. A rejected `test-commit` retains its complete output and prints the shared failure directive from `~/ai/hooks/pre-commit-failed.md`, recommending existing reasoning skills without changing the gate verdict.
 Install it once with `uv tool install --editable /path/to/ai-review-ci`. Existing central profiles delegate through `scripts/local-check.py` to the same package implementation.
 Both interfaces retain Git's temporary index and pre-push ref input.
 CI still delegates to the complete declared profile.
@@ -325,39 +327,37 @@ jobs:
     uses: dzackgarza/ai-review-ci/.github/workflows/_opencode.yml@main
     permissions:
       contents: write
-      pull-requests: write
       issues: write
       actions: write
     with:
       profile: python
 ```
 
-The caller grants these permissions. The `work` job, which runs the agent, keeps only `contents: write`, `pull-requests: write` and `issues: read`, so the agent cannot write issues. The `handoff` job keeps only `issues: write` and `actions: write`.
+The caller grants these permissions. The `work` job, which runs the agent, keeps only `contents: write` and `issues: read`, so the agent cannot write issues. The `handoff` job keeps only `issues: write` and `actions: write`.
 
 | Permission | Use |
 | --- | --- |
-| `contents: write` | the agent and the worker push the issue branch |
-| `pull-requests: write` | the agent opens the pull request |
-| `issues: write` | the handoff comments on the issue |
+| `contents: write` | the agent pushes the issue branch and lands it on `main`; the worker pushes a handoff branch |
+| `issues: write` | the `handoff` job sets the body of a landed issue and closes it, or comments on a handed-off issue |
 | `actions: write` | the handoff dispatches the next run, so the caller needs `workflow_dispatch` |
 
-The caller repository must also allow GitHub Actions to create pull requests (Settings → Actions → General, or `gh api -X PUT repos/OWNER/REPO/actions/permissions/workflow -F can_approve_pull_request_reviews=true`). Without it, the agent cannot open the pull request.
+`main` must accept pushes from the workflow's `GITHUB_TOKEN`. A branch protection rule or ruleset that requires pull requests on `main` stops the agent from landing the work.
 
 The worker, `worker/itree-worker.ts`, does these steps:
 
 1. It runs `itree next --json <owner/repo>`. If no work unit is ready, it exits `0`.
 2. It writes the `itree work` package (issue body, comments and ancestor context) to the artifact directory.
-3. It checks out the branch `itree/<number>`. If that branch is on origin, the agent continues from the earlier work. If the branch already has an open pull request, the worker exits `0`.
-4. It starts a private `opencode serve` and sets a `/goal`. The goal is met when the work is pushed to `itree/<number>` and an open pull request has `Closes #<number>`.
-5. It follows the goal state through the OpenCode API (`rpc.opencode.goal.changed`). The run succeeds when the goal is `complete` and the pull request is open.
+3. It records the tip of `origin/main` and checks out the branch `itree/<number>`. If that branch is on origin, the agent continues from the earlier work.
+4. It starts a private `opencode serve` and sets a `/goal`. The agent squashes its verified work into one commit on top of `origin/main`, holding only the change the issue asks for (no `.pr/` bodies, retry logs or run records, and nothing `main` already has), and pushes it with `git push origin HEAD:main`; it opens no pull request. Before the push it writes the new issue body, the current body followed by an acceptance checklist with each item ticked and its evidence, to `issue-body.md` in the artifact directory. The goal is met when that checklist is ticked and `origin/main` contains `HEAD` and a commit since the recorded tip whose message contains `Closes #<number>`.
+5. It follows the goal state through the OpenCode API (`rpc.opencode.goal.changed`). The run succeeds when the goal is `complete` and the work has landed on `main`. The worker then exits `0` with the issue as the job output `landed_issue`, and the `handoff` job sets the issue body from `issue-body.md` and closes the issue as completed, because GitHub does not close issues from closing keywords in commits that the workflow token pushes. A missing `issue-body.md` fails the `handoff` job and leaves the issue open.
 
-A stop is a paused goal (for example, a provider failure or three stalled rounds), or a complete goal without an open pull request. The worker retries a stopped goal in the same session up to 4 times, with a delay of 60 s, 120 s, 240 s, then 480 s. A stop after the last retry wedges the goal. The worker salvages a wedged goal with a new session and a new goal, which continues from the working tree, up to 3 times in one run. After the fourth wedged goal, or after 330 minutes, the run hands off:
+A stop is a paused goal (for example, a provider failure or three stalled rounds), or a complete goal whose work has not landed on `main`. The worker retries a stopped goal in the same session up to 4 times, with a delay of 60 s, 120 s, 240 s, then 480 s. A stop after the last retry wedges the goal. The worker salvages a wedged goal with a new session and a new goal, which continues from the working tree, up to 3 times in one run. After the fourth wedged goal, or after 330 minutes, the run hands off:
 
 1. The worker commits all changes as a WIP commit, pushes `itree/<number>`, and exits `0` with the issue, branch and reason as job outputs.
 2. The `handoff` job comments on the issue with the branch name and the stop reason.
 3. The `handoff` job starts a new run of the caller workflow, which continues from the branch with fresh bounds.
 
-`model: auto` takes the first enabled, non-deprecated free `opencode` model from the server's model catalog. An explicit `provider/model` must be in that catalog. The optional secret `opencode_api_key` becomes `OPENCODE_API_KEY`. The uploaded artifact holds `selected-issue.json`, `work-package.md`, `objective.md`, the redacted `events.ndjson` and `summary.md`. CI installs the pinned OpenCode 2 release through `just -f ci/runner.just setup-opencode`.
+`model: auto` takes the first enabled, non-deprecated free `opencode` model from the server's model catalog. An explicit `provider/model` must be in that catalog. The optional secret `opencode_api_key` becomes `OPENCODE_API_KEY`. The uploaded artifact holds `selected-issue.json`, `work-package.md`, `objective.md`, the redacted `events.ndjson`, `summary.md` and, for a landed issue, `issue-body.md`. CI installs the pinned OpenCode 2 release through `just -f ci/runner.just setup-opencode`.
 
 ## Repository layout
 

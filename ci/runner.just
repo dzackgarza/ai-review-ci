@@ -68,7 +68,7 @@ setup-profile profile:
         ;;
     esac
 
-[doc("Select the next ready itree issue and drive an OpenCode goal until a pull request closes it or the work is handed off.")]
+[doc("Select the next ready itree issue and drive an OpenCode goal until its work lands on main or is handed off.")]
 [private]
 run-itree-worker:
     #!/usr/bin/env bash

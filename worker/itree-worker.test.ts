@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { buildObjective, closeIssueCommand, handOff, landedCommit, parseNext, redact, retryAction, selectModel, superviseGoal } from "./itree-worker"
+import { buildObjective, handOff, landedCommit, parseNext, redact, reportLanded, retryAction, selectModel, superviseGoal } from "./itree-worker"
 
 const issue = { repo: "dzackgarza/example", number: 42, title: "Fix parser", url: "https://github.com/dzackgarza/example/issues/42" }
 
@@ -43,7 +43,7 @@ describe("selectModel", () => {
 
 describe("buildObjective", () => {
   test("a new branch objective names the package, the branch, the push to main, and the closing commit", () => {
-    const objective = buildObjective(issue, "/artifacts/work-package.md", "itree/42", "new")
+    const objective = buildObjective(issue, "/artifacts/work-package.md", "itree/42", "new", "/artifacts/issue-body.md")
     expect(objective).toContain("/artifacts/work-package.md")
     expect(objective).toContain("itree/42")
     expect(objective).toContain("git push origin HEAD:main")
@@ -53,15 +53,20 @@ describe("buildObjective", () => {
     expect(objective).toContain("git reset --soft origin/main")
     expect(objective).toContain("`.pr/`")
     expect(objective).toContain("acceptance checklist")
-    expect(objective).toContain("repos/dzackgarza/example/issues/42")
+    expect(objective).toContain("/artifacts/issue-body.md")
+    expect(objective).not.toContain("gh api")
   })
 
-  test("a completed issue is closed as completed in its own repository", () => {
-    expect(closeIssueCommand(issue)).toEqual(["gh", "api", "-X", "PATCH", "repos/dzackgarza/example/issues/42", "-f", "state=closed", "-f", "state_reason=completed"])
+  test("a landed issue is passed to the handoff job, which closes it", () => {
+    const outputs = join(mkdtempSync(join(tmpdir(), "itree-landed-output-")), "github-output")
+    writeFileSync(outputs, "")
+    process.env.GITHUB_OUTPUT = outputs
+    reportLanded(issue)
+    expect(readFileSync(outputs, "utf8")).toBe("landed_issue=42\n")
   })
 
   test("a continuation objective says the earlier work is on the branch", () => {
-    expect(buildObjective(issue, "/artifacts/work-package.md", "itree/42", "existing")).toContain("Earlier work on this issue is already on branch itree/42")
+    expect(buildObjective(issue, "/artifacts/work-package.md", "itree/42", "existing", "/artifacts/issue-body.md")).toContain("Earlier work on this issue is already on branch itree/42")
   })
 
 })

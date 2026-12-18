@@ -161,20 +161,36 @@ jobs:
           if-no-files-found: warn
     permissions:
       contents: write
-      issues: write
+      issues: read
     outputs:
+      landed_issue: ${{ steps.worker.outputs.landed_issue }}
       handoff_issue: ${{ steps.worker.outputs.handoff_issue }}
       handoff_branch: ${{ steps.worker.outputs.handoff_branch }}
       handoff_reason: ${{ steps.worker.outputs.handoff_reason }}
   handoff:
     needs: work
-    if: needs.work.outputs.handoff_issue != ''
+    if: needs.work.outputs.landed_issue != '' || needs.work.outputs.handoff_issue != ''
     runs-on: ubuntu-latest
     permissions:
       issues: write
       actions: write
     steps:
+      - name: Download the worker artifacts
+        if: needs.work.outputs.landed_issue != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: itree-worker-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/itree-worker-artifacts
+      - name: Record the acceptance checklist and close the landed issue
+        if: needs.work.outputs.landed_issue != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LANDED_ISSUE: ${{ needs.work.outputs.landed_issue }}
+        run: |
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$LANDED_ISSUE" -F body=@"$RUNNER_TEMP/itree-worker-artifacts/issue-body.md"
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$LANDED_ISSUE" -f state=closed -f state_reason=completed
       - name: Comment on the issue and start the next run
+        if: needs.work.outputs.handoff_issue != ''
         env:
           GH_TOKEN: ${{ github.token }}
           HANDOFF_ISSUE: ${{ needs.work.outputs.handoff_issue }}
