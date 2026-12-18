@@ -94,8 +94,8 @@ option, no configuration and no new command. Pass.
   `qc_should_gate`: (a) the name of the root directory ends in `.wiki`, or `origin` ends in `.wiki`
   or `.wiki.git`: `wiki repository`; (b) `origin` is not empty and does not contain `dzackgarza/`:
   `origin is not under the dzackgarza account`.
-- `doctor_report`: for an exempt target the findings are empty, `installation_state` is `exempt`,
-  `global_status` is `current`, and `label_alignment` is `not_applicable` without a call to GitHub.
+- `doctor_report`: for an exempt target the findings are empty except the `installation` finding of
+  FR-008, `installation_state` is `exempt`, `global_status` is `current` without that finding, and `label_alignment` is `not_applicable` without a call to GitHub.
   `InstallationState` gets `exempt`. `DoctorReport` gets `exemption: str | None`.
 - `doctor` text mode prints `exempt: PATH (REASON)` for an exempt target. The exit status follows
   `global_status` as today, so it is 0.

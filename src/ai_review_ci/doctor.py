@@ -56,6 +56,7 @@ FindingSurface = Literal[
     "label_alignment",
     "qc_suppression",
     "hooks",
+    "installation",
 ]
 LabelAlignmentState = Literal["not_applicable", "compliant", "misaligned", "unverifiable"]
 
@@ -219,6 +220,8 @@ def doctor(target: Path, *, json: Annotated[int, Parameter(name="--json", count=
         print(report.model_dump_json(indent=2))
     elif report.exemption is not None:
         print(f"exempt: {target.resolve()} ({report.exemption})")
+        for finding in report.findings:
+            print(f"- {finding.surface}: {finding.evidence}")
     else:
         print(f"{report.global_status}: {target.resolve()}")
         for finding in report.findings:
@@ -331,10 +334,13 @@ def doctor_report(target: Path) -> DoctorReport:
         label_alignment=label_alignment,
         profile_proof=profile_proof,
     )
+    installation = _installation_findings()
+    findings.extend(installation)
     installation_state, global_status = _classify(contract, findings)
     if exemption is not None:
-        findings = []
-        installation_state, global_status = "exempt", "current"
+        findings = installation
+        installation_state = "exempt"
+        global_status = "misconfigured" if installation else "current"
     declaration_hash = _sha256(justfile_path) if justfile_path.is_file() else ""
     return DoctorReport(
         schema_version=SCHEMA_VERSION,
@@ -992,6 +998,44 @@ def _hook_defect(target: Path, name: str) -> str | None:
     if hook.name == name and hook.parent.name == "repo-hooks" and _is_shared_hooks_checkout(hook.parent.parent):
         return None
     return f"{name} hook resolves to {hook}, which is not a shared ai-review-ci hook"
+
+
+def _installation_findings() -> list[DoctorFinding]:
+    package = Path(__file__).resolve().parent
+    toplevel = subprocess.run(
+        ["git", "-C", str(package), "rev-parse", "--show-toplevel"],
+        text=True,
+        capture_output=True,
+    )
+    if toplevel.returncode != 0:
+        return []
+    checkout = Path(toplevel.stdout.strip()).resolve()
+    if checkout / "src" / "ai_review_ci" != package:
+        return []
+    upstream = subprocess.run(
+        ["git", "-C", str(checkout), "rev-parse", "--verify", "--quiet", "refs/remotes/origin/main"],
+        text=True,
+        capture_output=True,
+    )
+    if upstream.returncode != 0:
+        return []
+    counts = subprocess.run(
+        ["git", "-C", str(checkout), "rev-list", "--left-right", "--count", "HEAD...refs/remotes/origin/main"],
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    ahead, behind = counts.stdout.split()
+    if behind == "0":
+        return []
+    return [
+        DoctorFinding(
+            severity="error",
+            surface="installation",
+            evidence=f"installed ai-review-ci checkout {checkout} does not contain its fetched origin/main: {ahead} ahead, {behind} behind",
+            remediation_commands=(f"git -C {checkout} merge origin/main",),
+        )
+    ]
 
 
 def _is_shared_hooks_checkout(directory: Path) -> bool:

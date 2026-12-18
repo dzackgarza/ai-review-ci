@@ -193,7 +193,8 @@ behind its fetched `origin/main`.
   the doctor MUST report one error on the surface `installation` with the evidence
   `installed ai-review-ci checkout PATH does not contain its fetched origin/main: A ahead, B behind`
   and the remediation `git -C PATH merge origin/main`. It MUST NOT fetch. A wheel install, a checkout
-  with no fetched `origin/main`, and a checkout that is only ahead give no finding.
+  with no fetched `origin/main`, and a checkout that is only ahead give no finding. `ai-review-ci install`
+  ends with the doctor, so it fails from a stale checkout.
 
 ### Key Entities
 

@@ -73,11 +73,13 @@ The doctor checks the development workflow and delegation without requiring labe
 It reports each public recipe that declares no parameter: a public recipe is a focused check whose parameter selects one file or one case, and every other recipe is `[private]` (Just also treats a name that starts with `_` as private).
 It reports a `pre-commit` or `pre-push` hook, as Git resolves it for the repository, that is not the file `repo-hooks/NAME` at the top level of a checkout of `dzackgarza/ai-review-ci`; `install-global-hooks` installs links to those files. `ai-review-ci install` ends with the doctor, so it fails on a machine where the shared hooks are not installed.
 It reports a `test-commit` or `test-push` whose delegation to `ai-review-ci/justfiles/NAME.just` names the recipe of another tier.
-Two kinds of repository that the shared hooks do not gate have the state `exempt`, the status `current` and no findings, and `exemption` gives the reason: a wiki repository (the directory name or `origin` ends in `.wiki` or `.wiki.git`), or an `origin` that is not under the `dzackgarza` account.
+Two kinds of repository that the shared hooks do not gate have the state `exempt` and no findings about the repository, and `exemption` gives the reason: a wiki repository (the directory name or `origin` ends in `.wiki` or `.wiki.git`), or an `origin` that is not under the `dzackgarza` account.
 For every ai-review-ci reusable workflow job it checks the caller's `with:` keys against the callee's `workflow_call.inputs`, reporting missing required inputs and undeclared inputs.
 For `@main` it uses the canonical workflows from the installed tool version (the source checkout for an editable install); other refs are resolved through `gh api` at the specified ref.
 An unresolvable contract is an error, not a successful check.
 The doctor also rejects tracked consumer-owned QC suppression files. Root-relative `archives/provenance/` is reserved for frozen source history: preserved copies of configuration there are evidence, not active suppression files. Other excluded scan directories do not exempt suppression files from the doctor.
+
+The doctor also checks its own installation. When the running `ai-review-ci` package comes from a Git checkout (`src/ai_review_ci` under the checkout's top level) and that checkout has a fetched `origin/main` that `HEAD` does not contain, it reports an `installation` error naming the checkout and its ahead and behind counts. Every target repository on that host then shows the finding, exempt ones too, because each runs the same stale central QC; the status is `misconfigured` and the doctor exits 1. Without it, an exempt report has the status `current`. A wheel install, or a checkout without a fetched `origin/main`, gives no such finding. `ai-review-ci install` ends with the doctor, so it fails from a stale checkout.
 
 ## Global Git hooks
 
