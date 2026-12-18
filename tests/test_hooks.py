@@ -327,6 +327,33 @@ def test_hooks_still_gate_dzackgarza_repos(hook_source_repo: pathlib.Path, tmp_p
     assert "owned-ran" in result.stdout
 
 
+@pytest.mark.parametrize("delegated", [False, True])
+def test_commit_failure_recommends_reasoning_skills(
+    hook_source_repo: pathlib.Path, tmp_path: pathlib.Path, delegated: bool
+) -> None:
+    gated = _init_downstream(tmp_path / "gated", "test-commit", '@printf "caller diagnostic\\n"; printf "explanation without location\\n" >&2; exit 17')
+    if delegated:
+        central = hook_source_repo / "justfiles" / "qc-tooling.just"
+        central.write_text((gated / "justfile").read_text())
+        (gated / "justfile").write_text(f"test-commit:\n    @just -f {central} -d . test-commit\n")
+    result = subprocess.run(
+        [str(hook_source_repo / "repo-hooks/pre-commit")],
+        cwd=gated, env=git_test_env(), text=True, capture_output=True,
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "caller diagnostic" in result.stdout
+    assert "explanation without location" in result.stderr
+    assert "systematic-debugging" in result.stderr
+    assert "known-solution-first" in result.stderr
+    (gated / "justfile").write_text("test-commit:\n    @true\n")
+    passed = subprocess.run(
+        [str(hook_source_repo / "repo-hooks/pre-commit")],
+        cwd=gated, env=git_test_env(), text=True, capture_output=True,
+    )
+    assert passed.returncode == 0, passed.stdout + passed.stderr
+    assert "systematic-debugging" not in passed.stderr
+
+
 @pytest.mark.parametrize(("hook_dir", "hook", "recipe"), BYPASS_HOOKS)
 def test_hooks_fail_when_the_repo_recipe_fails(hook_source_repo: pathlib.Path, tmp_path: pathlib.Path, hook_dir: str, hook: str, recipe: str) -> None:
     gated = _init_downstream(tmp_path / "gated", recipe, "@exit 1", remote="https://github.com/dzackgarza/foo.git")
