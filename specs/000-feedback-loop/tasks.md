@@ -30,7 +30,7 @@ Paths: pyproject.toml, uv.lock, tool-artifacts/pytest_plugins/qc_test_history.py
 
 **Checkpoint**: run the existing private `just test-commit` gate before the workflow-owned commit, then `just test-push` before its publication. The focused acceptance below remains required; these gates do not replace it.
 
-- [ ] T001 id = "T001"
+- [x] T001 id = "T001"
     order = 0
     prerequisites = []
     requirements = []
@@ -39,7 +39,7 @@ Paths: pyproject.toml, uv.lock, tool-artifacts/pytest_plugins/qc_test_history.py
     description = "[US4] Establish fixture-caller acceptance for the complete ai T001 contract in the existing timing/focused/development test owners. Define the entire current profile/tier matrix, and reproduce the current Lean/Lake, Python/Sage/libgap and hook/focused/publication defects before their fixes. Exercise actual test, build, preparation, fixture, construction and nested work; two source/input revisions; nonzero exit, interruption and concurrent runs; ordinary publication and fresh checkout. Assert each event's parent/child, revision/input, environment, duration and result, caller-root isolation and unchanged native status. The remaining profile owners T004/T005/T007 reproduce their own required counterexamples before implementation and T010 executes the full matrix. Completion: all matrix obligations are explicit and the selected core-path counterexamples fail for the actual missing behavior, without waiting for unselected runtime preparation or inventing new QC/latency requirements. The fixed fixture matrix distinguishes actual fixture execution from cached reuse, Sage engine import and collection from test-body work, fresh Lake actions from replay/reuse, and real focused plugin loading from a parent-only/JUnit-count record. It also exercises cross-process and concurrent parent context plus interruption before a child ends; an ordinary completed-span export alone cannot pass this acceptance. **Focused semantic check:** `just test-file tests/test_focused_test.py test_shared_command_context_native_failure`. Fix a prepared independent caller whose actual command is `python -c 'raise SystemExit(7)'`. Establish the expected caller revision/input, one command start and native exit 7 through the existing command boundary; demonstrate the actual missing context in the current implementation. This initial counterexample does not claim descendant-process coverage, which belongs to complete T011. **Commit gate**: `just test-commit` (private), in addition to this task's stated acceptance."
     acceptance = "The complete requirement in the description and the stated acceptance of its unit."
 
-- [ ] T002 id = "T002"
+- [x] T002 id = "T002"
     order = 1
     prerequisites = ["T001"]
     requirements = []

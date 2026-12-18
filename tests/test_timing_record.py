@@ -17,7 +17,7 @@ from pathlib import Path
 
 from ai_review_ci import timing
 from ai_review_ci.focused_test import run_logged
-from tests.test_timing_history import commit_all, committed_caller, git, read_history
+from tests.test_timing_history import PLUGINS, commit_all, committed_caller, git, read_history
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -238,6 +238,35 @@ def test_publication_failure_exits_nonzero_and_keeps_pending(tmp_path: Path) -> 
     assert "Timing publication failed:" in result.stderr and str(pending) in result.stderr
     assert pending.exists() and (caller / "records" / "timing").read_text() == "not a directory\n"
     assert "SystemExit(7)" in read_history(caller, "SystemExit(7)").stdout
+
+
+def test_cut_includes_runs_recorded_in_other_worktrees(tmp_path: Path) -> None:
+    caller, revision = committed_caller(tmp_path / "caller")
+    other = tmp_path / "other"
+    git(caller, "worktree", "add", "-q", "--detach", str(other))
+    run_logged([sys.executable, "-c", "raise SystemExit(7)"], other, 30, tmp_path / "a.log")
+    session = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "qc_test_history", "--qc-history-dir", ".ai-review-ci/python/pytest-history", "tests"],
+        cwd=other,
+        env={**os.environ, "PYTHONPATH": str(PLUGINS)},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert session.returncode == 0, session.stdout + session.stderr
+    (recorded,) = (other / ".ai-review-ci/python/pytest-history").glob("*.jsonl")
+
+    result = timing.publish(caller)
+
+    assert result.failures == [] and result.pending == []
+    assert recorded.name in [path.name for path in result.published]
+    assert len(result.published) == 2 and all(path.parent == caller / timing.PUBLISHED for path in result.published)
+    assert not recorded.exists() and run_files(caller) == []
+    (command_row,) = rows(read_history(caller, "SystemExit(7)").stdout)
+    assert "exit 7" in command_row and revision[:12] in command_row
+    (row,) = rows(read_history(caller, "test_selected").stdout)
+    assert revision[:12] in row
+    assert timing.publish(caller).published == [] and timing.publish(other).published == []
 
 
 def test_published_history_reads_from_a_fresh_checkout(tmp_path: Path) -> None:

@@ -233,7 +233,14 @@ class JsonlSpanProcessor(SpanProcessor):
 
 
 class Run:
-    """One recording process: a new run, or a child joining the run named in its environment."""
+    """One recording process: a new run, or a child joining the run named in its environment.
+
+    Every operation is recorded, so the tracer samples always: a sampled-out inherited parent
+    must not drop events. A child joins the inherited run only within the same repository,
+    because records belong to the repository whose work they measure; a command in another
+    checkout starts its own run there, under the same propagated parent span, and names the
+    run it came from.
+    """
 
     def __init__(self, cwd: Path, env: Mapping[str, str] | None = None) -> None:
         env = os.environ if env is None else env
@@ -241,12 +248,8 @@ class Run:
         inherited = env.get(RUN_ENV)
         carrier = {field: env[field.upper()] for field in _PROPAGATOR.fields if field.upper() in env}
         self.parent_context = _PROPAGATOR.extract(carrier) if inherited else otel_context.Context()
-        # Every operation is recorded: a sampled-out inherited parent must not drop events.
         self.provider = TracerProvider(sampler=ALWAYS_ON)
         self.tracer = self.provider.get_tracer("ai_review_ci.timing")
-        # A child joins the inherited run only within the same repository: records belong to
-        # the repository whose work they measure, so a command in another checkout starts its
-        # own run there, under the same propagated parent span, naming the run it came from.
         store = pending_dir(cwd)
         self.joined = inherited is not None and Path(inherited).resolve().parent == store.resolve()
         self.parent_run = Path(inherited).name.removesuffix(".jsonl") if inherited and not self.joined else None
@@ -332,13 +335,21 @@ def _opened_at(path: Path) -> str | None:
     return None
 
 
+def worktrees(cwd: Path, root: Path) -> list[Path]:
+    """Every checked-out worktree of the clone, whose ignored run stores are pending stores too."""
+    listing = _git(cwd, "worktree", "list", "--porcelain")
+    trees = [Path(line.removeprefix("worktree ")) for line in (listing or "").splitlines() if line.startswith("worktree ")]
+    return trees or [root]
+
+
 def publish(cwd: Path, cut: datetime | None = None) -> Publication:
     """Move the finalized runs of an evidence cut into ``records/timing/``.
 
-    The cut is the moment of the call unless given. A run belongs to it when it opened at
-    or before the cut and every recording process has closed or is gone; a still-live run,
-    or one opened after the cut (such as the checkpoint's own hooks), stays pending for the
-    next cut. Each file is written to a temporary name beside its destination and renamed,
+    The pending stores are the clone's: its Git-common-directory store and the ignored run
+    stores of every worktree. The cut is the moment of the call unless given. A run belongs
+    to it when it opened at or before the cut and every recording process has closed or is
+    gone; a still-live run, or one opened after the cut (such as the checkpoint's own hooks),
+    stays pending for the next cut. Each file is written to a temporary name beside its destination and renamed,
     then the pending source is removed, so a failure leaves the source in its pending store
     and no partial file under ``records/timing/``. Nothing is staged or committed.
     """
@@ -346,7 +357,7 @@ def publish(cwd: Path, cut: datetime | None = None) -> Publication:
     root = Path(_git(cwd, "rev-parse", "--show-toplevel") or cwd)
     destination = root / PUBLISHED
     result = Publication(cut=moment.isoformat())
-    candidates = sorted(pending_dir(cwd).glob("*.jsonl")) + [path for store in LEGACY_STORES for path in sorted((root / store).glob("*.jsonl"))]
+    candidates = sorted(pending_dir(cwd).glob("*.jsonl")) + [path for tree in worktrees(cwd, root) for store in LEGACY_STORES for path in sorted((tree / store).glob("*.jsonl"))]
     for path in candidates:
         try:
             opened = _opened_at(path)
