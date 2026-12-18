@@ -57,18 +57,20 @@ describe("buildObjective", () => {
     expect(objective).not.toContain("gh api")
   })
 
-  test("a landed issue is passed to the handoff job, which closes it", () => {
+  test("a continuation objective says the earlier work is on the branch", () => {
+    expect(buildObjective(issue, "/artifacts/work-package.md", "itree/42", "existing", "/artifacts/issue-body.md")).toContain("Earlier work on this issue is already on branch itree/42")
+  })
+
+})
+
+describe("reportLanded", () => {
+  test("the worker reports the landed issue as the job output landed_issue", () => {
     const outputs = join(mkdtempSync(join(tmpdir(), "itree-landed-output-")), "github-output")
     writeFileSync(outputs, "")
     process.env.GITHUB_OUTPUT = outputs
     reportLanded(issue)
     expect(readFileSync(outputs, "utf8")).toBe("landed_issue=42\n")
   })
-
-  test("a continuation objective says the earlier work is on the branch", () => {
-    expect(buildObjective(issue, "/artifacts/work-package.md", "itree/42", "existing", "/artifacts/issue-body.md")).toContain("Earlier work on this issue is already on branch itree/42")
-  })
-
 })
 
 describe("retryAction", () => {
