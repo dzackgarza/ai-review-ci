@@ -72,7 +72,7 @@ A contributor uses the existing focused entry to run one exact case from an alre
 - An interrupted operation can retain a start without a finish. The history does not invent an end time, successful outcome or zero duration.
 - Cached/replayed work, conditionally skipped preparation and actual new execution remain distinct. Parallel child durations are not summed and presented as the parent's elapsed duration.
 - A recording or publication failure preserves the actual native outcome separately and fails complete-history acceptance; existing hook record-failure behavior remains binding.
-- A finite publication cut includes every finalized exercised event through that cut. Later hook events remain durable pending history, and legacy records retain only context that was actually recorded.
+- An evidence cut includes every finalized exercised event through that cut. Later hook events remain durable pending history, and legacy records retain only context that was actually recorded.
 
 ## Requirements
 
@@ -80,7 +80,7 @@ A contributor uses the existing focused entry to run one exact case from an alre
 - **FR-002** Focused and hook recipes MUST NOT install, synchronize or build; preparation runs in a private recipe. *Current state: met — `test-file` performs no install; the only preparation path is `install-global-hooks`/`install-repo-hooks`, which also install hooks.*
 - **FR-003** Focused runs MUST reject directories, invalid selectors and zero-test selections, kill the owned process group on timeout (exit 124), and log the exact command, working directory, bound, exit status and elapsed time. *Current state: met (README).*
 - **FR-004** Each focused, hook and CI record MUST identify the tested revision. *Current state: partially met — pytest-history session records carry the commit (a dirty session records its base HEAD); focused-run logs and `hooks.jsonl` records do not carry the revision.*
-- **FR-005** Timing history MUST satisfy the shared repository-carried timing contract in [ai feature000](https://github.com/dzackgarza/ai/blob/main/specs/000-feedback-loop/spec.md#timing-history-completion-and-owner-dependencies). *Current state: conflict — README *Pytest timing history* keeps timing out of Git ("timings are observations of executions, not source files"), while the global default says to ship timing history with the repository; the decision is open in [dzackgarza/ai#84](https://github.com/dzackgarza/ai/issues/84).*
+- **FR-005** Timing history MUST satisfy the shared repository-carried timing contract in [ai feature000](https://github.com/dzackgarza/ai/blob/05d4145/specs/000-feedback-loop/spec.md#timing-history-completion-and-owner-dependencies) at ai `05d4145`, which carries the native-Git publication of 77ab205 (the ai#84 T001 contract first published at b0e7d87). *Current state: conflict — README *Pytest timing history* keeps timing out of Git ("timings are observations of executions, not source files"), while the global default says to ship timing history with the repository; the decision is open in [dzackgarza/ai#84](https://github.com/dzackgarza/ai/issues/84).*
 
 - **FR-006** Every test, build step and computation exercised by a feedback run
   MUST record its time from the first actual invocation, including setup, fixtures,
@@ -121,7 +121,20 @@ A contributor uses the existing focused entry to run one exact case from an alre
   Normal authorized workflow publication carries the records at its declared
   evidence cut; recorders do not commit, push, rerun tests or operate an archive
   service. Later publication-hook records remain durable pending history for
-  the next publication.
+  the next publication. The finalization interface is `ai-review-ci
+  timing-publish [REPO]` (`ai_review_ci.timing.publish(cwd, cut)`): at one
+  evidence cut it moves every finalized pending run of the clone's pending
+  stores, whichever run, worktree or hook produced it (the Git-common-directory
+  store and each worktree's ignored run stores), into its own file under the
+  calling checkout's `records/timing/`, exactly once. A run belongs to the cut
+  when it opened at or before the cut and every recording process has closed or
+  is gone; live runs and runs opened after the cut stay pending. A failure names
+  the run, exits nonzero and leaves it in its pending store; nothing is staged or
+  committed. In a repository with `speckit.nativeGit` the publication is the
+  native checkpoint of [ai feature000 T004][ai-contract], which stages the
+  finalized records with the submitted paths; QC T009 consumes it there and
+  wires publication only in other repositories ([shared contract
+  *Storage*][ai-contract]).
 - **FR-009** Recording MUST preserve the actual caller root (`-d .`), native
   status, selectors, process bounds and hook/CI tiers. No consumer suppression,
   local replacement implementation, new performance threshold or new install in
@@ -130,7 +143,7 @@ A contributor uses the existing focused entry to run one exact case from an alre
   CI behavior with focused-run behavior.
 - **FR-010** Fresh-checkout and fixture-caller acceptance MUST cover all existing
   central profiles, live focused/hook/CI/acceptance paths, and test/build/setup/
-  construction/nested work. A finite evidence cut MUST contain every exercised
+  construction/nested work. An evidence cut MUST contain every exercised
   event in the fixture, including failed, interrupted and concurrent runs.
 
 - **FR-011** When a feedback loop becomes slow, use its retained measurements to build the existing triage table before optimizing: operation, cost per call, actual multiplicative factors, aggregate cost, priority, proposed remedy and remaining measured cost. Account for calls, examples, fixtures and repetitions; address measured dominant or compounding costs and compare the same relevant workload after the repair. This carries forward the [standing timing-triage policy][timing-policy] and adds no new runtime threshold.
@@ -143,7 +156,7 @@ A contributor uses the existing focused entry to run one exact case from an alre
 
 - **Feedback run:** one focused, hook, CI or explicitly prepared invocation, with its caller, source/input and environment context and actual native outcome.
 - **Work observation:** an actual test, build, preparation or computation occurrence, its run/parent/child identity, native operation, measured lifetime and result or interruption.
-- **Publication cut:** the finite boundary through which finalized records are carried by an authorized repository publication; later events remain durable pending work.
+- **Evidence cut:** the moment that bounds one authorized repository publication; the finalized records of runs opened at or before it are the evidence that publication carries, and later events, including those of that publication's own hooks, remain durable pending work (the term of the [shared contract][ai-contract]).
 - **Compatible publication tuple:** the shared policy, recorder/reader revision, native profile support and record interface that producers and consumers actually use together.
 
 ## Success Criteria
@@ -208,6 +221,7 @@ This planning change records work to be done; no current recorder gap is marked
 implemented and ai#84 is not closed by documentation alone.
 
 [ai-tasks]: https://github.com/dzackgarza/ai/blob/main/specs/000-feedback-loop/tasks.md
+[ai-contract]: https://github.com/dzackgarza/ai/blob/05d4145/specs/000-feedback-loop/spec.md#storage-retention-coverage-and-owners
 [cas-gate]: https://github.com/dzackgarza/cas-dsl/blob/main/specs/001-categorical-research-language/tasks.md#core-transport-gate
 [leaves-tasks]: https://github.com/dzackgarza/lean-cas-dsl-leaves/blob/main/specs/000-feedback-loop/tasks.md
 

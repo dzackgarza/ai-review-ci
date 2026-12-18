@@ -136,7 +136,12 @@ observations; sampling an engine or timing only a parent cannot stand in for it.
 The same existing positional reader at caller records/timing discovers both local live/pending observations and retained published history. Two ordinary runs with distinct source/input revisions are comparable before the next publication without rerun, manual archive or forced publication. Stable run/event identities preserve that view exactly once through normal publication and fresh checkout. Live stores reuse current run/Git-common-directory locations. Finalized history
 ships in the caller's tracked `records/timing/` through existing authorized
 workflow publication, with a declared evidence cut and later hook observations
-pending for the next publication. CI artifacts transfer records into that
+pending for the next publication. T002's finalization interface (FR-008) moves
+the finalized runs of every pending store of the clone at the cut and stages
+nothing. In a repository with `speckit.nativeGit` the publication is ai
+feature000 T004's native checkpoint, which calls that interface and stages the
+records with the submitted paths; T009 consumes it through T014 and wires its
+own publication only in other repositories. CI artifacts transfer records into that
 publication; no 90-day-only history, autonomous recorder commits or rerunning
 tests to publish observations. Concurrent runs use distinct files and preserve
 their own caller inputs. Existing history remains readable as legacy evidence
@@ -149,9 +154,9 @@ with its actual missing context, never retroactively upgraded measurements.
 | Complete common base | T001–T002 | Fixed complete acceptance matrix and independent common-interface controls; published recorder/context/reader/durable-publication interface |
 | Native process observer | Complete T011, after published T002 and before native Lean T001 | Actual descendant observation clocks/results/commands and relevant native input context, interruption controls and tested publication; Cargo reuses it after T172 |
 | Python/Sage events | T003, after T002 | Actual preparation, fixtures, construction and nested libgap work |
-| Native Lean release and integration | Separate Lean001 T001–T007, then QC T006 | Supported recorded bootstrap, tested native observer/archive and compatible actual consumer tuple |
-| First-core durable release | T008–T009 | Actual focused/hook/CI paths and every current-core constituent event survive normal publication and fresh checkout before first core feedback |
-| Prepared native libtest | T012 plus Cargo001 T001–T004, jointly qualified after published T002/T011 and CAS T172 | Separate owners supply real ingress/helper/native sources before use and close only after full original acceptance; native T005 publication then QC T005 follow |
+| Native Lean release and integration | T013 routes Lean001 T001–T007 after T002/T011; QC T006 consumes its T007 release | Supported recorded bootstrap, tested native observer/archive and compatible actual consumer tuple |
+| First-core durable release | T014 routes ai T004 after T002; T008–T009 | Actual focused/hook/CI paths and every current-core constituent event survive normal publication and fresh checkout before first core feedback |
+| Prepared native libtest | T015 routes CAS T172 after T009; T012 with T016 (Cargo001 T001–T004), jointly qualified after published T002/T011 and T015; T017 routes Cargo001 T005 | Separate owners supply real ingress/helper/native sources before use and close only after full original acceptance; native T005 publication then QC T005 follow |
 | Remaining profile coverage | T004, T005, T007 | Complete Bun/Playwright, Rust, docs/config and QC tooling work, including preparation/nested execution, through the same shared publication interface |
 | Full caller release | T010, after all T001–T009 and T011/T012 | Every original profile/work-kind assertion passes; complete tuple supplied to full downstream integrations |
 
