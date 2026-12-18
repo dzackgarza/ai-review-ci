@@ -468,7 +468,8 @@ def test_doctor_reports_a_trigger_calling_a_reusable_workflow_ai_review_ci_does_
 
 def test_doctor_knows_every_reusable_workflow_ai_review_ci_provides() -> None:
     workflows = {path.name: yaml.safe_load(path.read_text()) for path in (ROOT / ".github" / "workflows").glob("*.yml")}
-    provided = {name for name, data in workflows.items() if isinstance(data[True], dict) and "workflow_call" in data[True]}
+    triggers = {name: data["on"] if "on" in data else data[True] for name, data in workflows.items()}
+    provided = {name for name, trigger in triggers.items() if isinstance(trigger, dict) and "workflow_call" in trigger}
 
     assert set(REUSABLE_WORKFLOWS) == provided
 
