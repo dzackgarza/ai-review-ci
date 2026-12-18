@@ -12,6 +12,7 @@ from ai_review_ci.install import (
     AISLOP_CONFIG,
     AMBIENT_WORKFLOW,
     DEVELOPMENT_WORKFLOW,
+    ISSUE_CLOSE_AUDIT_WORKFLOW,
     _prove_installation,
     _write_aislop_config,
     _write_scaffold,
@@ -97,7 +98,7 @@ def test_install_writes_trigger_workflows(tmp_path: pathlib.Path) -> None:
     repo = _git_repo(tmp_path)
     _write_trigger_workflows(repo, "bun")
     wf = repo / ".github" / "workflows"
-    assert sorted(p.name for p in wf.iterdir()) == sorted([DEVELOPMENT_WORKFLOW, AMBIENT_WORKFLOW])
+    assert sorted(p.name for p in wf.iterdir()) == sorted([DEVELOPMENT_WORKFLOW, AMBIENT_WORKFLOW, ISSUE_CLOSE_AUDIT_WORKFLOW])
     development = yaml.safe_load((wf / DEVELOPMENT_WORKFLOW).read_text())
     assert "push" in development[True] and "pull_request" not in development[True]
     (job,) = development["jobs"].values()
@@ -123,7 +124,7 @@ def test_install_writes_no_ambient_workflow_for_docs_and_configs(tmp_path: pathl
     repo = _git_repo(tmp_path)
     _write_trigger_workflows(repo, "docs-and-configs")
 
-    assert [p.name for p in (repo / ".github" / "workflows").iterdir()] == [DEVELOPMENT_WORKFLOW]
+    assert sorted(p.name for p in (repo / ".github" / "workflows").iterdir()) == sorted([DEVELOPMENT_WORKFLOW, ISSUE_CLOSE_AUDIT_WORKFLOW])
 
 
 @pytest.mark.parametrize("profile", ["python", "bun", "bun-playwright", "bun-python", "rust", "sage"])
@@ -175,7 +176,7 @@ def test_install_writes_push_diagnostics_and_passes_doctor(tmp_path: pathlib.Pat
 
     assert result.returncode == 0, result.stdout + result.stderr
     workflows = repo / ".github" / "workflows"
-    assert sorted(p.name for p in workflows.iterdir()) == sorted([DEVELOPMENT_WORKFLOW, AMBIENT_WORKFLOW])
+    assert sorted(p.name for p in workflows.iterdir()) == sorted([DEVELOPMENT_WORKFLOW, AMBIENT_WORKFLOW, ISSUE_CLOSE_AUDIT_WORKFLOW])
     data = yaml.safe_load((workflows / "development.yml").read_text())
     assert "push" in data[True] and "pull_request" not in data[True]
     assert list(data["jobs"]) == ["qc-ci"]
@@ -600,7 +601,7 @@ def test_reusable_workflows_pin_the_just_release(workflow: str) -> None:
 
 def test_opencode_agent_job_cannot_write_issues_and_only_the_handoff_job_can() -> None:
     jobs = yaml.safe_load((_WORKFLOWS_DIR / "_opencode.yml").read_text())["jobs"]
-    assert jobs["work"]["permissions"] == {"contents": "write", "pull-requests": "write", "issues": "read"}
+    assert jobs["work"]["permissions"] == {"contents": "write", "issues": "read"}
     assert jobs["handoff"]["permissions"] == {"issues": "write", "actions": "write"}
 
 
