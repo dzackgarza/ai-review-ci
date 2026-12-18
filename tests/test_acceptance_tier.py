@@ -93,13 +93,16 @@ def assert_history(project: pathlib.Path, nodeid: str, exitstatus: int) -> None:
     revision = run(["git", "rev-parse", "HEAD"], project).stdout.strip()
     records = list((project / ".ai-review-ci/sage/pytest-history").glob("*.jsonl"))
     assert len(records) == 1
-    session, started, test, finish = map(json.loads, records[0].read_text().splitlines())
-    assert session["type"] == "session" and session["commit"] == revision
-    assert session["dirty"] is False
-    assert started["nodeid"] == test["nodeid"] == nodeid
-    assert test["duration"] > 0
-    assert test["outcome"] == ("passed" if exitstatus == 0 else "failed")
-    assert finish["exitstatus"] == exitstatus
+    events = [json.loads(line) for line in records[0].read_text().splitlines()]
+    (opened,) = [event for event in events if event["type"] == "run"]
+    assert opened["source"]["revision"] == revision and opened["source"]["dirty"] is False
+    (started,) = [event for event in events if event["type"] == "start" and event["name"] == "pytest-test"]
+    assert started["operation"]["nodeid"] == nodeid
+    ends = {event["span"]: event for event in events if event["type"] == "end"}
+    assert ends[started["span"]]["duration_ns"] > 0
+    assert ends[started["span"]]["result"] == {"outcome": "passed" if exitstatus == 0 else "failed"}
+    assert {"exit": exitstatus} in [end["result"] for end in ends.values()]
+    assert events[-1]["type"] == "close"
     assert run(["git", "check-ignore", str(records[0])], project).returncode == 0
 
 

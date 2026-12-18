@@ -1,69 +1,164 @@
-r"""Stream one timing record per pytest run into a history directory.
+r"""Record each pytest run in the shared timing representation.
 
 Loaded by the Python and Sage pytest recipes (``-p qc_test_history --qc-history-dir DIR``).
-Each run appends to its own ``DIR/<UTC start>-<commit>.jsonl``, flushing every
-line as it happens:
+The events are those of ``ai_review_ci.timing`` (``schema`` 2): every line carries its
+run and a stable event id, and is written as it happens.
 
-- ``session``: commit, whether the work tree was dirty, pytest arguments;
-  a source directory without a Git revision has a null commit;
-- ``start``: a test began (so a killed run shows the test it died in);
-- ``test``: a test finished, with its outcome and setup + call + teardown duration;
-- ``finish``: the exit status, written only when the session ends normally.
+- ``run`` (or ``join``): the recording process, its owner identity, the source
+  revision, dirty state and input fingerprint, and tool versions;
+- ``start``/``end`` for the session span and for each test span, with the measured
+  monotonic interval and native result (the session's exit status, a test's outcome);
+- ``close``: written when the session ends normally, with the capture state.
 
-Records are never overwritten, so durations can be compared across commits with
-``pytest_history.py``.
+When pytest runs inside a measured command of the same repository
+(``AI_REVIEW_CI_TIMING_RUN`` names a run in this checkout's pending store and the W3C
+``TRACEPARENT`` is set), it joins that run file under the propagated parent span.
+Otherwise it starts its own run file in ``DIR``, keeping a propagated parent span and
+naming the inherited run as ``parent_run``. A run without ``close`` whose process
+is still alive reads as pending; one whose process is gone reads as incomplete.
+
+This plugin runs inside the caller's interpreter, which does not carry the QC package,
+so it writes the shared format with the standard library and the W3C trace-context
+``traceparent`` format instead of importing the OpenTelemetry SDK. Setup, call and
+teardown phases and fixture events belong to QC T003.
 """
 
+import hashlib
 import json
+import os
+import platform
 import subprocess
+import sys
+import time
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TextIO
+from typing import Any
 
 import pytest
 
+SCHEMA = 2
+RUN_ENV = "AI_REVIEW_CI_TIMING_RUN"
+
 
 def pytest_addoption(parser: pytest.Parser) -> None:
-    parser.addoption("--qc-history-dir", help="directory receiving one JSONL timing record per run")
+    parser.addoption("--qc-history-dir", help="directory receiving one JSONL timing run per pytest session")
 
 
-def _git(root: Path, *arguments: str) -> str:
-    return subprocess.run(["git", *arguments], cwd=root, check=True, capture_output=True, text=True).stdout
+def _git(root: Path, *arguments: str) -> str | None:
+    result = subprocess.run(["git", *arguments], cwd=root, capture_output=True, text=True, check=False)
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _start_ticks(pid: int) -> int | None:
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+    except OSError:
+        return None
+    return int(stat[stat.rindex(")") + 2 :].split()[19])
+
+
+def _source(root: Path) -> dict[str, Any]:
+    toplevel = _git(root, "rev-parse", "--show-toplevel")
+    if toplevel is None:
+        return {"revision": None, "dirty": None, "input": None, "worktree": str(root), "common_dir": None}
+    top = Path(toplevel)
+    revision = _git(top, "rev-parse", "--verify", "--quiet", "HEAD")
+    digest = hashlib.sha256()
+    diff = ["git", "diff", "HEAD", "--binary"] if revision else ["git", "diff", "--binary"]
+    digest.update(subprocess.run(diff, cwd=top, capture_output=True, check=False).stdout)
+    untracked = subprocess.run(["git", "ls-files", "--others", "--exclude-standard", "-z"], cwd=top, capture_output=True, check=False)
+    for name in sorted(name for name in untracked.stdout.decode(errors="surrogateescape").split("\0") if name):
+        digest.update(b"\0untracked\0" + name.encode(errors="surrogateescape") + b"\0")
+        path = top / name
+        if path.is_file() and not path.is_symlink():
+            digest.update(hashlib.sha256(path.read_bytes()).digest())
+    status = _git(top, "status", "--porcelain")
+    return {
+        "revision": revision,
+        "dirty": bool(status) if status is not None else None,
+        "input": digest.hexdigest(),
+        "worktree": str(top),
+        "common_dir": _git(top, "rev-parse", "--path-format=absolute", "--git-common-dir"),
+    }
+
+
+def _parent(env: dict[str, str]) -> str | None:
+    """The parent span id of a valid W3C ``traceparent`` (version-traceid-spanid-flags)."""
+    parts = env.get("TRACEPARENT", "").split("-")
+    if len(parts) == 4 and len(parts[2]) == 16 and parts[2] != "0" * 16:
+        return parts[2]
+    return None
 
 
 class HistoryRecorder:
     def __init__(self, config: pytest.Config) -> None:
-        directory = Path(config.getoption("--qc-history-dir"))
-        directory.mkdir(parents=True, exist_ok=True)
-        started = datetime.now(UTC)
-        revision = subprocess.run(
-            ["git", "rev-parse", "--verify", "--quiet", "HEAD"],
-            cwd=config.rootpath, capture_output=True, text=True,
-        )
-        if revision.returncode not in (0, 1) and "not a git repository" not in revision.stderr:
-            revision.check_returncode()
-        commit = revision.stdout.strip() or None
-        revision_label = commit[:12] if commit else "unversioned"
-        self.handle: TextIO = (directory / f"{started:%Y%m%dT%H%M%S%fZ}-{revision_label}.jsonl").open("x")
-        self.durations: dict[str, float] = {}
+        env = dict(os.environ)
+        inherited = env.get(RUN_ENV)
+        common = _git(config.rootpath, "rev-parse", "--path-format=absolute", "--git-common-dir")
+        store = Path(common) / "ai-review-ci" / "timing" / "pending" if common else None
+        # Join only a run of this same repository; a session in another checkout starts its
+        # own run under the propagated parent span and names the run it came from.
+        joined = bool(inherited) and store is not None and Path(inherited).resolve().parent == store.resolve()
+        parent_run = Path(inherited).name.removesuffix(".jsonl") if inherited and not joined else None
+        if joined:
+            self.path = Path(inherited)
+            self.run = self.path.name.removesuffix(".jsonl")
+            kind = "join"
+        else:
+            directory = Path(config.getoption("--qc-history-dir"))
+            directory.mkdir(parents=True, exist_ok=True)
+            self.run = f"{datetime.now(UTC):%Y%m%dT%H%M%S%fZ}-{os.urandom(8).hex()}"
+            self.path = directory / f"{self.run}.jsonl"
+            kind = "run"
+        self.failures: list[str] = []
+        self.process = f"{os.getpid()}-{os.urandom(4).hex()}"
+        self.started: dict[str, tuple[str, int]] = {}
         self.outcomes: dict[str, str] = {}
         self._write(
-            type="session",
-            started=started.isoformat(),
-            commit=commit,
-            dirty=bool(_git(config.rootpath, "status", "--porcelain")) if commit else None,
-            args=[str(argument) for argument in config.invocation_params.args],
+            kind,
+            f"{self.process}:open",
+            process=self.process,
+            at=_now(),
+            clock={"monotonic_ns": time.monotonic_ns()},
+            owner={"pid": os.getpid(), "start_ticks": _start_ticks(os.getpid())},
+            source=_source(config.rootpath),
+            tools={"python": sys.version.split()[0], "platform": platform.platform(), "pytest": pytest.__version__},
+            **({"parent_run": parent_run} if parent_run else {}),
         )
+        self.session = os.urandom(8).hex()
+        arguments = [str(argument) for argument in config.invocation_params.args]
+        operation = {"kind": "pytest-session", "args": arguments, "cwd": str(config.invocation_params.dir)}
+        self.session_started = self._start(self.session, _parent(env), "pytest-session", operation)
 
-    def _write(self, **fields: str | int | float | bool | list[str] | None) -> None:
-        self.handle.write(json.dumps(fields) + "\n")
-        self.handle.flush()
+    def _write(self, kind: str, event: str, **fields: Any) -> None:
+        line = json.dumps({"schema": SCHEMA, "run": self.run, "event": event, "type": kind, **fields}, sort_keys=True) + "\n"
+        try:
+            descriptor = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_CLOEXEC, 0o644)
+            try:
+                os.write(descriptor, line.encode())
+            finally:
+                os.close(descriptor)
+        except OSError as error:
+            self.failures.append(f"{kind} {event}: {error}")
+
+    def _start(self, span: str, parent: str | None, name: str, operation: dict[str, Any]) -> int:
+        started = time.monotonic_ns()
+        self._write("start", f"{span}:start", span=span, parent=parent, name=name, at=_now(), monotonic_ns=started, operation=operation)
+        return started
+
+    def _end(self, span: str, started: int, result: dict[str, Any], endpoints: str) -> None:
+        ended = time.monotonic_ns()
+        self._write("end", f"{span}:end", span=span, at=_now(), monotonic_ns=ended, duration_ns=ended - started, result=result, endpoints=endpoints)
 
     def pytest_runtest_logstart(self, nodeid: str) -> None:
-        self._write(type="start", nodeid=nodeid, at=datetime.now(UTC).isoformat())
+        span = os.urandom(8).hex()
+        self.started[nodeid] = (span, self._start(span, self.session, "pytest-test", {"kind": "pytest-test", "nodeid": nodeid}))
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
-        self.durations[report.nodeid] = self.durations.get(report.nodeid, 0.0) + report.duration
         match (report.when, report.outcome):
             case ("call", "failed"):
                 self.outcomes[report.nodeid] = "failed"
@@ -75,11 +170,15 @@ class HistoryRecorder:
                 self.outcomes.setdefault(report.nodeid, "passed")
 
     def pytest_runtest_logfinish(self, nodeid: str) -> None:
-        self._write(type="test", nodeid=nodeid, outcome=self.outcomes[nodeid], duration=self.durations[nodeid])
+        span, started = self.started.pop(nodeid)
+        self._end(span, started, {"outcome": self.outcomes[nodeid]}, "start: pytest_runtest_logstart; end: pytest_runtest_logfinish")
 
     def pytest_sessionfinish(self, session: pytest.Session, exitstatus: int) -> None:
-        self._write(type="finish", finished=datetime.now(UTC).isoformat(), exitstatus=int(exitstatus))
-        self.handle.close()
+        self._end(self.session, self.session_started, {"exit": int(exitstatus)}, "start: pytest_configure; end: pytest_sessionfinish")
+        capture = "complete" if not self.failures else "incomplete"
+        self._write("close", f"{self.process}:close", process=self.process, at=_now(), capture=capture, failures=list(self.failures))
+        for failure in self.failures:
+            sys.stderr.write(f"Timing record incomplete: {failure}\n")
 
 
 def pytest_configure(config: pytest.Config) -> None:

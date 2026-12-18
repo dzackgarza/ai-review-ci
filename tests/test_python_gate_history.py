@@ -32,9 +32,16 @@ def test_python_gate_records_each_case_at_the_tested_revision(tmp_path: Path, re
     history = project / ".ai-review-ci/python/pytest-history"
     runs = list(history.glob("*.jsonl"))
     assert len(runs) == 1, f"{recipe} ran pytest but produced {len(runs)} timing records"
-    session, started, test, finish = map(json.loads, runs[0].read_text().splitlines())
-    assert session["commit"] == revision
-    assert started["nodeid"] == test["nodeid"] == "tests/test_measure.py::test_measure"
-    assert test["outcome"] == "passed" and test["duration"] > 0
-    assert finish["exitstatus"] == 0
+    events = [json.loads(line) for line in runs[0].read_text().splitlines()]
+    assert {event["schema"] for event in events} == {2}
+    assert {event["run"] for event in events} == {runs[0].stem}
+    (opened,) = [event for event in events if event["type"] == "run"]
+    assert opened["source"]["revision"] == revision
+    tests = [event for event in events if event["type"] == "start" and event["name"] == "pytest-test"]
+    assert [event["operation"]["nodeid"] for event in tests] == ["tests/test_measure.py::test_measure"]
+    (end,) = [event for event in events if event["type"] == "end" and event["span"] == tests[0]["span"]]
+    assert end["result"] == {"outcome": "passed"} and end["duration_ns"] > 0
+    (session_end,) = [event for event in events if event["type"] == "end" and event["result"].get("exit") is not None]
+    assert session_end["result"] == {"exit": 0}
+    assert events[-1]["type"] == "close" and events[-1]["capture"] == "complete"
     assert run_git(project, "check-ignore", str(runs[0])).returncode == 0

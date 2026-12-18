@@ -2,6 +2,7 @@
 
 import argparse
 import fcntl
+import importlib.util
 import json
 import math
 import os
@@ -51,21 +52,49 @@ def junit_counts(report: Path) -> tuple[int, int, bool]:
 def run_logged(command: list[str], cwd: Path, timeout: float, log: Path, env: dict[str, str] | None = None) -> int:
     print(f"Command: {shlex.join(command)}\nFull log: {log}", flush=True)
     started = time.monotonic()
+    from ai_review_ci import timing  # noqa: PLC0415 - needs the prepared SDK; main() hands over first
+
+    native_env = dict(os.environ if env is None else env)
+    run = timing.Run(cwd, native_env)
     with log.open("wb") as output:
         output.write(f"Command: {shlex.join(command)}\nWorking directory: {cwd}\nProcess bound: {timeout:g}s\n\n".encode())
         output.flush()
-        process = subprocess.Popen(command, cwd=cwd, env=env, stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
         try:
-            status = process.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            status = 124
-            print(f"Test process exceeded {timeout:g}s; terminating its process group.", file=sys.stderr)
-        except KeyboardInterrupt:
-            status = 130
+            with run.span("command", timing.command_operation(command, cwd, native_env)) as span:
+                span.set_attribute("ai_review_ci.endpoints", "start: before process creation; end: after the native process is reaped")
+                try:
+                    process = subprocess.Popen(
+                        command, cwd=cwd, env=run.child_environment(span, native_env),
+                        stdout=output, stderr=subprocess.STDOUT, start_new_session=True,
+                    )
+                except OSError as error:
+                    launch = {"class": type(error).__name__, "errno": error.errno, "filename": error.filename}
+                    span.set_attribute("ai_review_ci.result", json.dumps({"launch_error": launch}))
+                    raise
+                run.note(span, "spawned", pid=process.pid)
+                status: int | None = None
+                try:
+                    status = process.wait(timeout=timeout)
+                except subprocess.TimeoutExpired:
+                    status = 124
+                    run.note(span, "interrupt", reason="process bound exceeded", bound_seconds=timeout)
+                    print(f"Test process exceeded {timeout:g}s; terminating its process group.", file=sys.stderr)
+                except KeyboardInterrupt:
+                    status = 130
+                    run.note(span, "interrupt", reason="keyboard interrupt")
+                finally:
+                    with suppress(ProcessLookupError):
+                        os.killpg(process.pid, signal.SIGKILL)
+                    reaped = process.wait()
+                    reported = None if status is None else status if status >= 0 else 128 - status
+                    span.set_attribute("ai_review_ci.result", json.dumps({**timing.wait_result(reaped), "reported": reported}))
         finally:
-            with suppress(ProcessLookupError):
-                os.killpg(process.pid, signal.SIGKILL)
-            process.wait()
+            run.close()
+            for failure in run.recorder.failures:
+                message = f"Timing record incomplete: {failure}\n"
+                output.write(message.encode())
+                sys.stderr.write(message)
+        assert status is not None
         status = status if status >= 0 else 128 - status
         output.write(f"\nExit status: {status}\nElapsed seconds: {time.monotonic() - started:.2f}\n".encode())
     with log.open("rb") as output:
@@ -78,7 +107,25 @@ def git_path(repo: Path, *args: str) -> Path:
     return Path(subprocess.run(["git", "rev-parse", *args], cwd=repo, text=True, stdout=subprocess.PIPE, check=True).stdout.strip())
 
 
+def _prepared_interpreter() -> None:
+    """Hand a focused run to this checkout's prepared interpreter when the timing SDK is absent.
+
+    The shared timing record uses the declared OpenTelemetry SDK, which the central
+    preparation route (``uv sync --locked``, the ``_prepare-test`` recipe) installs into the
+    QC checkout's ``.venv``. A focused run never installs anything: an interpreter without
+    the prepared dependencies hands over to the prepared one or stops with that command.
+    """
+    if importlib.util.find_spec("opentelemetry.sdk") is not None:
+        return
+    root = Path(__file__).resolve().parents[2]
+    prepared = root / ".venv" / "bin" / "python"
+    if prepared.is_file() and Path(sys.prefix).resolve() != prepared.parents[1].resolve():
+        os.execv(prepared, [str(prepared), sys.argv[0], *sys.argv[1:]])
+    sys.exit(f"ERROR: the focused runner's environment is not prepared. FIX: uv sync --locked --project {root}")
+
+
 def main() -> int:
+    _prepared_interpreter()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runner", choices=["bun", "pytest", "mocha", "vitest", "playwright", "node-script"], required=True)
     parser.add_argument("--file", type=Path, required=True, help="One literal test file in the current repository.")

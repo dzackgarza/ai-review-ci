@@ -118,7 +118,6 @@ def test_timeout_terminates_owned_child_process(project: Path) -> None:
     assert not state.exists() or state.read_text().split()[2] == "Z"
 
 
-@pytest.mark.xfail(reason="shared timing history is not implemented yet (#573)", strict=True, raises=AssertionError)
 def test_shared_command_context_native_failure(tmp_path: Path) -> None:
     from ai_review_ci.focused_test import run_logged
 

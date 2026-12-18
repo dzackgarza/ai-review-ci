@@ -7,6 +7,8 @@ dependencies = [
     "automated-reviews",
     "cyclopts",
     "itree",
+    "opentelemetry-api>=1.30",
+    "opentelemetry-sdk>=1.30",
     "packaging",
     "pydantic>=2",
     "pygments>=2.21.0",

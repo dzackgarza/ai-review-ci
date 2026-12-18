@@ -175,7 +175,6 @@ def test_matrix_covers_every_current_entry() -> None:
     assert set(MATRIX.values()) <= {"T003", "T004", "T005", "T006", "T007", "T008", "T012"}
 
 
-@RED
 def test_two_focused_revisions_visible_before_publication(tmp_path: Path) -> None:
     caller, first = committed_caller(tmp_path / "caller")
     run = [sys.executable, str(FOCUS), "--runner", "pytest", "--python", sys.executable, "--file", "tests/test_selected.py"]
@@ -191,7 +190,6 @@ def test_two_focused_revisions_visible_before_publication(tmp_path: Path) -> Non
     assert not (caller / "records").exists()
 
 
-@RED
 def test_running_capture_reads_as_pending_not_interrupted(tmp_path: Path) -> None:
     caller, _ = committed_caller(tmp_path / "caller")
     release = tmp_path / "release"
