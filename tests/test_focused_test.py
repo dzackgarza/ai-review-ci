@@ -116,3 +116,33 @@ def test_timeout_terminates_owned_child_process(project: Path) -> None:
     while state.exists() and state.read_text().split()[2] != "Z" and time.monotonic() < deadline:
         time.sleep(0.02)
     assert not state.exists() or state.read_text().split()[2] == "Z"
+
+
+@pytest.mark.xfail(reason="shared timing history is not implemented yet (#573)", strict=True, raises=AssertionError)
+def test_shared_command_context_native_failure(tmp_path: Path) -> None:
+    from ai_review_ci.focused_test import run_logged
+
+    caller = tmp_path / "caller"
+    subprocess.run(["git", "init", "-q", str(caller)], check=True)
+    (caller / "input.txt").write_text("fixed caller input\n")
+    git = ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "core.hooksPath=/dev/null"]
+    subprocess.run([*git, "add", "input.txt"], cwd=caller, check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "Fix the caller input"], cwd=caller, check=True)
+    revision = subprocess.run(["git", "rev-parse", "HEAD"], cwd=caller, capture_output=True, text=True, check=True).stdout.strip()
+    log = tmp_path / "output.log"
+
+    status = run_logged([sys.executable, "-c", "raise SystemExit(7)"], caller, 30, log)
+
+    assert status == 7
+    assert "Exit status: 7" in log.read_text()
+    history = subprocess.run(
+        [sys.executable, str(ROOT / "tool-artifacts/scripts/pytest_history.py"), "records/timing/", "SystemExit(7)"],
+        cwd=caller,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert history.returncode == 0, "the native command left no shared timing record: " + history.stderr
+    (row,) = [line for line in history.stdout.splitlines() if line.startswith("  ")]
+    assert revision[:12] in row and "+dirty" not in row
+    assert "exit 7" in row
