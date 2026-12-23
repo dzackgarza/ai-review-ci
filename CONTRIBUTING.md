@@ -10,6 +10,8 @@ tasks.
 Development is the default. Code completion and correctness of the requested
 capability are the active objective. Commit hooks check supported staged-source
 syntax and the staged comment rule; push hooks check outgoing committed syntax.
+In this repository the commit hook also runs the host-boundary tests when a
+staged file is one that they guard (AGENTS.md "Hook and CI boundaries").
 Use one selected case or file during iteration, with the shared runner's default
 60-second budget, prepared dependencies, native result and complete log.
 CI runs full suites and blocks on correctness failures. Type, policy, style,

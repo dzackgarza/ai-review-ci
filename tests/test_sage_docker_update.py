@@ -1,40 +1,79 @@
-"""sage-docker-update starts the research container from an image that is already pulled."""
+"""sage-docker-update starts the research container on the release that the release resolver names."""
 
 import os
 from pathlib import Path
+import shutil
 import subprocess
+import sys
+
+from tests import sage_runtime
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DOCKER = Path.home() / "bin" / "docker"
-IMAGE = "ghcr.io/dzackgarza/sage:develop"
-CONTAINER = "sage-research"
+IMAGE = "ghcr.io/dzackgarza/sage@sha256:" + "b" * 64
+RECORDS = (".research-revisions", ".spinor-base-revision", ".spinor-source-revision")
 
 
-def _docker(*args: str) -> str:
-    environment = dict(os.environ, DOCKER_HOST=f"unix:///run/user/{os.getuid()}/docker.sock")
-    result = subprocess.run(
-        [str(DOCKER), *args], env=environment, text=True, capture_output=True, check=True,
-    )
+def git(*args: str, cwd: Path) -> str:
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    environment.update(GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
+    result = subprocess.run(["git", *args], cwd=cwd, env=environment, text=True, capture_output=True, check=True)
     return result.stdout.strip()
 
 
-def test_update_with_pulled_image_runs_container_on_the_tag(tmp_path: Path) -> None:
-    _docker("image", "inspect", "--format", "{{.Id}}", IMAGE)
-    home = tmp_path / "home"
-    (home / "bin").mkdir(parents=True)
-    (home / "bin" / "docker").symlink_to(DOCKER)
-    (home / "gitclones").mkdir()
-    launcher = home / "sage-docker-update"
-    launcher.symlink_to(ROOT / "scripts" / "sage-docker")
+class SageHome:
+    def __init__(self, tmp_path: Path, containers: sage_runtime.Containers) -> None:
+        self.home = tmp_path / "home"
+        volumes = self.home / ".local" / "share" / "docker" / "volumes"
+        self.tree = volumes / "sage-tree" / "_data"
+        (volumes / "sage-repos" / "_data" / "example").mkdir(parents=True)
+        (volumes / "sage-julia" / "_data").mkdir(parents=True)
+        (self.home / "gitclones").mkdir()
+        origin = tmp_path / "origin"
+        origin.mkdir()
+        git("init", "-q", "-b", "main", cwd=origin)
+        self.revisions = []
+        for release in ("previous", "current"):
+            for record in RECORDS:
+                (origin / record).write_text(f"{release} {record}\n")
+            git("add", *RECORDS, cwd=origin)
+            git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "commit", "-qm", release, cwd=origin)
+            self.revisions.append(git("rev-parse", "HEAD", cwd=origin))
+        git("clone", "-q", str(origin), str(self.tree), cwd=tmp_path)
+        git("checkout", "-q", "--detach", self.revisions[0], cwd=self.tree)
+        scripts = tmp_path / "scripts"
+        scripts.mkdir()
+        shutil.copy2(ROOT / "scripts" / "sage-docker", scripts / "sage-docker")
+        self.resolved = tmp_path / "resolved-from"
+        (scripts / "sage-cloud.py").write_text(
+            "import pathlib, sys\n"
+            f"pathlib.Path({str(self.resolved)!r}).write_text(sys.argv[1])\n"
+            f"print({IMAGE!r}, {self.revisions[1]!r})\n"
+        )
+        self.launcher = self.home / "sage-docker-update"
+        self.launcher.symlink_to(scripts / "sage-docker")
+        self.bin_dir = tmp_path / "bin"
+        self.state = sage_runtime.install(self.bin_dir, tmp_path / "runtime", containers)
 
-    result = subprocess.run(
-        [str(launcher)], env=dict(os.environ, HOME=str(home)),
-        text=True, capture_output=True, check=False,
-    )
+    def update(self) -> subprocess.CompletedProcess[str]:
+        environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+        environment.update(HOME=str(self.home), PATH=f"{self.bin_dir}:{Path(sys.executable).parent}:{os.environ['PATH']}")
+        return subprocess.run([str(self.launcher)], env=environment, text=True, capture_output=True, check=False, timeout=60)
+
+
+def test_update_runs_the_container_on_the_resolved_release(tmp_path: Path) -> None:
+    sage = SageHome(tmp_path, {})
+
+    result = sage.update()
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert result.stdout.splitlines()[-1] == "1"
-    tag_image = _docker("image", "inspect", "--format", "{{.Id}}", IMAGE)
-    assert _docker("inspect", "--format", "{{.Image}}", CONTAINER) == tag_image
-    assert _docker("inspect", "--format", "{{.State.Running}}", CONTAINER) == "true"
+    assert result.stdout.splitlines()[-1] == f"Active Sage release {IMAGE}"
+    assert sage.resolved.read_text() == ""
+    container = sage_runtime.containers(sage.state)
+    assert list(container) == ["sage-research"]
+    assert container["sage-research"]["running"] == "true"
+    assert container["sage-research"]["sage.image"] == IMAGE
+    assert ["pull", "--quiet", IMAGE] in sage_runtime.calls(sage.state)
+    assert git("rev-parse", "HEAD", cwd=sage.tree) == sage.revisions[1]
+    assert (sage.home / "gitclones" / "sage").readlink() == sage.tree
+    assert (sage.home / "gitclones" / "example").readlink() == sage.tree.parent.parent / "sage-repos" / "_data" / "example"

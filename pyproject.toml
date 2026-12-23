@@ -40,8 +40,9 @@ markers = [
     "sage_boundary: real Sage runtime tests, run in the Sage CI image",
     "gh_boundary: real GitHub API boundary tests; need GH_TOKEN, deselected by default (#218)",
     "lean_boundary: real Lean/Lake runtime tests; need a prepared Lean toolchain, deselected by default (#573)",
+    "host_boundary: tests of the host's Sage launchers and host tools; deselected by default, run by test-host-boundary when a guarded file is committed (#581)",
 ]
-addopts = ["-m", "not gh_boundary and not sage_boundary and not lean_boundary"]
+addopts = ["-m", "not gh_boundary and not sage_boundary and not lean_boundary and not host_boundary"]
 
 [tool.importlinter]
 root_packages = ["ai_review_ci"]

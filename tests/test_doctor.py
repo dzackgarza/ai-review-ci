@@ -42,7 +42,7 @@ def run_git(workdir: pathlib.Path, *args: str) -> subprocess.CompletedProcess[st
 
 
 def init_git_repo(project: pathlib.Path) -> None:
-    assert run_git(project, "init", "-q").returncode == 0
+    assert run_git(project, "init", "-q", "-b", "main").returncode == 0
     assert run_git(project, "config", "user.email", "doctor-test@example.invalid").returncode == 0
     assert run_git(project, "config", "user.name", "Doctor Test").returncode == 0
     (project / "README.md").write_text("# target\n")

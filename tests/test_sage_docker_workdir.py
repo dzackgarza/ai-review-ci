@@ -3,7 +3,10 @@
 from pathlib import Path
 import subprocess
 
+import pytest
 
+
+pytestmark = pytest.mark.host_boundary
 ROOT = Path(__file__).resolve().parents[1]
 CHECKOUT = Path.home() / "gitclones" / "lean-cas-dsl"
 
