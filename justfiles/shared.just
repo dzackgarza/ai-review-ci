@@ -720,7 +720,7 @@ _aislop:
 		cp "$base_worktree/aislop-base.json" "$base_aislop_json"
 		base_args=(--base-json "$base_aislop_json" --base-root "$base_worktree")
 	fi
-	if ! uv run --no-project --python 3.14 --with packaging python {{artifacts}}/scripts/aislop_gate.py --head-json "$head_aislop_json" --head-root "$PWD" "${base_args[@]}"; then
+	if ! uv run --no-project --python 3.14 --with packaging --with tomli-w python {{artifacts}}/scripts/aislop_gate.py --head-json "$head_aislop_json" --head-root "$PWD" "${base_args[@]}"; then
 		echo ""
 		"{{artifacts}}/scripts/emit-triage-directive.sh"
 		exit 1
