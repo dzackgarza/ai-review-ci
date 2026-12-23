@@ -74,7 +74,7 @@ A red proof test may carry `@pytest.mark.xfail(reason="... #N", strict=True)` wh
 
 ## Open decisions (tracked)
 
-#565 (reduce downstream gate tests), #566 (use Just's parsed recipes), #567 (use uv's native requirements), #414 (formatter mutations), #478 (Sage acceptance tier), #353 (polyglot monorepos), #269 (typed tripwire registry), #294 (golden-repo guidance), #188 (ledger).
+The #565 (reduce downstream gate tests), #566 (Just-native parsed recipes), #567 (native uv dependency requirements) and #570 (bounded push-time artifact retention) remediation contract is [feature 004](../004-qc-gate-remediation/spec.md). #567's resolver replacement is published at `29fcf16`/`e300d0c`; its external consumer acceptance remains with the existing native owner. #414 (formatter mutations), #478 (Sage acceptance tier), #353 (polyglot monorepos), #269 (typed tripwire registry), #294 (golden-repo guidance), #188 (ledger) remain open separately.
 
 ## Planned shared timing interface
 
