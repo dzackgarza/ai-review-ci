@@ -82,7 +82,10 @@ def test_launcher_forwards_the_callers_exported_environment_to_the_document_tool
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout == "--version|/caller/?.lua;;|unset\n"
     run = next(call for call in sage_runtime.calls(state) if "setsid" in call)
-    assert "PATH=/sage/.venv/bin:/opt/elan/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" in run
+    path = next(entry for entry in run if entry.startswith("PATH="))
+    assert path.startswith(f"PATH={bin_dir}:")
+    assert path.endswith(":/sage/.venv/bin:/opt/elan/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+    assert path.split(":").count("/usr/bin") == 1
     assert not [entry for entry in run if entry.startswith("HOME=")]
 
 
@@ -105,3 +108,35 @@ def test_installed_link_runs_the_tool_in_the_sage_namespace_container(tmp_path: 
     assert result.returncode == 0, result.stdout + result.stderr
     assert [call[0] for call in sage_runtime.calls(state)] == ["inspect", "exec", "exec"]
     assert sage_runtime.calls(state)[0] == ["inspect", "--format", "{{.State.Running}}", "sage-research"]
+
+
+def test_launcher_runs_with_a_path_that_holds_only_the_tool_and_the_runtime(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    state = sage_runtime.install(bin_dir, tmp_path / "runtime", RUNNING)
+    _fake_pandoc(bin_dir)
+    pandoc = tmp_path / "pandoc"
+    pandoc.symlink_to(ROOT / "scripts" / "sage-docker")
+
+    result = subprocess.run(
+        [str(pandoc), "--version"], cwd=tmp_path, text=True, capture_output=True, check=False, timeout=60,
+        env=dict(os.environ, PATH=str(bin_dir)),
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.startswith("--version|")
+
+
+def test_launcher_link_called_inside_the_container_runs_the_tool_of_the_container(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    state = sage_runtime.install(bin_dir, tmp_path / "runtime", RUNNING)
+    printf = tmp_path / "printf"
+    printf.symlink_to(ROOT / "scripts" / "sage-docker")
+
+    result = subprocess.run(
+        [str(printf), "%s", "inside"], cwd=tmp_path, text=True, capture_output=True, check=False, timeout=60,
+        env=dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", SAGE_DOCKER_CONTAINER="1"),
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout == "inside"
+    assert sage_runtime.calls(state) == []
