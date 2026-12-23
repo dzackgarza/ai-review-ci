@@ -3,7 +3,7 @@
 [Architecture map](ARCHITECTURE.md) — implemented subsystems, source references, diagrams and machine-readable model.
 
 `ai-review-ci` owns deterministic quality control for the repositories it governs.
-It supplies fast local syntax checks and separate CI diagnostics.
+It supplies fast local checks and separate CI diagnostics.
 Development CI blocks on correctness failures and retains quality-debt failures as nonblocking evidence.
 
 Development is the default phase; see [CONTRIBUTING.md](./CONTRIBUTING.md) for the later stabilization policy.
@@ -211,11 +211,11 @@ The log lives under `.git/`, so Git never tracks it.
 
 The tiers are:
 
-- test-commit: validate staged Python, Sage, JSON and TOML syntax; test-push: validate outgoing committed changes only, with no type checker, formatter, external dependency installation, test suite, code-style scanner, or performance restriction.
+- test-commit and test-push: the fast feedback loop, on the staged files and on the outgoing commits. Any reasonable check that fits the time budget and guides the work may run there (constitution R5). The shared recipes currently run one check, the syntax of Python, Sage, JSON and TOML files. That is their present content, not a limit.
   This repository's own test-commit also runs test-host-boundary when a staged file is one that the host-boundary tests guard (see AGENTS.md "Hook and CI boundaries").
   Changed .sage blobs are preparsed and syntax-compiled (never executed) using the installed Sage launcher: SAGE_BIN if set, otherwise sage on PATH. No Sage invocation is needed when no .sage blob changed.
   If the Sage launcher fails or the syntax helper does not complete, the gate fails with a runtime diagnostic, marks the Sage blobs unexamined, and asks the operator to repair the environment or wait for its rebuild and retry. A runtime failure is not a source syntax error.
-  Lean, Rust and Bun source is not subjected to a compile or type gate locally.
+  The shared recipes currently run no check of Lean, Rust or Bun source.
 
 - test-ci: run the complete project test suite and individual correctness and code-quality checks on CI; retain each result as a JSON record, individual log, and GitHub job summary.
   Recognized test failures and source-location diagnostics receive stable finding IDs in results.json; unrecognized tool output remains a check-level failure linked to its full log.
