@@ -41,7 +41,7 @@ reproducible runs. See the working
 
 ## Workstation use
 
-Run `sage-docker-update` to select the current Linux amd64 release. The command checks the fork's develop branch against the image revision. A build that lacks current source or provisioning changes cannot replace the running environment. After a successful update, run `sage`, `sage-docker-python`, `jupyter`, `lean`, `julia`, `pandoc` and the other [host commands](scripts/sage-docker) as usual.
+Run `sage-docker-update` to select the current Linux amd64 release. The command checks the fork's develop branch against the image revision. The image inputs are the push paths of the fork's [image workflow](https://github.com/dzackgarza/sage/blob/develop/.github/workflows/research-environment-image.yml) at the fetched head. A build that lacks a change to one of them cannot replace the running environment. After a successful update, run `sage`, `sage-docker-python`, `jupyter`, `lean`, `julia`, `pandoc` and the other [host commands](scripts/sage-docker) as usual.
 
 The [publisher](scripts/sage-cloud.py) keys each Dropbox release by the source manifest digest. On first use it verifies the tar data against the original ordered DiffIDs, recompresses one layer at a time, and uses the SOCI converter to index large layers. The gzip image keeps the original config. Zot serves the image and the accompanying SOCI v2 index through the loopback registry. An unchanged release needs only metadata to identify it. Keep the read-only mount and registry running while the image is in use.
 
@@ -55,7 +55,7 @@ The launcher currently binds these paths relative to `~/.local/share/docker/volu
 | `sage-repos/_data` | `/repos` |
 | `sage-julia/_data` | Writable depot `/julia`, ahead of `/opt/julia-depot` |
 
-The host owner installs containerd, nerdctl, CNI plugins, Tini at `/usr/bin/docker-init`, SOCI, Zot, Skopeo, uv, rclone, curl, Git and trash-cli. uv runs the publisher on the Python 3.14 that its script metadata declares. Register the [SOCI proxy](https://github.com/awslabs/soci-snapshotter/blob/v0.16.1/docs/getting-started.md) with system containerd. Enable remote snapshot annotations. Keep the other containers on their existing storage drivers.
+The host owner installs containerd, nerdctl, CNI plugins, Tini at `/usr/bin/docker-init`, SOCI, Zot, Skopeo, uv, yq, rclone, curl, Git and trash-cli. uv runs the publisher on the Python 3.14 that its script metadata declares. Register the [SOCI proxy](https://github.com/awslabs/soci-snapshotter/blob/v0.16.1/docs/getting-started.md) with system containerd. Enable remote snapshot annotations. Keep the other containers on their existing storage drivers.
 
 Set these values in `/etc/soci-snapshotter-grpc/config.toml`. Put the mount timeout before the first table. Resolving a cold layer during restart can exceed the default 30 seconds.
 

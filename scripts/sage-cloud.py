@@ -16,6 +16,7 @@ from tempfile import TemporaryDirectory
 
 REMOTE = "dropbox:Cloud Archive/sage-oci-registry"
 REPO = "ghcr.io/dzackgarza/sage"
+WORKFLOW = ".github/workflows/research-environment-image.yml"
 OCI = "application/vnd.oci.image."
 PLATFORM = {"os": "linux", "architecture": "amd64"}
 INDEX = "com.amazon.soci.index-digest"
@@ -222,9 +223,10 @@ def prepare(active: str) -> None:
     with TemporaryDirectory() as scratch:
         data = json.loads(fetch(config, staged, Path(scratch)).read_bytes())
     revision = data["config"]["Labels"]["org.opencontainers.image.revision"]
-    changes = subprocess.check_output([*git, "diff", "--name-only", revision, head], text=True)
-    if any(not path.startswith((".github/", ".specify/", "specs/")) and path != "AGENTS.md"
-           for path in changes.splitlines()):
+    workflow = subprocess.check_output([*git, "show", f"{head}:{WORKFLOW}"], text=True)
+    inputs = subprocess.check_output(["yq", ".on.push.paths[]", "-"], input=workflow, text=True)
+    pathspecs = [f":(glob){path}" for path in inputs.splitlines()]
+    if subprocess.check_output([*git, "diff", "--name-only", revision, head, "--", *pathspecs]):
         sys.exit(f"Published image {revision} lacks current develop inputs at {head}")
     cloud = state / "cloud"
     if not cloud.is_mount():
