@@ -135,6 +135,10 @@ def test_repo_and_packaged_scaffolds_are_identical(profile: str) -> None:
     assert repo_scaffold == packaged_scaffold
 
 
+def test_repository_ci_blocks_on_failed_correctness_checks() -> None:
+    assert _workflow_jobs("ci.yml")["qc-ci"]["with"].get("enforcement") == "correctness"
+
+
 def test_install_writes_justfile_contract_variables(tmp_path: pathlib.Path) -> None:
     repo = _git_repo(tmp_path)
 
