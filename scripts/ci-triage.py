@@ -94,6 +94,7 @@ RUST = (
 )
 LEAN = (
     check("lean-build", "correctness", "lean", "_lean-build"),
+    check("lean-lint", "debt", "lean", "_lean-lint"),
     check("lean-axioms", "correctness", "lean", "lean-axiom-audit"),
     check("lean-placeholders", "debt", "lean", "lean-no-sorry"),
     check("lean-static-rules", "debt", "lean", "lean-semgrep"),
@@ -168,7 +169,7 @@ def compare_results(current: dict, previous: dict | None) -> dict:
 
 
 LOCATED = re.compile(
-    r"^(?P<path>[^\s:]+\.(?:py|pyi|sage|lean|rs|ts|tsx|js|jsx|toml|json|ya?ml|md))"
+    r"^(?:(?:error|warning): )?(?P<path>[^\s:]+\.(?:py|pyi|sage|lean|rs|ts|tsx|js|jsx|toml|json|ya?ml|md))"
     r":(?P<line>[0-9]+)(?::[0-9]+)?:\s*(?P<message>.+)$"
 )
 PYTEST = re.compile(r"^(?:FAILED|ERROR)\s+(?P<node>\S+)(?:\s+-\s+(?P<message>.*))?$")

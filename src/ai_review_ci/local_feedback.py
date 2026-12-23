@@ -2,8 +2,8 @@
 
 Each linter reads the changed files at the base and at the candidate. Only findings that
 the base does not have are reported, so older debt never blocks a change. The push gate
-also elaborates changed Lean files and runs the tests of the changed files. A check that
-exceeds the budget is named as a check without a result; it does not block.
+also runs the tests of the changed files; local_lean compiles Lean files in both gates.
+A check that exceeds the budget is named as a check without a result; it does not block.
 """
 
 import json
@@ -63,7 +63,7 @@ class Linter:
 
 
 class NoResult(Exception):
-    """A check that did not finish within the budget."""
+    """A check that did not finish within the budget; its arguments are the output that it gave in time."""
 
 
 def budget() -> float:
@@ -84,8 +84,7 @@ def run(command: list[str], cwd: Path, deadline: float) -> tuple[int, str, str]:
         output, error = process.communicate(timeout=remaining)
     except subprocess.TimeoutExpired:
         os.killpg(process.pid, signal.SIGKILL)
-        process.communicate()
-        raise NoResult from None
+        raise NoResult(*process.communicate()) from None
     return process.returncode, output, error
 
 
@@ -226,27 +225,6 @@ def tests_of(paths: list[str], root: Path) -> list[str]:
     return list(dict.fromkeys(chosen))
 
 
-def elaborate(paths: list[str], root: Path, deadline: float) -> int:
-    failed = 0
-    for path in paths:
-        if not (root / ".lake/build").is_dir():
-            print(f"No result: {path}: no prepared Lake build")
-            continue
-        try:
-            status, output, error = run(["lake", "lean", path], root, deadline)
-        except NoResult:
-            print(f"No result: {path}: the time budget ended")
-            continue
-        if status == 0:
-            print(f"Lean accepted: {path}")
-        elif re.search(rf"{re.escape(path)}:\d+:\d+: error", output + error):
-            print(output + error, file=sys.stderr)
-            failed += 1
-        else:
-            print(f"No result: {path}: Lake did not reach this file\n{output}{error}")
-    return failed
-
-
 def test_changes(paths: list[str], root: Path, deadline: float) -> int:
     chosen = tests_of(paths, root)
     if not chosen:
@@ -277,10 +255,8 @@ def test_changes(paths: list[str], root: Path, deadline: float) -> int:
 
 
 def verify(changes: list[Change], deadline: float) -> int:
-    """Elaborate changed Lean files and run the tests of a push of the checked-out commit."""
+    """Run the tests of a push of the checked-out commit."""
     root = Path(subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=True).stdout.strip())
     head = subprocess.run(["git", "rev-parse", "--verify", "--quiet", "HEAD"], capture_output=True, text=True, check=False).stdout.strip()
     paths = list(dict.fromkeys(change.path for change in changes if change.version == head and not excluded(change.path)))
-    if not paths:
-        return 0
-    return elaborate([path for path in paths if path.endswith(".lean")], root, deadline) + test_changes(paths, root, deadline)
+    return test_changes(paths, root, deadline) if paths else 0

@@ -62,15 +62,16 @@ The three QC gate recipes keep their existing names:
 
 | Recipe | Actual work | Meaning of success |
 | --- | --- | --- |
-| `test-commit` | Parse the staged files, then run Ruff, the ast-grep house rules and Biome's correctness rules on them. | The change introduces no finding of these checks. |
-| `test-push` | The same checks on the outgoing commits. Then elaborate changed Lean files and run the test files that are changed or that use a changed source file. | The change introduces no finding, and the tests with a printed result pass. |
+| `test-commit` | Parse the staged files, then run Ruff, the ast-grep house rules and Biome's correctness rules on them. Compile and lint the staged Lean files and their direct importers with Lake. | The change introduces no finding of these checks. |
+| `test-push` | The same checks on the outgoing commits, with all importers of a changed Lean file. Then run the test files that are changed or that use a changed source file. | The change introduces no finding, and the tests with a printed result pass. |
 | `test-ci` | Full project suites and the profile's independent type, coverage, architecture, policy and other quality checks. | Read each check's result and the workflow's enforcement setting. |
 
 Local syntax parsers cover Python, Sage, JSON and TOML. Sage requires the prepared
 Sage runtime when a changed Sage blob needs parsing. Files that no check examines,
 such as Rust source, are reported as not checked. One gate has a budget of 60
 seconds. A check that does not finish is printed as `No result` and does not block;
-it is not evidence. A line that starts with `advice:` names a policy finding that the
+it is not evidence. `ERROR: check unavailable` for Lean names the command that
+prepares the locked dependencies; run it, then repeat the gate. A line that starts with `advice:` names a policy finding that the
 change introduces; it does not block, but correct it when the policy applies. No local result claims that types or the full suite pass.
 The tests run through the repository's `test-file` recipe; a repository without that
 recipe gets `No result` for them.
