@@ -1,9 +1,9 @@
-[doc("Check supported staged syntax and report every unexamined file kind.")]
+[doc("Compile and lint the staged Lean files and their direct importers, incrementally and within the time budget.")]
 [private]
 test-commit:
     @just -f {{justfiles}}/shared.just -d . _local-check staged
 
-[doc("Check supported outgoing committed syntax and report every unexamined file kind.")]
+[doc("Compile and lint the outgoing Lean files and all their importers, incrementally and within the time budget.")]
 [private]
 test-push:
     @just -f {{justfiles}}/shared.just -d . _local-check push
@@ -13,23 +13,7 @@ test-push:
 test-ci:
     @python3 "{{justfile_directory()}}/../scripts/ci-triage.py" lean
 
-[private]
-_lean-staged-check:
-	#!/usr/bin/env bash
-	set -euo pipefail
-	mapfile -d '' lean_files < <(git diff --cached --name-only --diff-filter=ACMR -z -- '*.lean')
-	[ "${#lean_files[@]}" -gt 0 ] || {
-		echo "No staged Lean files found"
-		exit 0
-	}
-	for file in "${lean_files[@]}"; do
-		git show ":$file" | python3 "{{artifacts}}/scripts/lean_sorry_scan.py" --stdin "$file" || {
-			echo "ERROR: staged Lean source contains sorry declarations." >&2
-			exit 1
-		}
-	done
-	echo "Staged Lean source contains no sorry declarations"
-
+[doc("Prepare the locked dependencies with the Mathlib cache, then build the default targets.")]
 [private]
 _lean-build:
 	#!/usr/bin/env bash
@@ -39,6 +23,19 @@ _lean-build:
 		lake exe cache get
 	fi
 	lake build
+
+[doc("Report every Lean linter warning of the default targets, then run the lint driver that the project configures.")]
+[private]
+_lean-lint:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	source "{{artifacts}}/scripts/heavy-gate-lock.sh"
+	status=0
+	lake build --wfail || status=$?
+	if lake check-lint; then
+		lake lint || status=$?
+	fi
+	exit "$status"
 
 infra := justfile_directory() / ".."
 justfiles := infra / "justfiles"

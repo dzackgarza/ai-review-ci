@@ -325,8 +325,8 @@ def test_mypy_resolution_failure_is_not_reported_as_type_errors(tmp_path: pathli
     assert "mypy found type errors in project code" not in output
 
 
-def test_lean_push_gate_compiles_nothing(tmp_path: pathlib.Path) -> None:
-    """Lean compilation belongs to CI; the push tier only scans sources."""
+def test_lean_push_gate_leaves_the_full_build_to_ci(tmp_path: pathlib.Path) -> None:
+    """The push tier compiles only the files that depend on the change, within its budget."""
     project = tmp_path / "lean-project"
     project.mkdir()
 

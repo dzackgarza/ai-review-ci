@@ -93,3 +93,27 @@ jobs:
         run: uv pip install --python "$(sage -c 'import sys; print(sys.executable)')" coverage
       - name: Check real Sage syntax gates
         run: uv run --no-project --python 3.14 --with pytest==9.1.1 python -m pytest -q tests/test_sage_local_check.py -m sage_boundary
+  lean-boundary:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: extractions/setup-just@v4
+        with:
+          github-token: ${{ github.token }}
+          just-version: '1.59.0'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: false
+      - name: Install the pinned Lean toolchain
+        timeout-minutes: 5
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain leanprover/lean4:v4.37.0
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Install QC commands
+        timeout-minutes: 5
+        run: just -f ci/runner.just setup-infra
+      - name: Check the Lean gates against real Lake projects
+        timeout-minutes: 10
+        run: uv run --no-project --python 3.14 --with pytest==9.1.1 python -m pytest -q tests/test_local_lean.py -m lean_boundary
