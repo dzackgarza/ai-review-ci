@@ -134,7 +134,7 @@ Edit project files directly in the writable checkout. Saving an edit does not re
 
 The container uses the release's Julia environments, Sage Julia bridge manifest and Lake project settings. The updater keeps these files and Lake dependencies under `~/.local/state/sage-cloud/environments` by release digest. Mathlib stays in the image. The container mounts these settings over the host versions. Edits to the host toolchain, Lake files and manifests remain on disk and do not change the running environment.
 
-The host links in `~/gitclones` point to the writable checkouts. A conflicting real directory stops the update. Commands use the corresponding physical path inside `/sage`, `/repos` or `/julia`. The host home and `/tmp` retain their paths. The container uses a private writable home under `~/.local/state/sage-cloud`. Host files retain the invoking UID and GID.
+The host links in `~/gitclones` point to the writable checkouts. A conflicting real directory stops the update. Commands use the corresponding physical path inside `/sage`, `/repos` or `/julia`. The host home and `/tmp` retain their paths. The container uses a private writable home under `~/.local/state/sage-cloud`. The update links `.pandoc` of that home to `~/.pandoc` of the host, so Pandoc and its Lua filters read the data directory of the caller. Host files retain the invoking UID and GID.
 
 Document tools receive exported variables except the container's path, home, user, locale and shell settings. The launcher lists the variables for Sage and CAS tools in `forwarded`. Jupyter reads the host's `.jupyter` configuration. Its server listens on port 8888 inside the container and the host exposes it at `127.0.0.1:8888`. The launcher terminates the command's process group on cancellation.
 

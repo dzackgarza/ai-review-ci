@@ -51,6 +51,7 @@ if [[ "$mode" == sage-docker-update ]]; then
     mkdir -p "$state/home"
     exec 9>"$state/update.lock"
     flock 9
+    ln -sfn "$host_home/.pandoc" "$state/home/.pandoc"
     for directory in "$tree/.git" "$repos" "$depot"; do
         [[ -d "$directory" ]] || { printf 'Missing Sage workspace %s\n' "$directory" >&2; exit 1; }
     done
