@@ -57,7 +57,7 @@ def create_target(tmp_path: pathlib.Path, profile: str) -> pathlib.Path:
     init_git_repo(project)
     assert run_git(project, "config", "core.hooksPath", str(ROOT / "repo-hooks")).returncode == 0
     write_profile_shape(project, profile)
-    (project / "justfile").write_text((ROOT / "scaffolds" / profile / "justfile").read_text())
+    (project / "justfile").write_text((ROOT / "src" / "ai_review_ci" / "scaffolds" / profile / "justfile").read_text())
     _write_trigger_workflows(project, profile)
     return project
 
@@ -81,7 +81,7 @@ def write_profile_shape(project: pathlib.Path, profile: str) -> None:
     elif profile == "sage":
         (project / "pyproject.toml").write_text('[project]\nname = "target"\nversion = "0.1.0"\n')
         (project / "example.sage").write_text("x = 1\n")
-    else:
+    elif profile != "docs-and-configs":
         raise AssertionError(f"unsupported test profile {profile}")
 
 
@@ -133,7 +133,7 @@ def test_doctor_preflight_rejects_undeclared_python_subgate(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     project = create_target(tmp_path, "bun")
-    (project / "justfile").write_text((ROOT / "scaffolds" / "bun-python" / "justfile").read_text())
+    (project / "justfile").write_text((ROOT / "src" / "ai_review_ci" / "scaffolds" / "bun-python" / "justfile").read_text())
 
     with pytest.raises(SystemExit):
         doctor_preflight(project)
@@ -552,7 +552,7 @@ def test_doctor_reports_a_stale_installed_checkout_for_an_exempt_target(tmp_path
 
 def test_doctor_requires_ambient_recipe_delegation(tmp_path: pathlib.Path) -> None:
     project = create_target(tmp_path, "sage")
-    scaffold = (ROOT / "scaffolds" / "sage" / "justfile").read_text()
+    scaffold = (ROOT / "src" / "ai_review_ci" / "scaffolds" / "sage" / "justfile").read_text()
     without_ambient, separator, _ = scaffold.partition('\n[doc("Run the scheduled whole-tree audit')
     assert separator
     (project / "justfile").write_text(without_ambient + "\n")
@@ -566,7 +566,7 @@ def test_doctor_requires_ambient_recipe_delegation(tmp_path: pathlib.Path) -> No
 
 def test_doctor_classifies_missing_bun_playwright_app_boot_as_misconfigured(tmp_path: pathlib.Path) -> None:
     project = create_target(tmp_path, "bun-playwright")
-    (project / "justfile").write_text((ROOT / "scaffolds" / "bun" / "justfile").read_text())
+    (project / "justfile").write_text((ROOT / "src" / "ai_review_ci" / "scaffolds" / "bun" / "justfile").read_text())
 
     status, payload = status_for(project)
 
@@ -578,7 +578,7 @@ def test_doctor_classifies_missing_bun_playwright_app_boot_as_misconfigured(tmp_
 
 def test_doctor_classifies_wrong_caller_root_delegation_as_misconfigured(tmp_path: pathlib.Path) -> None:
     project = create_target(tmp_path, "python")
-    (project / "justfile").write_text((ROOT / "scaffolds" / "python" / "justfile").read_text().replace(" -d . test-commit", " test-commit"))
+    (project / "justfile").write_text((ROOT / "src" / "ai_review_ci" / "scaffolds" / "python" / "justfile").read_text().replace(" -d . test-commit", " test-commit"))
 
     status, payload = status_for(project)
 
@@ -809,7 +809,7 @@ def test_label_alignment_misalignment_is_a_required_error_feeding_global_status(
 def test_justfile_declaring_exceptions_is_ignored_not_honored(tmp_path: pathlib.Path) -> None:
     """A justfile variable that declares an exception is not a suppression path."""
     project = create_target(tmp_path, "bun-playwright")
-    text = (ROOT / "scaffolds" / "bun" / "justfile").read_text().replace('ai_review_ci_profile := "bun"', 'ai_review_ci_profile := "bun-playwright"')
+    text = (ROOT / "src" / "ai_review_ci" / "scaffolds" / "bun" / "justfile").read_text().replace('ai_review_ci_profile := "bun"', 'ai_review_ci_profile := "bun-playwright"')
     (project / "justfile").write_text(text + 'ai_review_ci_exceptions := "app-boot-bootstrap"\n')
 
     status, payload = status_for(project)
@@ -823,7 +823,7 @@ def test_justfile_declaring_exceptions_is_ignored_not_honored(tmp_path: pathlib.
 def test_active_findings_are_noncompliant_with_no_exception_path(tmp_path: pathlib.Path) -> None:
     """A repo with active findings is noncompliant; nothing maps findings to a passing status."""
     project = create_target(tmp_path, "bun-playwright")
-    (project / "justfile").write_text((ROOT / "scaffolds" / "bun" / "justfile").read_text())
+    (project / "justfile").write_text((ROOT / "src" / "ai_review_ci" / "scaffolds" / "bun" / "justfile").read_text())
 
     status, payload = status_for(project)
 

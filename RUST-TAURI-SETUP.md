@@ -12,7 +12,7 @@ Tauri crate in a repository on that profile.
 The installer and the hooks each assume a state the previous step
 creates. Out of order, each refuses with a message that names only its own precondition.
 
-1. Copy `scaffolds/bun-python/justfile` to the repository root **before** the first
+1. Copy `src/ai_review_ci/scaffolds/bun-python/justfile` to the repository root **before** the first
    commit. The global pre-commit hook runs `just test-commit`; with no justfile the first
    commit fails with `error: no justfile found`. `install-qc-scaffold` and
    `ai-review-ci install` refuse to overwrite an existing justfile, so once you have one,

@@ -369,8 +369,8 @@ A stop is a paused goal (for example, a provider failure or three stalled rounds
 .github/workflows/_opencode.yml reusable OpenCode itree worker workflow
 ci/runner.just                  workflow-side deterministic commands
 justfiles/                      central profile recipes
-scaffolds/                      root justfiles installed into consumers
 src/ai_review_ci/               installer, doctor, gates, labels, and tripwires
+src/ai_review_ci/scaffolds/     root justfiles installed into consumers
 tool-configs/                   central deterministic tool configuration
 tool-artifacts/                 scripts and rules used by QC recipes
 worker/                         OpenCode goal-mode itree worker (Bun)

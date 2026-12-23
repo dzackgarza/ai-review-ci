@@ -2,7 +2,7 @@ qc-type := "qc-tooling"
 repo := justfile_directory()
 global_hooks_source_dir := repo / "repo-hooks"
 repo_hooks_source_dir := repo / "repo-hooks"
-scaffold_source_dir := repo / "scaffolds"
+scaffold_source_dir := repo / "src" / "ai_review_ci" / "scaffolds"
 skills_source_dir := repo / "skills"
 
 [doc("Normalize infrastructure files before parse checks inspect them")]
@@ -225,21 +225,16 @@ install-qc-scaffold profile target=".":
     #!/usr/bin/env bash
     set -euo pipefail
 
-    case "{{profile}}" in
-        python|bun|bun-playwright|bun-python|docs-and-configs|rust|sage) ;;
-        *)
-            echo "Error: profile must be one of: python, bun, bun-playwright, bun-python, docs-and-configs, rust, sage"
-            exit 1
-            ;;
-    esac
+    profile={{ quote(profile) }}
+    source_root="{{ scaffold_source_dir }}"
+    target_repo={{ quote(target) }}
 
-    source_dir="{{ scaffold_source_dir }}/{{profile}}"
-    target_repo="{{target}}"
-
-    if [[ ! -d "$source_dir" ]]; then
-        echo "Error: missing scaffold source: $source_dir"
+    if [[ -z "$profile" || "$profile" == */* || "$profile" == "." || "$profile" == ".." || ! -d "$source_root/$profile" ]]; then
+        available="$(find "$source_root" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | LC_ALL=C sort | paste -sd ',' | sed 's/,/, /g')"
+        echo "Error: profile must be one of: $available"
         exit 1
     fi
+    source_dir="$source_root/$profile"
     if [[ ! -d "$target_repo" ]]; then
         echo "Error: target repository directory does not exist: $target_repo"
         exit 1
