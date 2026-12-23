@@ -98,7 +98,7 @@ model {
       link https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/repo-hooks/post-checkout "Source: repo-hooks/post-checkout"
       syntax = subsystem "Literal candidate syntax inspection" {
         #owned
-        description "Reads index blobs for staged scope and outgoing committed trees for push scope, preserving index selection. Parses Python/JSON/TOML and delegates Sage parsing to the prepared interpreter. Reports unsupported file kinds and distinguishes unavailable runtimes from syntax failures. Native Tree-sitter fixture exclusions depend on tracked grammar/query declarations."
+        description "Reads index blobs for staged scope and outgoing committed trees for push scope, preserving index selection. Parses Python/JSON/TOML and delegates Sage parsing to the prepared interpreter. local_feedback then reports the linter findings that the change introduces and, for push scope, elaborates changed Lean files and runs the tests of the change within the time budget. Reports unsupported file kinds and distinguishes unavailable runtimes from syntax failures. Native Tree-sitter fixture exclusions depend on tracked grammar/query declarations."
         technology "Git objects / AST / JSON / TOML / Sage"
         metadata {
           sourcePaths ["src/ai_review_ci/local_check.py", "scripts/check-sage-syntax.py", "src/ai_review_ci/gates.py"]
@@ -180,7 +180,7 @@ model {
     }
     profiles = subsystem "Language and project execution profiles" {
       #owned
-      description "Just profiles own downstream caller-root execution. Local tiers delegate supported syntax only; CI routes independently logged correctness/debt checks through ci-triage. Central configurations and adapters remain in this repository."
+      description "Just profiles own downstream caller-root execution. Local tiers delegate the budgeted checks of the change; CI routes independently logged correctness/debt checks through ci-triage. Central configurations and adapters remain in this repository."
       technology "Just / shell"
       metadata {
         sourcePaths ["justfiles/shared.just", "scripts/ci-triage.py"]

@@ -19,7 +19,7 @@ def git(repo: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
 
 
-def test_local_gate_reads_index_not_worktree_and_checks_only_syntax(tmp_path: Path) -> None:
+def test_local_gate_reads_index_not_worktree(tmp_path: Path) -> None:
     git(tmp_path, "init", "-q")
     source = tmp_path / "implementation.py"
     source.write_text("def untyped(x): return x\n")

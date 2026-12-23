@@ -73,6 +73,10 @@ def hook_source_repo(tmp_path: pathlib.Path) -> pathlib.Path:
     shutil.copy(ROOT / "pyproject.toml", repo / "pyproject.toml")
     shutil.copy(ROOT / "uv.lock", repo / "uv.lock")
     shutil.copytree(ROOT / "src", repo / "src")
+    (repo / "tool-configs" / "ast-grep").mkdir(parents=True)
+    for config in ("sgconfig.yml", "qc-excludes.toml"):
+        shutil.copy(ROOT / "tool-configs" / config, repo / "tool-configs" / config)
+    shutil.copytree(ROOT / "tool-configs" / "ast-grep" / "rules", repo / "tool-configs" / "ast-grep" / "rules")
     (repo / ".venv").symlink_to(ROOT / ".venv", target_is_directory=True)
     shutil.copytree(ROOT / ".github" / "workflows", repo / ".github" / "workflows")
     (repo / "justfiles").mkdir()

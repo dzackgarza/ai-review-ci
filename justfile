@@ -43,7 +43,7 @@ test-file file test_case="":
 _prepare-test:
     uv sync --locked --project "{{repo}}"
 
-[doc("Commit gate: supported staged-source syntax; the host-boundary tests when a staged file is one that they guard.")]
+[doc("Commit gate: syntax, correctness and slop checks of the staged change; the host-boundary tests when a staged file is one that they guard.")]
 [private]
 [script("bash")]
 test-commit:
@@ -59,7 +59,7 @@ test-commit:
 test-host-boundary:
     "{{repo}}/.venv/bin/python" -m pytest -q -m host_boundary
 
-[doc("Push gate: supported outgoing committed-source syntax; CI owns suites.")]
+[doc("Push gate: the commit checks on the outgoing commits, then the tests of the change within the time budget.")]
 [private]
 test-push:
     just -f {{repo}}/justfiles/qc-tooling.just -d . test-push

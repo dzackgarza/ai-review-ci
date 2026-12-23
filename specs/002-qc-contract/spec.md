@@ -22,7 +22,7 @@ An owner installs QC into a repository with one of the profiles `python`, `bun`,
 
 ### User Story 3 — Local gates delegate and check only their scope (Priority: P1)
 
-A consumer's `test-commit`/`test-push` run `ai-review-ci local-check --scope staged|push` or the central `_local-check`, from the caller root (`-d .`), and check supported syntax of the staged index or the outgoing commits only. Changed `.sage` blobs are preparsed and syntax-compiled, never executed; a Sage launcher failure is a runtime diagnostic, not a syntax error.
+A consumer's `test-commit`/`test-push` run `ai-review-ci local-check --scope staged|push` or the central `_local-check`, from the caller root (`-d .`), and check only the staged index or the outgoing commits: syntax, then the defects that the change introduces, and at push the tests of the change, within the time budget of constitution R5. Changed `.sage` blobs are preparsed and syntax-compiled, never executed; a Sage launcher failure is a runtime diagnostic, not a syntax error.
 
 **Independent Test**: `tests/test_hooks.py`, `tests/test_gates.py`, `tests/test_local_check_scope.py`, `tests/test_sage_local_check.py`, `tests/test_installed_local_delegation.py`.
 

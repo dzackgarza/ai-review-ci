@@ -56,7 +56,7 @@ Implementation: [repo-hooks/pre-commit](https://github.com/dzackgarza/ai-review-
 
 ### `project.hooks.syntax` — Literal candidate syntax inspection
 
-Reads index blobs for staged scope and outgoing committed trees for push scope, preserving index selection. Parses Python/JSON/TOML and delegates Sage parsing to the prepared interpreter. Reports unsupported file kinds and distinguishes unavailable runtimes from syntax failures. Native Tree-sitter fixture exclusions depend on tracked grammar/query declarations.
+Reads index blobs for staged scope and outgoing committed trees for push scope, preserving index selection. Parses Python/JSON/TOML and delegates Sage parsing to the prepared interpreter. local_feedback then reports the linter findings that the change introduces and, for push scope, elaborates changed Lean files and runs the tests of the change within the time budget. Reports unsupported file kinds and distinguishes unavailable runtimes from syntax failures. Native Tree-sitter fixture exclusions depend on tracked grammar/query declarations.
 
 Implementation: [src/ai_review_ci/local_check.py](https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/local_check.py); [scripts/check-sage-syntax.py](https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/scripts/check-sage-syntax.py); [src/ai_review_ci/gates.py](https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/src/ai_review_ci/gates.py).
 
@@ -104,7 +104,7 @@ Implementation: [src/ai_review_ci/red_commit.py](https://github.com/dzackgarza/a
 
 ### `project.profiles` — Language and project execution profiles
 
-Just profiles own downstream caller-root execution. Local tiers delegate supported syntax only; CI routes independently logged correctness/debt checks through ci-triage. Central configurations and adapters remain in this repository.
+Just profiles own downstream caller-root execution. Local tiers delegate the budgeted checks of the change; CI routes independently logged correctness/debt checks through ci-triage. Central configurations and adapters remain in this repository.
 
 Implementation: [justfiles/shared.just](https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/justfiles/shared.just); [scripts/ci-triage.py](https://github.com/dzackgarza/ai-review-ci/blob/4641edf73a5d5ff2f27d8fc618dc945e47b67b32/scripts/ci-triage.py).
 

@@ -147,11 +147,11 @@ Both reports must be fresh and are retained with the complete command output.
 
 A successful proof records the issue, command and result, then runs ordinary `git commit` with the installed hooks active.
 Proof-time writes stay in the temporary worktree; unstaged source and the original index are preserved.
-The complete log and JUnit report remain under `<git-common-dir>/ai-review-ci/red-commit/`. A syntax-hook failure still blocks the commit.
+The complete log and JUnit report remain under `<git-common-dir>/ai-review-ci/red-commit/`. A failure of the commit gate still blocks the commit.
 Land the green fix next.
 
-The hook parser supports Python, Sage, JSON and TOML. It lists each checked candidate and each unsupported or excluded candidate, including TypeScript, Rust and Lean files that it does not parse.
-A successful hook or a zero-file result makes no claim about behavioral tests, type checking or compilation.
+The hook lists each file that it parsed and each file that it did not examine, such as Rust source.
+A successful hook makes no claim about the full suite, type checking or a check that it printed as `No result`.
 Complete suites and broad diagnostics remain in CI.
 
 ## Focused development tests
@@ -211,11 +211,14 @@ The log lives under `.git/`, so Git never tracks it.
 
 The tiers are:
 
-- test-commit and test-push: the fast feedback loop, on the staged files and on the outgoing commits. Any reasonable check that fits the time budget and guides the work may run there (constitution R5). The shared recipes currently run one check, the syntax of Python, Sage, JSON and TOML files. That is their present content, not a limit.
+- test-commit and test-push: the fast feedback loop, on the staged files and on the outgoing commits. Any reasonable check that fits the time budget and guides the work may run there (constitution R5).
+  Both parse Python, Sage, JSON and TOML files, then run Ruff (undefined names, invalid calls, swallowed exceptions), the ast-grep house rules, and Biome's correctness rules for TypeScript and JavaScript. They report only the findings that the change introduces; older findings in a changed file do not block.
+  test-push then elaborates changed Lean files in a prepared Lake build and runs, through the repository's `test-file` recipe, the changed test files and the test files that import or name a changed source file. A push that changes only tests may contain a failing test, because it reproduces a defect.
+  The budget is 60 seconds for all checks of one gate (`AI_REVIEW_CI_LOCAL_BUDGET` sets another number of seconds). A check that does not finish is printed as `No result` and does not block.
   This repository's own test-commit also runs test-host-boundary when a staged file is one that the host-boundary tests guard (see AGENTS.md "Hook and CI boundaries").
   Changed .sage blobs are preparsed and syntax-compiled (never executed) using the installed Sage launcher: SAGE_BIN if set, otherwise sage on PATH. No Sage invocation is needed when no .sage blob changed.
   If the Sage launcher fails or the syntax helper does not complete, the gate fails with a runtime diagnostic, marks the Sage blobs unexamined, and asks the operator to repair the environment or wait for its rebuild and retry. A runtime failure is not a source syntax error.
-  The shared recipes currently run no check of Lean, Rust or Bun source.
+  The shared recipes run no check of Rust source, and no type checker for any language.
 
 - test-ci: run the complete project test suite and individual correctness and code-quality checks on CI; retain each result as a JSON record, individual log, and GitHub job summary.
   Recognized test failures and source-location diagnostics receive stable finding IDs in results.json; unrecognized tool output remains a check-level failure linked to its full log.
