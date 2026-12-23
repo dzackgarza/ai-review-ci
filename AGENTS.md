@@ -157,6 +157,9 @@ same path, found by running the gate and reading its output, is `#409`.
   repository. A commit with `SPECKIT_TRIVIAL=1` in its environment declares a trivial task and
   passes with no run. `scripts/check_open_run.py` owns the check and
   `specs/001-commit-run-gate/spec.md` gives its requirements.
+- Every push gate run first removes stale scratch, cache and build output that Git ignores in the
+  caller repository. `src/ai_review_ci/repo_sweep.py` owns the rule and the directory list;
+  `local-check --scope push` runs it, so every delegating repository gets it with no recipe of its own.
 - A commit or push that changes only Markdown documents runs no check and needs no open run.
   `scripts/check_docs_only.py` decides it from the staged paths or the outgoing commits; a
   commit or push made by a workflow still passes the workflow guard.
