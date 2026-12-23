@@ -135,6 +135,17 @@ def test_repo_and_packaged_scaffolds_are_identical(profile: str) -> None:
     assert repo_scaffold == packaged_scaffold
 
 
+@pytest.mark.parametrize("profile", ["python", "bun", "bun-playwright", "bun-python", "docs-and-configs", "rust", "sage"])
+def test_install_qc_scaffold_copies_the_packaged_scaffold_of_every_profile_it_accepts(tmp_path: pathlib.Path, profile: str) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+
+    result = subprocess.run(["just", "-f", str(ROOT / "justfile"), "install-qc-scaffold", profile, str(target)], text=True, capture_output=True, check=False)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (target / "justfile").read_text() == (ROOT / "src" / "ai_review_ci" / "scaffolds" / profile / "justfile").read_text()
+
+
 def test_repository_ci_blocks_on_failed_correctness_checks() -> None:
     assert _workflow_jobs("ci.yml")["qc-ci"]["with"].get("enforcement") == "correctness"
 
