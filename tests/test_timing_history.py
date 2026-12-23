@@ -41,10 +41,6 @@ READER = ROOT / "tool-artifacts/scripts/pytest_history.py"
 FOCUS = ROOT / "scripts/test-focus.py"
 PLUGINS = ROOT / "tool-artifacts/pytest_plugins"
 
-# Owners from ai specs/000-feedback-loop/spec.md: T003 Python, bun-python and Sage
-# pytest; T004 Bun and Playwright; T005 Rust; T006 Lean; T007 docs-and-configs,
-# qc-tooling and shared preparation/build; T008 hook and focused records; T012
-# prepared native libtest.
 MATRIX: dict[tuple[str, str], str] = {
     **{("python", recipe): "T003" for recipe in ("ambient", "setup", "test-commit", "test-push", "test-ci", "test-gh-boundary")},
     **{("bun-python", recipe): "T003" for recipe in ("ambient", "test-commit", "test-push", "test-ci")},
@@ -85,6 +81,7 @@ MATRIX: dict[tuple[str, str], str] = {
             "test-ci",
             "test-commit",
             "test-gh-boundary",
+            "test-host-boundary",
             "test-push",
         )
     },

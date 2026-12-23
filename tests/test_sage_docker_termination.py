@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _processes(marker: str) -> list[str]:
-    result = subprocess.run(["ps", "-eo", "pid,args"], text=True, capture_output=True, check=True)
+    result = subprocess.run(["ps", "-ww", "-eo", "pid,args"], text=True, capture_output=True, check=True)
     return [line for line in result.stdout.splitlines() if marker in line]
 
 

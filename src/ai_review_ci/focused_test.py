@@ -20,13 +20,15 @@ from tempfile import mkdtemp
 
 
 def junit_counts(report: Path) -> tuple[int, int, bool]:
-    """Count native test cases, disambiguating Vitest's synthetic suite failures."""
+    """Count native test cases, disambiguating Vitest's synthetic suite failures and Bun's unhandled-error case."""
     root = ET.parse(report).getroot()
     if root.tag not in {"testsuites", "testsuite"}:
         raise ValueError(f"{report}: expected a native JUnit testsuite report")
     cases = [case for case in root.iter("testcase") if case.find("skipped") is None]
+    unhandled = [case for case in cases if root.get("name") == "bun test" and case.get("name") == "(unhandled error)"]
+    cases = [case for case in cases if case not in unhandled]
     failures = sum(case.find("failure") is not None for case in cases)
-    errors = any(True for _ in root.iter("error")) or any(
+    errors = bool(unhandled) or any(True for _ in root.iter("error")) or any(
         int(suite.get("errors", "0")) > 0
         for suite in root.iter()
         if suite.tag in {"testsuite", "testsuites"}
@@ -52,7 +54,7 @@ def junit_counts(report: Path) -> tuple[int, int, bool]:
 def run_logged(command: list[str], cwd: Path, timeout: float, log: Path, env: dict[str, str] | None = None) -> int:
     print(f"Command: {shlex.join(command)}\nFull log: {log}", flush=True)
     started = time.monotonic()
-    from ai_review_ci import timing  # noqa: PLC0415 - needs the prepared SDK; main() hands over first
+    from ai_review_ci import timing
 
     native_env = dict(os.environ if env is None else env)
     run = timing.Run(cwd, native_env)

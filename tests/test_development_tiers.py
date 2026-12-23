@@ -24,12 +24,10 @@ def test_local_gate_reads_index_not_worktree_and_checks_only_syntax(tmp_path: Pa
     source = tmp_path / "implementation.py"
     source.write_text("def untyped(x): return x\n")
     git(tmp_path, "add", "implementation.py")
-    # The unstaged file is invalid; the candidate commit is syntactically valid.
     source.write_text("def broken(:\n")
     valid = subprocess.run(LOCAL_COMMIT, cwd=tmp_path, capture_output=True, text=True)
     assert valid.returncode == 0, valid.stderr
     assert "1 file(s)" in valid.stdout
-    # The staged file now has an actual parse defect.
     git(tmp_path, "add", "implementation.py")
     invalid = subprocess.run(LOCAL_COMMIT, cwd=tmp_path, capture_output=True, text=True)
     assert invalid.returncode == 1
@@ -99,7 +97,6 @@ def test_push_does_not_inspect_unpublished_staged_edits(tmp_path: Path) -> None:
     push = subprocess.run(LOCAL_PUSH,
                           cwd=tmp_path, capture_output=True, text=True)
     assert push.returncode == 0, push.stdout + push.stderr
-    # Initial publication checks its committed tree, never its staged overlay.
     assert "Push syntax: 1 file(s)" in push.stdout
     assert "not_in_push.py" not in push.stderr
     assert push.stderr == ""
@@ -124,7 +121,7 @@ def test_ci_collects_multiple_failures_and_enforces_the_selected_classes(tmp_pat
         "esac\n"
     )
     fake_just.chmod(0o755)
-    env = os.environ.copy()
+    env = {key: value for key, value in os.environ.items() if key != "QC_ENFORCEMENT"}
     env["PATH"] = str(fake_bin) + os.pathsep + env["PATH"]
     report_dir = tmp_path / "diagnostics"
     args = [sys.executable, TRIAGE, "python", "--report-dir", str(report_dir)]
@@ -199,8 +196,6 @@ def test_qc_diagnostic_notices_never_redirect_implementation(mode: str, script: 
 
 
 def test_development_ci_runs_full_suite_and_debt_independently() -> None:
-    # A test-suite failure cannot hide later debt results, and local recipes
-    # never mention suites, typing or formatting.
     from importlib.util import module_from_spec, spec_from_file_location
     import sys
 
@@ -246,8 +241,6 @@ def test_burndown_tracks_new_persistent_and_resolved_findings() -> None:
 
 
 def test_ci_retains_hidden_diagnostics_and_fails_if_report_absent() -> None:
-    # A success status without the promised triage evidence is infrastructure
-    # failure, distinct from the deliberately nonblocking project findings.
     import yaml
 
     workflow = yaml.safe_load((ROOT / ".github/workflows/_qc.yml").read_text())
@@ -258,9 +251,6 @@ def test_ci_retains_hidden_diagnostics_and_fails_if_report_absent() -> None:
 
 
 def test_ci_retains_test_runner_output_of_failed_tests() -> None:
-    # A test that fails only on the runner is diagnosed from the trace and
-    # screenshots its runner wrote under test-results/ (Playwright's output
-    # directory); without the artifact that evidence ends with the runner.
     import yaml
 
     workflow = yaml.safe_load((ROOT / ".github/workflows/_qc.yml").read_text())
@@ -276,9 +266,6 @@ def test_ci_retains_test_runner_output_of_failed_tests() -> None:
 
 
 def test_ci_cancels_superseded_same_branch_runs() -> None:
-    # Older revisions in a hosted-runner backlog must not consume runner
-    # capacity ahead of the current branch revision. Different branches stay
-    # independent and reusable workflows do not accidentally cancel callers.
     import yaml
 
     ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
@@ -331,8 +318,6 @@ def test_ci_retains_individual_location_and_test_failures(tmp_path: Path) -> Non
 
 
 def test_manual_push_check_respects_published_branch_baseline(tmp_path: Path) -> None:
-    # A branch that is already at its tracked remote must not be compared
-    # against origin/main and re-gate old implementation work.
     git(tmp_path, "init", "-q", "-b", "feature")
     (tmp_path / "legacy.py").write_text("def broken(:\n")
     git(tmp_path, "add", "legacy.py")
@@ -354,7 +339,6 @@ def test_manual_push_check_respects_published_branch_baseline(tmp_path: Path) ->
     assert published.returncode == 0, published.stdout + published.stderr
     assert "Push syntax: 0 file(s)" in published.stdout
 
-    # A new outgoing committed defect is still inspected.
     (tmp_path / "new.py").write_text("def also_broken(:\n")
     git(tmp_path, "add", "new.py")
     subprocess.run(
