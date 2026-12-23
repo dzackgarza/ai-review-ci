@@ -42,7 +42,7 @@ class UnitEntry:
     path: Path
     timestamp: float
     size_bytes: int
-    group_key: tuple[str, str, str, str, str] | None = None
+    group_key: tuple[str, ...] | None = None
     priority: int = 1
 
 
@@ -173,7 +173,7 @@ def _clean_out_debris(out_dir: Path, now: float, *, dry_run: bool, stats: SweepS
             stats.removed_paths += 1
 
 
-def _unit_fingerprint(unit_dir: Path) -> tuple[float, tuple[str, str, str, str, str] | None]:
+def _unit_fingerprint(unit_dir: Path) -> tuple[float, tuple[str, ...] | None]:
     fp_dir = unit_dir / "fingerprint"
     if not fp_dir.is_dir():
         return _latest_mtime(unit_dir), None
@@ -201,6 +201,9 @@ def _unit_fingerprint(unit_dir: Path) -> tuple[float, tuple[str, str, str, str, 
         str(data.get("features", "")),
         str(data.get("profile", "")),
         str(data.get("target", "")),
+        str(data.get("path", "")),
+        str(data.get("compile_kind", "")),
+        str(data.get("deps", "")),
     )
     return timestamp, key
 
@@ -279,7 +282,7 @@ def _sweep_legacy_layout(profile_dir: Path, cutoff: float, *, dry_run: bool, sta
 
 
 def _prune_superseded(units: list[UnitEntry], now: float, *, dry_run: bool, stats: SweepStats) -> list[UnitEntry]:
-    grouped: dict[tuple[str, str, str, str, str], list[UnitEntry]] = {}
+    grouped: dict[tuple[str, ...], list[UnitEntry]] = {}
     retained: list[UnitEntry] = []
     for unit in units:
         if unit.group_key is None:
