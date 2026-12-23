@@ -26,17 +26,6 @@ from typing import Never
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
 
-# ── Tool config descriptors ──────────────────────────────────────────────────
-# Each entry describes how to update one config file.
-#
-#   path       : relative to QC root
-#   format     : "json" or "yaml"
-#   key        : [key, ...] path to the exclude array
-#   is_dir_fn  : lambda(str) -> glob pattern(s) for a directory entry;
-#                may return one pattern or a list of patterns per directory
-#   static     : list of entries preserved verbatim, emitted before configured dirs
-#
-# The generated list is always: static + flatten(is_dir_fn(d) for d in configured dirs)
 
 ToolConfig = dict
 
@@ -50,10 +39,7 @@ configs: list[ToolConfig] = [
             "**",
             "!tsconfig.json",
             "!**/tsconfig.json",
-            # The wrapper installs this config at the target root temporarily.
             "!biome.json",
-            # Flowmark owns Pandoc/Quarto Markdown; Prettier owns YAML.
-            # Biome's CommonMark grammar must not reinterpret their source.
             "!**/*.md",
             "!**/*.markdown",
             "!**/*.qmd",
@@ -105,13 +91,6 @@ configs: list[ToolConfig] = [
         "path": "slopconfig.yaml",
         "format": "yaml",
         "key": ["ignore"],
-        "header": (
-            "Maximally strict production config for ai-slop-detector\n"
-            "Based on AI-SLOP-Detector Strict Mode + maximally informative extensions\n"
-            "https://github.com/flamehaven01/AI-SLOP-Detector/blob/main/docs/CONFIGURATION.md"
-        ),
-        # The detector retries a **/ pattern without that prefix, so one
-        # recursive form covers both root and nested occurrences.
         "is_dir_fn": lambda d: f"**/{d}/**",
         "static": [],
     },
@@ -207,21 +186,12 @@ def write_yaml_config(qc_root: Path, cfg: ToolConfig, dirs: list[str]) -> None:
             sys.exit(1)
         parent = candidate
     last_key = cfg["key"][-1]
-    header = cfg.get("header")
 
     if parent.get(last_key) == entries:
-        if isinstance(header, str):
-            data.yaml_set_start_comment(header)
-            with path.open("w") as f:
-                yaml.dump(data, f)
-            print(f"  Refreshed metadata: {cfg['path']}")
-            return
         print(f"  No change: {cfg['path']}")
         return
 
     parent[last_key] = entries
-    if isinstance(header, str):
-        data.yaml_set_start_comment(header)
     with path.open("w") as f:
         yaml.dump(data, f)
     print(f"  Updated {cfg['path']} ({len(entries)} entries)")

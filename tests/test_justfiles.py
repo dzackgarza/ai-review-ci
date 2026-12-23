@@ -1077,9 +1077,7 @@ def test_sync_qc_excludes_preserves_non_owned_artifacts(
 
     output = result.stdout + result.stderr
     assert result.returncode == 0, output
-    slopconfig_text = (qc_root / "slopconfig.yaml").read_text()
-    assert slopconfig_text.startswith("# Maximally strict production config for ai-slop-detector\n")
-    slopconfig = yaml.safe_load(slopconfig_text)
+    slopconfig = yaml.safe_load((qc_root / "slopconfig.yaml").read_text())
     assert slopconfig["ignore"] == ["**/central-owned/**"]
     assert eslint_config.read_text() == "export default [{ ignores: ['sentinel'] }];\n"
     assert rust_justfile.read_text() == "# rust sentinel\n"
