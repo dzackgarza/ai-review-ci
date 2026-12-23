@@ -140,3 +140,40 @@ def test_launcher_link_called_inside_the_container_runs_the_tool_of_the_containe
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout == "inside"
     assert sage_runtime.calls(state) == []
+
+
+def test_tool_of_the_caller_that_calls_the_launcher_link_inside_the_container_reaches_the_tool_of_the_container(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    state = sage_runtime.install(bin_dir, tmp_path / "runtime", RUNNING)
+    link = tmp_path / "links" / "printf"
+    link.parent.mkdir()
+    link.symlink_to(ROOT / "scripts" / "sage-docker")
+    shim_dir = tmp_path / "shim"
+    shim_dir.mkdir()
+    shim = shim_dir / "printf"
+    shim.write_text(f'#!/bin/sh\necho shim\nexec {link} "$@"\n')
+    shim.chmod(0o755)
+
+    result = subprocess.run(
+        [str(shim), "%s", "inside"], cwd=tmp_path, text=True, capture_output=True, check=False, timeout=20,
+        env=dict(os.environ, PATH=f"{shim_dir}:{link.parent}:{bin_dir}:{os.environ['PATH']}", SAGE_DOCKER_CONTAINER="1"),
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout == "shim\ninside"
+    assert sage_runtime.calls(state) == []
+
+
+def test_launcher_link_called_inside_the_container_gives_the_tool_the_input_of_the_caller(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    sage_runtime.install(bin_dir, tmp_path / "runtime", RUNNING)
+    cat = tmp_path / "cat"
+    cat.symlink_to(ROOT / "scripts" / "sage-docker")
+
+    result = subprocess.run(
+        [str(cat)], cwd=tmp_path, input="from the caller\n", text=True, capture_output=True, check=False, timeout=20,
+        env=dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", SAGE_DOCKER_CONTAINER="1"),
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout == "from the caller\n"

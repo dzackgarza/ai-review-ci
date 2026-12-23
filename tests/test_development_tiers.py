@@ -19,7 +19,7 @@ def git(repo: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
 
 
-def test_local_gate_reads_index_not_worktree_and_checks_only_syntax(tmp_path: Path) -> None:
+def test_local_gate_reads_index_not_worktree(tmp_path: Path) -> None:
     git(tmp_path, "init", "-q")
     source = tmp_path / "implementation.py"
     source.write_text("def untyped(x): return x\n")
@@ -311,6 +311,13 @@ def test_ci_retains_individual_location_and_test_failures(tmp_path: Path) -> Non
     assert delta["resolved"] == [findings[0]["id"]]
     assert module.compare_findings(current, {"profile": "sage", "tier": "ci", "checks": []})["baseline"] == "unavailable"
     assert module.extract_findings(check, logfile, 0) == []
+    logfile.write_text(
+        "⚠ [3/11] Replaying Demo.A\n"
+        "warning: Demo/A.lean:2:11: Variable name `unused` is not explicitly referenced.\n"
+        "error: build failed\n"
+    )
+    lake, = module.extract_findings(module.Check("lean-lint", "debt", "lean", "_lean-lint"), logfile, 1)
+    assert (lake["location"], lake["line"], lake["rule"]) == ("Demo/A.lean", 2, "")
     logfile.write_text("unrecognized tool failure")
     fallback = module.extract_findings(check, logfile, 127)
     assert len(fallback) == 1

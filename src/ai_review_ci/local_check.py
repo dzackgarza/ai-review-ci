@@ -1,5 +1,8 @@
-"""Parse the Python, Sage, JSON and TOML files a commit stages or a push publishes.
+"""Check the files that a commit stages or a push publishes, within the budget of the fast loop.
 
+Python, Sage, JSON and TOML files are parsed; local_feedback then finds the defects that
+the change introduces and, for a push, runs the tests of the change. local_lean compiles
+the Lean files of the change and the files that import them.
 Use ai-review-ci local-check --scope staged|push. Read Git blobs, never the worktree.
 The pre-push hook sets AI_REVIEW_CI_PRE_PUSH_REMOTE and leaves the outgoing refs
 on stdin; a manual push check compares HEAD with its tracked upstream.
@@ -16,6 +19,9 @@ import tomllib
 from functools import cache
 from pathlib import Path
 from typing import Literal
+
+from ai_review_ci import local_feedback, local_lean, repo_sweep
+from ai_review_ci.local_feedback import Change
 
 SYNTAX_SUFFIXES = (".py", ".pyi", ".json", ".toml", ".sage")
 
@@ -103,8 +109,21 @@ def push_base(commit, remote_oid, remote):
 	return commit_oid(f"{commit}^")
 
 
-def push_changes():
-	"""Files changed by every outgoing ref, read from the committed trees."""
+def diff_changes(version: str, base: str | None, *arguments: str) -> list[Change]:
+	"""Changed files of one diff, each with its path at the base."""
+	fields = iter(os.fsdecode(git("diff", "--name-status", "--find-renames", "--diff-filter=ACMR", "-z", *arguments)).split("\0"))
+	changes = []
+	for status in fields:
+		if not status:
+			continue
+		old_path = next(fields)
+		path = next(fields) if status[0] in "CR" else old_path
+		changes.append(Change(path, old_path, version, base))
+	return changes
+
+
+def push_ranges() -> list[tuple[str, str | None]]:
+	"""Every outgoing commit with its base."""
 	remote = os.environ.get("AI_REVIEW_CI_PRE_PUSH_REMOTE")
 	if remote is None:
 		refs = [(commit, None) for commit in [commit_oid("HEAD")] if commit]
@@ -117,14 +136,18 @@ def push_changes():
 			_, local_oid, _, remote_oid = parts
 			if commit := commit_oid(local_oid):
 				refs.append((commit, remote_oid))
+	return list(dict.fromkeys((commit, push_base(commit, remote_oid, remote or "origin")) for commit, remote_oid in refs))
+
+
+def push_changes(ranges: list[tuple[str, str | None]]) -> list[Change]:
+	"""Files changed by every outgoing ref, read from the committed trees."""
 	changes = []
-	for commit, remote_oid in refs:
-		base = push_base(commit, remote_oid, remote or "origin")
+	for commit, base in ranges:
 		if base is None:
-			names = git("ls-tree", "-r", "--name-only", "-z", commit)
+			names = os.fsdecode(git("ls-tree", "-r", "--name-only", "-z", commit)).split("\0")
+			changes.extend(Change(name, name, commit, None) for name in names if name)
 		else:
-			names = git("diff", "--name-only", "--diff-filter=ACMR", "-z", base, commit)
-		changes.extend((os.fsdecode(raw), commit) for raw in names.split(b"\0") if raw)
+			changes.extend(diff_changes(commit, base, base, commit))
 	return changes
 
 
@@ -188,21 +211,27 @@ def parse(path, content):
 
 
 def local_check(*, scope: Literal["staged", "push"]) -> None:
-	"""Check supported Git candidate syntax and explicitly report unexamined files."""
+	"""Check the Git candidate within the time budget and explicitly report unexamined files."""
+	deadline = local_feedback.budget()
+	if scope == "push":
+		repo_sweep.report(repo_sweep.sweep_repository(Path(git("rev-parse", "--show-toplevel").decode().strip())))
 	try:
 		if scope == "staged":
-			names = git("diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z")
-			changes = [(os.fsdecode(raw), "index") for raw in names.split(b"\0") if raw]
+			ranges = [("index", commit_oid("HEAD"))]
+			changes = diff_changes("index", commit_oid("HEAD"), "--cached")
 		else:
-			changes = push_changes()
+			ranges = push_ranges()
+			changes = push_changes(ranges)
 	except (ValueError, UnicodeError, subprocess.CalledProcessError) as error:
 		sys.exit(f"Cannot inspect candidate source: {error}")
 
 	checked = errors = environment_errors = 0
 	sage_candidates = []
 	unexamined = []
-	for path, version in dict.fromkeys(changes):
+	for path, version in dict.fromkeys((change.path, change.version) for change in changes):
 		if not path.endswith(SYNTAX_SUFFIXES):
+			if path.endswith((*local_feedback.SCRIPT, ".lean")):
+				continue
 			unexamined.append((path, "unsupported syntax"))
 			continue
 		if is_highlight_input(path, version):
@@ -239,5 +268,15 @@ def local_check(*, scope: Literal["staged", "push"]) -> None:
 	for path, reason in unexamined:
 		print(f"Not checked ({reason}): {path}")
 	print(f"{'Push' if scope == 'push' else 'Staged'} syntax: {checked} file(s) checked; {errors} syntax error(s); {len(unexamined)} file(s) not checked; {environment_errors} environment failure(s).")
-	print("Parsers: Python, Sage, JSON, TOML. Behavioral tests were not run; full language checks and suites run in CI.")
-	sys.exit(bool(errors or environment_errors))
+	if errors or environment_errors:
+		sys.exit(1)
+	candidates = [change for change in changes if not is_highlight_input(change.path, change.version)]
+	defects = local_feedback.lint(candidates, candidate_blob, deadline)
+	if scope == "push" and not defects:
+		defects = local_feedback.verify(candidates, deadline)
+	try:
+		defects += local_lean.check(ranges, scope, [change.path for change in changes], deadline)
+	except subprocess.CalledProcessError as error:
+		sys.exit(f"Cannot inspect the Lean files of the candidate: {error}")
+	print(f"{'Push' if scope == 'push' else 'Staged'} feedback: {defects} defect(s) that this change introduces. Full suites run in CI.")
+	sys.exit(bool(defects))

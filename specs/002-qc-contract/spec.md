@@ -22,9 +22,9 @@ An owner installs QC into a repository with one of the profiles `python`, `bun`,
 
 ### User Story 3 — Local gates delegate and check only their scope (Priority: P1)
 
-A consumer's `test-commit`/`test-push` run `ai-review-ci local-check --scope staged|push` or the central `_local-check`, from the caller root (`-d .`), and check supported syntax of the staged index or the outgoing commits only. Changed `.sage` blobs are preparsed and syntax-compiled, never executed; a Sage launcher failure is a runtime diagnostic, not a syntax error.
+A consumer's `test-commit`/`test-push` run `ai-review-ci local-check --scope staged|push` or the central `_local-check`, from the caller root (`-d .`), and check only the staged index or the outgoing commits: syntax, then the defects that the change introduces, and at push the tests of the change, within the time budget of constitution R5. Changed `.sage` blobs are preparsed and syntax-compiled, never executed; a Sage launcher failure is a runtime diagnostic, not a syntax error. Changed Lean files are compiled and linted by Lake together with their direct importers at commit and all their importers at push; unprepared Lake dependencies are a runtime diagnostic, not a source defect.
 
-**Independent Test**: `tests/test_hooks.py`, `tests/test_gates.py`, `tests/test_local_check_scope.py`, `tests/test_sage_local_check.py`, `tests/test_installed_local_delegation.py`.
+**Independent Test**: `tests/test_hooks.py`, `tests/test_gates.py`, `tests/test_local_check_scope.py`, `tests/test_sage_local_check.py`, `tests/test_local_lean.py`, `tests/test_installed_local_delegation.py`.
 
 ### User Story 4 — CI separates correctness from debt (Priority: P1)
 
@@ -61,6 +61,7 @@ A red proof test may carry `@pytest.mark.xfail(reason="... #N", strict=True)` wh
 - **FR-003** Hook tiers MUST keep the scopes of constitution R5.
 - **FR-004** A gate recipe rename or scaffold change MUST be rolled out to every governed default branch before global hooks call it (constitution R2).
 - **FR-005** The source-file-length gate MUST warn at 500 and fail above 700 lines of source code, with the central recipe owning language selection (CONTRIBUTING *Source file length*).
+- **FR-006** The push gate MUST remove stale scratch, cache and build output that Git ignores in the caller repository (`ai-review-ci repo-sweep`, run by `local-check --scope push`). It MUST NOT touch tracked files, unignored files, dependency trees (`.venv`, `node_modules` other than `node_modules/.cache`) or the latest build in a build output directory.
 
 ## Key Entities
 

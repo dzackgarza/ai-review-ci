@@ -22,15 +22,16 @@ deduplicate, reduce LOC, refactor styles, or fix unrelated type errors as an
 alternative to completing the active implementation. A CI finding is evidence
 for a later maintenance phase, not a command to interrupt the current one.
 
-Local commit hooks inspect staged-source syntax. Push hooks inspect outgoing committed-tree syntax, rather than an empty post-commit index. Run
-focused tests for the behavior being implemented as needed. Complete suites,
-type analysis, stylistic rules, review and performance diagnostics run on
-GitHub CI and are retained in independently inspectable logs.
+Local commit and push hooks are the fast feedback loop. They run any reasonable
+check that fits their time budget and guides the work (constitution R5). Push hooks read the outgoing committed trees, rather than an empty post-commit index. Run
+focused tests for the behavior being implemented as needed. Checks that do not
+fit the budget or do not guide the work run on GitHub CI and are retained in
+independently inspectable logs.
 
 ## QC Delegation
 
 Shared diagnostic implementations remain centralized; consumers delegate
-their local syntax check and CI diagnostics here. Local and CI intentionally
+their local checks and CI diagnostics here. Local and CI intentionally
 have different enforcement standards.
 
 - The gates cover reusable code that someone must maintain. One-off computations (computation reports, exploratory scripts, notebooks) are out of scope and are excluded in `tool-configs/qc-excludes.toml`. When a consumer gets findings in a directory of one-off computations, add the directory to that file. Do not fix the code.
@@ -144,9 +145,9 @@ same path, found by running the gate and reading its output, is `#409`.
 
 ## Hook and CI boundaries
 
-- test-commit: staged syntax; test-push: outgoing committed syntax; no dependency installation,
-  complete suite (except the host-boundary tests below), mypy, clippy, formatting, complexity, performance, or slop
-  checks.
+- test-commit reads the staged files and test-push the outgoing commits. A check belongs there when it
+  fits the time budget and tells the agent if the code is correct, or maintainable and free of slop
+  (constitution R5). Full mypy on each commit does not: it steers the work toward the type checker.
 - This repository's own test-commit also runs `test-host-boundary` (pytest `-m host_boundary`)
   when a staged file is `scripts/sage-docker`, `scripts/sage-cloud.py`,
   `scripts/check_open_run.py`, `repo-hooks/pre-commit` or a test file with that marker. Those tests need this host's
@@ -156,6 +157,9 @@ same path, found by running the gate and reading its output, is `#409`.
   repository. A commit with `SPECKIT_TRIVIAL=1` in its environment declares a trivial task and
   passes with no run. `scripts/check_open_run.py` owns the check and
   `specs/001-commit-run-gate/spec.md` gives its requirements.
+- Every push gate run first removes stale scratch, cache and build output that Git ignores in the
+  caller repository. `src/ai_review_ci/repo_sweep.py` owns the rule and the directory list;
+  `local-check --scope push` runs it, so every delegating repository gets it with no recipe of its own.
 - A commit or push that changes only Markdown documents runs no check and needs no open run.
   `scripts/check_docs_only.py` decides it from the staged paths or the outgoing commits; a
   commit or push made by a workflow still passes the workflow guard.

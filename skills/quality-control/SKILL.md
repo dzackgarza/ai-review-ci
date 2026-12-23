@@ -62,15 +62,19 @@ The three QC gate recipes keep their existing names:
 
 | Recipe | Actual work | Meaning of success |
 | --- | --- | --- |
-| `test-commit` | Parse supported changed blobs in the Git index. | Those staged blobs have no detected syntax error. |
-| `test-push` | Parse supported changes in outgoing committed trees, using Git's ref updates or the tracked upstream. | Those outgoing blobs have no detected syntax error. |
+| `test-commit` | Parse the staged files, then run Ruff, the ast-grep house rules and Biome's correctness rules on them. Compile and lint the staged Lean files and their direct importers with Lake. | The change introduces no finding of these checks. |
+| `test-push` | The same checks on the outgoing commits, with all importers of a changed Lean file. Then run the test files that are changed or that use a changed source file. | The change introduces no finding, and the tests with a printed result pass. |
 | `test-ci` | Full project suites and the profile's independent type, coverage, architecture, policy and other quality checks. | Read each check's result and the workflow's enforcement setting. |
 
 Local syntax parsers cover Python, Sage, JSON and TOML. Sage requires the prepared
-Sage runtime when a changed Sage blob needs parsing. TypeScript, Rust, Lean and
-other unsupported files are explicitly reported as not checked by this parser.
-A zero-file syntax result is not behavioral evidence. No local syntax result claims
-that types, compilation, tests or the user-visible feature work.
+Sage runtime when a changed Sage blob needs parsing. Files that no check examines,
+such as Rust source, are reported as not checked. One gate has a budget of 60
+seconds. A check that does not finish is printed as `No result` and does not block;
+it is not evidence. `ERROR: check unavailable` for Lean names the command that
+prepares the locked dependencies; run it, then repeat the gate. A line that starts with `advice:` names a policy finding that the
+change introduces; it does not block, but correct it when the policy applies. No local result claims that types or the full suite pass.
+The tests run through the repository's `test-file` recipe; a repository without that
+recipe gets `No result` for them.
 
 The installed pre-commit hook also checks the staged source-comment policy using
 the prepared central interpreter. It reads the actual index, including Git's
@@ -101,8 +105,8 @@ add skips, omit tools, hide failures or reduce final acceptance.
 ## Commit a red proof
 
 A syntactically valid failing test can be committed normally with active hooks.
-The syntax gate is expected to pass. Do not mark the test expected-failing merely
-to make a local push succeed; local push does not run the suite.
+The commit gate runs no tests. A push that changes only tests reports the failing
+test and does not block. Do not mark the test expected-failing to make a push succeed.
 
 For an issue-tagged proof, use:
 
@@ -174,6 +178,12 @@ Any repository containing a `Cargo.toml` must invoke `ai-review-ci rust-sweep --
 (or `just -f ~/ai-review-ci/justfiles/rust.just -d . _rust-sweep` / `_rust-build`) from every
 Rust build recipe; `doctor`, `doctor-preflight`, `check-justfile`, and CI's `rust-build-cleanup`
 check fail if any Rust build recipe omits it.
+Every push runs `ai-review-ci repo-sweep` inside `local-check --scope push`, so a
+repository needs no cleanup recipe of its own. It removes Git-ignored entries of
+scratch, cache and build output directories (the list is `src/ai_review_ci/repo_sweep.py`)
+that have not changed for seven days; in `dist`, `build`, `release` and `_site` only
+when a newer build sits beside them. A repository whose `test-push` does not reach
+`local-check --scope push` calls `ai-review-ci repo-sweep` in that recipe.
 Language-specific checks stay in the appropriate profile; shared checks must not
 require unrelated languages. A required tool, test set or report being absent is
 an actual failed check, not a reason to return success.

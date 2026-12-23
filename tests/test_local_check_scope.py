@@ -21,13 +21,13 @@ def test_hook_reports_checked_and_unexamined_candidates(tmp_path: Path, mode: st
     git(tmp_path, "add", "justfile")
     for name, content in {
         "good.py": "value = 3\n",
-        "bad.ts": "export const x: =\n",
+        "good.ts": "export const x = 1;\n",
         "bad.rs": "fn main(\n",
     }.items():
         (tmp_path / name).write_text(content)
         git(tmp_path, "add", "--", name)
     if mode == "push":
-        git(tmp_path, "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "candidate")
+        git(tmp_path, "-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "core.hooksPath=/dev/null", "commit", "-qm", "candidate")
     command = (
         [sys.executable, str(ROOT / "scripts/local-check.py"), mode] if interface == "script"
         else [sys.executable, "-m", "ai_review_ci.cli", "local-check", "--scope", mode]
@@ -39,5 +39,5 @@ def test_hook_reports_checked_and_unexamined_candidates(tmp_path: Path, mode: st
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Checked: good.py" in result.stdout
     assert "Not checked (unsupported syntax): bad.rs" in result.stdout
-    assert "Not checked (unsupported syntax): bad.ts" in result.stdout
-    assert "Behavioral tests were not run" in result.stdout
+    assert "good.ts" not in result.stdout
+    assert "0 defect(s)" in result.stdout

@@ -62,12 +62,16 @@ stand-down condition requires interactive owner work; an issue may report
 the problem but does not decide it, and the persuasiveness of an argument is
 not evidence [CT].
 
-### R5. Gate tiers have fixed scopes
+### R5. Local gates have a time budget, not a list of permitted checks
 
-`test-commit` checks staged supported-source syntax and the staged comment
-rule; `test-push` checks outgoing committed syntax; neither installs
-dependencies or runs suites, type checks, formatters, complexity, performance
-or slop checks. One exception, in this repository's own `test-commit` only: when
+The commit loop is the fast feedback loop. Any reasonable check may run in
+`test-commit` or `test-push` when it passes two tests. It fits the time budget
+of the loop. It guides the work: its result tells the agent if the code is
+correct, or if it is maintainable and free of slop. A check that fits the budget
+but pulls the work toward satisfying the tool fails the second test. Full mypy on
+each commit is an example: the agent then adjusts types and does not learn if the
+code is correct. No kind of check is permitted or excluded by its name. In this
+repository's own `test-commit`, when
 a staged path is `scripts/sage-docker`, `scripts/sage-cloud.py`,
 `scripts/check_open_run.py`, `repo-hooks/pre-commit` or a test file with the
 `host_boundary` marker, it runs `test-host-boundary`, because those tests need
@@ -139,4 +143,4 @@ is removed or reversed, MINOR when one is added or materially expanded, PATCH
 for clarifications. A change to R3 or R4 is itself a relaxation and is the
 owner's decision.
 
-**Version**: 1.2.0 | **Ratified**: 2026-12-12 | **Last Amended**: 2026-12-23
+**Version**: 2.0.0 | **Ratified**: 2026-12-12 | **Last Amended**: 2026-12-24

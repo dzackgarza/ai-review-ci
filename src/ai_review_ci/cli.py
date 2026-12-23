@@ -7,7 +7,7 @@ docstrings.
 Subcommands:
 - install          — write the QC scaffold and push-triggered diagnostics workflows
 - red-commit        — verify a staged behavioral failure and commit with active hooks
-- local-check       — inspect supported staged or outgoing syntax without setup or tests
+- local-check       — check the staged or outgoing change within the time budget of the fast loop
 - install-labels    — create/update the canonical label taxonomy on a target repo
 - check-profile    — fail if a target repo does not match its curated profile
 - check-staged-bypass — fail if staged added lines introduce validator bypasses
@@ -19,6 +19,7 @@ Subcommands:
 - doctor-preflight — validate local justfile/profile health before code QC
 - doctor-schema    — dump the JSON Schema for the doctor payload
 - rust-sweep       — prune stale Cargo build units and cap target disk usage
+- repo-sweep       — remove stale scratch, cache and build output that Git ignores
 - check-rust-build-cleanup — fail if Rust build recipes omit central cleanup
 - timing-publish   — move finalized timing runs into tracked records/timing/
 """
@@ -32,6 +33,7 @@ from ai_review_ci.issue_close_audit_gh import audit_closures
 from ai_review_ci.labels import install_labels
 from ai_review_ci.local_check import local_check
 from ai_review_ci.red_commit import red_commit
+from ai_review_ci.repo_sweep import repo_sweep
 from ai_review_ci.rust_sweep import check_rust_build_cleanup, rust_sweep
 from ai_review_ci.timing import timing_publish
 from ai_review_ci.tripwire_index import check_tripwire_index, tripwire_index
@@ -54,6 +56,7 @@ app.command(check_profile)
 app.command(check_staged_bypass)
 app.command(check_justfile)
 app.command(rust_sweep, name="rust-sweep")
+app.command(repo_sweep, name="repo-sweep")
 app.command(check_rust_build_cleanup, name="check-rust-build-cleanup")
 app.command(audit_closures, name="audit-closures")
 app.command(tripwire_index, name="tripwire-index")

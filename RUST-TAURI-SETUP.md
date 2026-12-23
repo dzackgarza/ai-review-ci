@@ -106,9 +106,9 @@ unused, and that blocks the CI tier.
   arguments keep the checks in the caller's repository. To run the Rust tests as
   well, add `@just -f ~/ai-review-ci/justfiles/rust.just -d . _cargo-test` to
   `desktop-rust-checks`. The original working setup also called
-  `desktop-rust-checks` from `test-push`; under the current development-phase
-  contract, keep the local commit and push gates syntax-only and run the full Rust
-  checks in CI.
+  `desktop-rust-checks` from `test-push`. Keep a Rust check in the local gates
+  when it fits their time budget and guides the work (constitution R5); run the
+  others in CI.
 
   In `.github/workflows/development.yml`, pass the provisioning recipe to the
   reusable QC workflow (retain the rest of the existing workflow):

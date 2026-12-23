@@ -29,14 +29,14 @@ Each arrow is a gate, not a suggestion.
    Keep the diff inside the issue boundary.
    Keep issue checklist items open while any in-scope work remains open.
 
-   **Red-proof route.** Commit a syntactically valid failing test before its fix with ordinary hooks active. The development syntax gate is expected to pass; it does not run behavioral tests. Do not bypass hooks.
+   **Red-proof route.** Commit a syntactically valid failing test before its fix with ordinary hooks active. The commit gate is expected to pass; it does not run behavioral tests. Do not bypass hooks.
    For an existing owning issue, the explicit proof command records the staged test's result:
    ```bash
    ai-review-ci red-commit --issue <owning-issue> --test-command 'just test-file FILE CASE' -m "<message>"
    ```
    It runs the focused command in an isolated snapshot of the actual staged tree. Native exit 1 and a fresh JUnit report with a failing test case and no runner errors are required. Missing, stale, malformed or zero-test reports and invocation/collection/setup failures are rejected. The shared runner consumes the report path in `AI_REVIEW_CI_JUNIT_REPORT`; another runner needs its native report option matching `--junit-report` (default `red-proof.xml`). Prepared source `.venv` Python is supplied through `AI_REVIEW_CI_TEST_PYTHON`, while tested source stays isolated. Complete logs and the native report remain in Git metadata. The route stamps the issue, command and result, then performs an ordinary commit with hooks active. See [[quality-control/SKILL|quality-control]] for the focused command. With no owning issue, use an ordinary red checkpoint; do not invent an issue to commit.
 
-   **Red-by-design tests at push time.** Local push checks outgoing syntax, so a behavioral red proof requires no skip or expected-failure marker to publish. CI still runs the full suite and enforces correctness. Land the fix and satisfy the required final acceptance; do not mask the red proof or bypass the push hook.
+   **Red-by-design tests at push time.** The push gate runs the changed tests, but a push that changes only tests may contain a failing test, so a behavioral red proof requires no skip or expected-failure marker to publish. Push the red commit before the fix, or push both together. CI still runs the full suite and enforces correctness. Land the fix and satisfy the required final acceptance; do not mask the red proof or bypass the push hook.
 
 3. **PR review synthesis.** Open or update the PR from the current work-unit issue: summarize the issue scope, close/reference split, proof obligations addressed, evidence, and reviewer checklist.
    The PR body is a review submission derived from the issue, not a second planning tracker.

@@ -53,6 +53,10 @@ packages = ["src/ai_review_ci"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "scripts/check-sage-syntax.py" = "ai_review_ci/check-sage-syntax.py"
+"tool-artifacts/scripts/heavy-gate-lock.sh" = "ai_review_ci/heavy-gate-lock.sh"
+"tool-configs/ast-grep/rules" = "ai_review_ci/tool-configs/ast-grep/rules"
+"tool-configs/sgconfig.yml" = "ai_review_ci/tool-configs/sgconfig.yml"
+"tool-configs/qc-excludes.toml" = "ai_review_ci/tool-configs/qc-excludes.toml"
 ".github/workflows/_acceptance.yml" = "ai_review_ci/reusable_workflows/_acceptance.yml"
 ".github/workflows/_opencode.yml" = "ai_review_ci/reusable_workflows/_opencode.yml"
 ".github/workflows/_qc.yml" = "ai_review_ci/reusable_workflows/_qc.yml"

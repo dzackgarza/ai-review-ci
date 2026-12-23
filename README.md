@@ -3,7 +3,7 @@
 [Architecture map](ARCHITECTURE.md) — implemented subsystems, source references, diagrams and machine-readable model.
 
 `ai-review-ci` owns deterministic quality control for the repositories it governs.
-It supplies fast local syntax checks and separate CI diagnostics.
+It supplies fast local checks and separate CI diagnostics.
 Development CI blocks on correctness failures and retains quality-debt failures as nonblocking evidence.
 
 Development is the default phase; see [CONTRIBUTING.md](./CONTRIBUTING.md) for the later stabilization policy.
@@ -147,11 +147,11 @@ Both reports must be fresh and are retained with the complete command output.
 
 A successful proof records the issue, command and result, then runs ordinary `git commit` with the installed hooks active.
 Proof-time writes stay in the temporary worktree; unstaged source and the original index are preserved.
-The complete log and JUnit report remain under `<git-common-dir>/ai-review-ci/red-commit/`. A syntax-hook failure still blocks the commit.
+The complete log and JUnit report remain under `<git-common-dir>/ai-review-ci/red-commit/`. A failure of the commit gate still blocks the commit.
 Land the green fix next.
 
-The hook parser supports Python, Sage, JSON and TOML. It lists each checked candidate and each unsupported or excluded candidate, including TypeScript, Rust and Lean files that it does not parse.
-A successful hook or a zero-file result makes no claim about behavioral tests, type checking or compilation.
+The hook lists each file that it parsed and each file that it did not examine, such as Rust source.
+A successful hook makes no claim about the full suite, type checking or a check that it printed as `No result`.
 Complete suites and broad diagnostics remain in CI.
 
 ## Focused development tests
@@ -211,11 +211,15 @@ The log lives under `.git/`, so Git never tracks it.
 
 The tiers are:
 
-- test-commit: validate staged Python, Sage, JSON and TOML syntax; test-push: validate outgoing committed changes only, with no type checker, formatter, external dependency installation, test suite, code-style scanner, or performance restriction.
+- test-commit and test-push: the fast feedback loop, on the staged files and on the outgoing commits. Any reasonable check that fits the time budget and guides the work may run there (constitution R5).
+  Both parse Python, Sage, JSON and TOML files, then run Ruff (undefined names, invalid calls, swallowed exceptions), the ast-grep house rules, and Biome's correctness rules for TypeScript and JavaScript. They report only the findings that the change introduces; older findings in a changed file do not block. Findings of the ast-grep house rules and broad exception handlers are printed as `advice` and do not block, because CI also reports them as debt.
+  Both compile the changed Lean files with Lake, incrementally, and report Lean's errors and linter warnings (see "Lean QC").
+  test-push then runs, through the repository's `test-file` recipe, the changed test files and the test files that import or name a changed source file. A push that changes only tests may contain a failing test, because it reproduces a defect.
+  The budget is 60 seconds for all checks of one gate (`AI_REVIEW_CI_LOCAL_BUDGET` sets another number of seconds). A check that does not finish is printed as `No result` and does not block.
   This repository's own test-commit also runs test-host-boundary when a staged file is one that the host-boundary tests guard (see AGENTS.md "Hook and CI boundaries").
   Changed .sage blobs are preparsed and syntax-compiled (never executed) using the installed Sage launcher: SAGE_BIN if set, otherwise sage on PATH. No Sage invocation is needed when no .sage blob changed.
   If the Sage launcher fails or the syntax helper does not complete, the gate fails with a runtime diagnostic, marks the Sage blobs unexamined, and asks the operator to repair the environment or wait for its rebuild and retry. A runtime failure is not a source syntax error.
-  Lean, Rust and Bun source is not subjected to a compile or type gate locally.
+  The shared recipes run no check of Rust source, and no type checker for any language.
 
 - test-ci: run the complete project test suite and individual correctness and code-quality checks on CI; retain each result as a JSON record, individual log, and GitHub job summary.
   Recognized test failures and source-location diagnostics receive stable finding IDs in results.json; unrecognized tool output remains a check-level failure linked to its full log.
@@ -289,9 +293,21 @@ The `qc-tooling` profile reuses the Python correctness, coverage, dependency and
 It omits the downstream product shape checks and product slop/style/duplication scanners: this repository owns the central configurations that consumers may not override.
 That distinction does not exempt the infrastructure from its own tests or CI.
 
-### Lean QC prerequisites
+### Lean QC
 
-Lean CI builds the target and runs the shared no-sorry, semgrep and target-supplied kernel-axiom audit.
+| Recipe | What Lake compiles | What blocks |
+| --- | --- | --- |
+| `test-commit` | the staged Lean files and their direct importers | errors, `sorry`, deprecated names and linter warnings that the change introduces |
+| `test-push` | the outgoing Lean files and all their importers | the same |
+| `test-ci` | the default targets from the locked dependencies | a failed build or axiom audit; every linter warning, `sorry` and semgrep finding is recorded as debt |
+
+The local gates use Lake's own build, so a file whose inputs are unchanged is not compiled again. A change of the Lake configuration also builds the default targets.
+When the Lean files of the working tree equal the candidate, the gate builds in the working tree, and the build serves the next edit. Otherwise it builds a snapshot of the candidate that starts from the working tree's build.
+Lean's linters run during compilation; a project enables more of them in its Lake configuration (`weak.linter.*` options). A finding that the base already has is not reported. `linter.style.*` findings are printed as `advice` and do not block.
+The dependencies must be prepared: every Git package at its locked revision and Mathlib with its compiled files. If they are not, or `lake` is missing, the gate stops with `check unavailable` and names the command that prepares them, `just -f ~/ai-review-ci/justfiles/lean.just -d . _lean-build`. The gate itself never downloads or compiles a dependency.
+A push that changes only tests may contain a Lean failure, because it reproduces a defect. Compilation that exceeds the budget is `No result`; the messages printed before the limit still count.
+
+Lean CI builds the target, runs Lean's linters and the lint driver that the project configures, and runs the shared no-sorry, semgrep and target-supplied kernel-axiom audit.
 The target provides `_lean-axiom-audit` for its root modules and rejects declarations outside the standard kernel axiom budget.
 Sanctioned `*.conjecture*` sources are excluded from the no-sorry scan and must never be imported or compiled into the library.
 Mathlib's cache is fetched before the build and retained by its cache tool by file hash.
