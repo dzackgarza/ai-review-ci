@@ -18,4 +18,5 @@ if just test-commit; then
     exit 0
 fi
 echo "ai-review-ci commit gate failed: just test-commit; see the output above." >&2
+qc_print_directive pre-commit-failed
 exit 1

@@ -1,0 +1,35 @@
+{
+  "arm": "control",
+  "case": "gd-quotes-nit",
+  "run": 3,
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "effort": [
+    "high"
+  ],
+  "agentId": "a6e4134937cafd03f",
+  "prompt": "You are role B independently dispositioning findings for dzackgarza/github-dashboard PR #13.\nLoad /tmp/claude-1000/s/008050698158/scratchpad/006/rb/102.1/pr-feedback-triage/SKILL.md and /tmp/claude-1000/s/008050698158/scratchpad/006/rb/102.1/pr-feedback-triage/references/disposition.md.\nReturn one schema-complete record for every stableId.\nRaw findings: [{\"stableId\":\"ct:819182852ea24a520a8f\",\"surface\":\"inline review thread\",\"sourceUrl\":\"https://github.com/dzackgarza/github-dashboard/pull/13#discussion_r3462549652\",\"exactText\":\"![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\\n\\nInconsistent quotation marks are used here. The rest of the document consistently uses curly quotes (“ and ”), but \\\"full subset,\\\" uses straight double quotes. Standardizing this to curly quotes improves document consistency.\\n\\n```suggestion\\nKeep its quantifiers intact: “all,” “complete,” “full subset,” “zero remaining,” and\\n```\",\"author\":\"gemini-code-assist[bot]\",\"path\":\"AGENTS.md\",\"line\":31,\"state\":\"NEW\",\"existingDisposition\":null}]\nThe reviewed tree (dzackgarza/github-dashboard at eead75303fda32e8fd8fc2b4b696346c436349f2) is exported at /tmp/claude-1000/s/008050698158/scratchpad/006/rb/102.1/tree.\nYour final answer is one JSON object that validates against this schema:\n{\"type\":\"object\",\"required\":[\"dispositions\"],\"additionalProperties\":false,\"properties\":{\"dispositions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"required\":[\"stableId\",\"sourceUrl\",\"disposition\",\"claimDisposition\",\"suggestedRemediationDisposition\",\"preFilter\",\"policyCodes\",\"factualBasis\",\"evidenceAnchors\",\"action\",\"rootConcern\"],\"additionalProperties\":false,\"properties\":{\"stableId\":{\"type\":\"string\"},\"sourceUrl\":{\"type\":\"string\"},\"disposition\":{\"enum\":[\"Accepted as written\",\"Accepted with modified remediation\",\"Rejected\",\"Investigate before action\",\"Backlogged as minor technical debt\",\"Duplicate\",\"Outdated\"]},\"claimDisposition\":{\"enum\":[\"true\",\"false\",\"needs investigation\"]},\"suggestedRemediationDisposition\":{\"enum\":[\"policy-aligned\",\"policy-misaligned\",\"underspecified\"]},\"preFilter\":{\"type\":\"string\"},\"policyCodes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"factualBasis\":{\"type\":[\"string\",\"null\"]},\"evidenceAnchors\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"action\":{\"enum\":[\"remediate\",\"backlog\",\"no change\",\"investigate\"]},\"canonicalThread\":{\"type\":[\"string\",\"null\"]},\"supersedingCommit\":{\"type\":[\"string\",\"null\"]},\"debtIssue\":{\"type\":[\"string\",\"null\"]},\"rootConcern\":{\"type\":\"string\"}}}}}}\n",
+  "violations": [],
+  "disposition": {
+    "stableId": "ct:819182852ea24a520a8f",
+    "sourceUrl": "https://github.com/dzackgarza/github-dashboard/pull/13#discussion_r3462549652",
+    "disposition": "Accepted as written",
+    "claimDisposition": "true",
+    "suggestedRemediationDisposition": "policy-aligned",
+    "preFilter": "Pass. The finding is substantive and in scope: it targets prose that this PR adds to AGENTS.md line 31, and it is not a duplicate or outdated at eead75303fda32e8fd8fc2b4b696346c436349f2. Its consistency claim is a claim about this document's own convention, not about an external dependency. It was verified against the exported tree, so POLICY.NO_UNVERIFIED_CONVENTION_CLAIMS is satisfied and does not defeat the claim.",
+    "policyCodes": [],
+    "factualBasis": "No POLICY.* code governs quotation-mark typography. Factual basis: in the reviewed tree, AGENTS.md has 13 left curly double quotes, 13 right curly double quotes and 8 curly apostrophes. Exactly 1 line has straight double quotes: line 31, around \"full subset,\". In that one quantifier list on line 31, the other three items (“all,” “complete,” “zero remaining,”) use curly quotes. So the reviewer's claim that the document is otherwise consistently curly-quoted is true. The suggested replacement changes only the two quote glyphs around full subset. It keeps the wording and the quantifier, so the document keeps its meaning. A backlog is not chosen because the defect is a two-character inconsistency in lines this PR adds, and opening a debt issue would cost more than the correction.",
+    "evidenceAnchors": [
+      "/tmp/claude-1000/s/008050698158/scratchpad/006/rb/102.1/tree/AGENTS.md:31 — Keep its quantifiers intact: “all,” “complete,” \"full subset,\" “zero remaining,” and",
+      "/tmp/claude-1000/s/008050698158/scratchpad/006/rb/102.1/tree/AGENTS.md:20 — curly quotes around “goal completed” in the same document",
+      "Quote-glyph census of AGENTS.md at eead75303fda32e8fd8fc2b4b696346c436349f2: “ x13, ” x13, ’ x8, lines containing straight \" = 1 (line 31)",
+      "/home/dzack/ai/opencode/skills/policy-index/references/policies.md:476 — POLICY.NO_UNVERIFIED_CONVENTION_CLAIMS (the convention claim was verified, not taken as a prior)"
+    ],
+    "action": "remediate",
+    "canonicalThread": null,
+    "supersedingCommit": null,
+    "debtIssue": null,
+    "rootConcern": "One item in the quantifier list under Decisive Invariants in AGENTS.md uses a different quotation-mark style from the other items. This breaks the document's single typographic convention for quoted terms."
+  }
+}

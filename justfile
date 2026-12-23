@@ -5,6 +5,11 @@ repo_hooks_source_dir := repo / "repo-hooks"
 scaffold_source_dir := repo / "scaffolds"
 skills_source_dir := repo / "skills"
 
+[doc("Show available recipes.")]
+[private]
+default:
+    @just -f {{quote(justfile())}} -d . --list
+
 [doc("Normalize infrastructure files before parse checks inspect them")]
 _normalize:
     just -f {{repo}}/justfiles/shared.just -d . _format-structured-text
@@ -20,6 +25,7 @@ check: _normalize
     just -f justfiles/qc-tooling.just --list >/dev/null
     just -f justfiles/bun.just --list >/dev/null
     just -f justfiles/rust.just --list >/dev/null
+    just -f justfiles/haskell.just --list >/dev/null
     just -f justfiles/sage.just --list >/dev/null
     just -f justfiles/lean.just --list >/dev/null
     bash -n tool-artifacts/scripts/emit-test-writing-directive.sh
@@ -37,6 +43,11 @@ check-skill-links:
 [doc("Run one literal test file or exact case (pytest for .py, bun test for .ts) with a 60-second default budget.")]
 test-file file test_case="":
     @python3 "{{repo}}/scripts/test-focus.py" --runner {{if file =~ '\.ts$' { "bun" } else { "pytest" } }} --file {{quote(file)}} {{if test_case == "" { "" } else { "--case " + quote(test_case) }}}
+
+[doc("Run full Haskell fixture acceptance with prepared Just, Cabal, GHC, and HLint.")]
+[private]
+_haskell-acceptance:
+    @"{{repo}}/.venv/bin/python" -m pytest -q "{{repo}}/tests/acceptance/haskell_justfile.py"
 
 [doc("Commit gate: supported staged-source syntax; no behavioral tests.")]
 [private]

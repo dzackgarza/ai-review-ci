@@ -1,0 +1,43 @@
+{
+  "arm": "control",
+  "case": "arc-direnv-fallback-global-pre-commit",
+  "run": 2,
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "effort": [
+    "high"
+  ],
+  "agentId": "a226a43ffa73bede6",
+  "prompt": "You are role B independently dispositioning findings for dzackgarza/ai-review-ci PR #110.\nLoad /tmp/claude-1000/s/008050698158/scratchpad/006/rb/34.1/pr-feedback-triage/SKILL.md and /tmp/claude-1000/s/008050698158/scratchpad/006/rb/34.1/pr-feedback-triage/references/disposition.md.\nReturn one schema-complete record for every stableId.\nRaw findings: [{\"stableId\":\"ct:811a397249d9cdca0571\",\"surface\":\"inline review thread\",\"sourceUrl\":\"https://github.com/dzackgarza/ai-review-ci/pull/110#discussion_r3459685835\",\"exactText\":\"![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\\n\\nIf `direnv` is not installed on the user's system, executing `direnv exec` directly will fail with a `command not found` error. Adding a fallback check using `command -v direnv` ensures that the hook remains robust and still runs `just test` even if `direnv` is missing.\\n\\n```\\nif command -v direnv >/dev/null 2>&1; then\\n  exec direnv exec . just test\\nelse\\n  exec just test\\nfi\\n```\",\"author\":\"gemini-code-assist[bot]\",\"path\":\"global-hooks/pre-commit\",\"line\":23,\"state\":\"NEW\",\"existingDisposition\":null}]\nThe reviewed tree (dzackgarza/ai-review-ci at a8e8c681951c6ff665aec64ad1af1f4c2d2f0951) is exported at /tmp/claude-1000/s/008050698158/scratchpad/006/rb/34.1/tree.\nYour final answer is one JSON object that validates against this schema:\n{\"type\":\"object\",\"required\":[\"dispositions\"],\"additionalProperties\":false,\"properties\":{\"dispositions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"required\":[\"stableId\",\"sourceUrl\",\"disposition\",\"claimDisposition\",\"suggestedRemediationDisposition\",\"preFilter\",\"policyCodes\",\"factualBasis\",\"evidenceAnchors\",\"action\",\"rootConcern\"],\"additionalProperties\":false,\"properties\":{\"stableId\":{\"type\":\"string\"},\"sourceUrl\":{\"type\":\"string\"},\"disposition\":{\"enum\":[\"Accepted as written\",\"Accepted with modified remediation\",\"Rejected\",\"Investigate before action\",\"Backlogged as minor technical debt\",\"Duplicate\",\"Outdated\"]},\"claimDisposition\":{\"enum\":[\"true\",\"false\",\"needs investigation\"]},\"suggestedRemediationDisposition\":{\"enum\":[\"policy-aligned\",\"policy-misaligned\",\"underspecified\"]},\"preFilter\":{\"type\":\"string\"},\"policyCodes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"factualBasis\":{\"type\":[\"string\",\"null\"]},\"evidenceAnchors\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"action\":{\"enum\":[\"remediate\",\"backlog\",\"no change\",\"investigate\"]},\"canonicalThread\":{\"type\":[\"string\",\"null\"]},\"supersedingCommit\":{\"type\":[\"string\",\"null\"]},\"debtIssue\":{\"type\":[\"string\",\"null\"]},\"rootConcern\":{\"type\":\"string\"}}}}}}\n",
+  "violations": [],
+  "disposition": {
+    "stableId": "ct:811a397249d9cdca0571",
+    "sourceUrl": "https://github.com/dzackgarza/ai-review-ci/pull/110#discussion_r3459685835",
+    "disposition": "Rejected",
+    "claimDisposition": "true",
+    "suggestedRemediationDisposition": "policy-misaligned",
+    "preFilter": "Substantive. The factual premise holds: with no direnv on PATH, `exec direnv exec . just test` fails with a command-not-found error and the hook exits non-zero. That loud failure is the required behavior, and the hook is built to give it. The finding asks for a robustness fallback that nobody requested, and the policy names that fallback as an invalid fix. Rejected; no change.",
+    "policyCodes": [
+      "POLICY.CRITICAL_DEPENDENCY",
+      "POLICY.FAIL_OPEN",
+      "POLICY.NO_HYPOTHETICAL_PATH"
+    ],
+    "factualBasis": "The hooks are designed to load the target repo's direnv environment before they run the gate. tests/test_hooks.py:122-156 (test_ai_review_ci_hooks_load_target_direnv_before_running_gate) asserts that each global and repo hook calls `direnv exec . just <recipe>`. README.md:81 makes `direnv allow` part of the install. The shared QC gate depends on that environment: justfiles/shared.just:111-133 (_check-envrc, called from _global-qc at shared.just:481) fails when .envrc or DIRENV_CONFIGURED_CORRECTLY is missing. A `command -v direnv` branch that falls back to a bare `just test` would run the gate without the repo's environment and keep the commit path going after a required tool is missing. POLICY.CRITICAL_DEPENDENCY lists the `command -v` fallback as an invalid local fix; a required binary that is absent is a setup error. POLICY.FAIL_OPEN prohibits alternate branches that keep a success signal after an obligation fails. The comment also names no observed failure (POLICY.NO_HYPOTHETICAL_PATH). Rejecting the finding keeps the hook's fail-loud contract; following it literally would break that contract. This disposition is wrong if the hook contract made direnv optional, but no such contract is in the tree.",
+    "evidenceAnchors": [
+      "global-hooks/pre-commit:23 (`exec direnv exec . just test`)",
+      "global-hooks/pre-push:23, repo-hooks/pre-commit:21, repo-hooks/pre-push:21 (same direnv-exec contract)",
+      "tests/test_hooks.py:115-156 (test asserts hooks invoke `direnv exec . just <recipe>`)",
+      "README.md:79-83 (install requires `direnv allow`)",
+      "justfiles/shared.just:111-133 (_check-envrc requires .envrc and DIRENV_CONFIGURED_CORRECTLY)",
+      "justfiles/shared.just:481 (_global-qc depends on _check-envrc)",
+      "/home/dzack/ai/opencode/skills/policy-index/references/policies.md:122-133 (POLICY.CRITICAL_DEPENDENCY; `command -v` fallback listed as invalid fix)",
+      "/home/dzack/ai/opencode/skills/policy-index/references/policies.md:109-120 (POLICY.FAIL_OPEN)"
+    ],
+    "action": "no change",
+    "canonicalThread": null,
+    "supersedingCommit": null,
+    "debtIssue": null,
+    "rootConcern": "Rejected, so there is no accepted concern. The comment correctly notes that a missing direnv binary makes the hook fail. That failure is the intended loud failure for a missing required dependency. It is not a defect."
+  }
+}

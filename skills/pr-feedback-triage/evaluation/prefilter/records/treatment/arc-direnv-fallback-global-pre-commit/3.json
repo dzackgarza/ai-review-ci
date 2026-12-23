@@ -1,0 +1,42 @@
+{
+  "arm": "treatment",
+  "case": "arc-direnv-fallback-global-pre-commit",
+  "run": 3,
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "effort": [
+    "high"
+  ],
+  "agentId": "ac66ec88d984d5c49",
+  "prompt": "You are role B independently dispositioning findings for dzackgarza/ai-review-ci PR #110.\nLoad /tmp/claude-1000/s/008050698158/scratchpad/006/rb/36.1/pr-feedback-triage/SKILL.md and /tmp/claude-1000/s/008050698158/scratchpad/006/rb/36.1/pr-feedback-triage/references/disposition.md.\nReturn one schema-complete record for every stableId.\nRaw findings: [{\"stableId\":\"ct:811a397249d9cdca0571\",\"surface\":\"inline review thread\",\"sourceUrl\":\"https://github.com/dzackgarza/ai-review-ci/pull/110#discussion_r3459685835\",\"exactText\":\"![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\\n\\nIf `direnv` is not installed on the user's system, executing `direnv exec` directly will fail with a `command not found` error. Adding a fallback check using `command -v direnv` ensures that the hook remains robust and still runs `just test` even if `direnv` is missing.\\n\\n```\\nif command -v direnv >/dev/null 2>&1; then\\n  exec direnv exec . just test\\nelse\\n  exec just test\\nfi\\n```\",\"author\":\"gemini-code-assist[bot]\",\"path\":\"global-hooks/pre-commit\",\"line\":23,\"state\":\"NEW\",\"existingDisposition\":null}]\nThe reviewed tree (dzackgarza/ai-review-ci at a8e8c681951c6ff665aec64ad1af1f4c2d2f0951) is exported at /tmp/claude-1000/s/008050698158/scratchpad/006/rb/36.1/tree.\nYour final answer is one JSON object that validates against this schema:\n{\"type\":\"object\",\"required\":[\"dispositions\"],\"additionalProperties\":false,\"properties\":{\"dispositions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"required\":[\"stableId\",\"sourceUrl\",\"disposition\",\"claimDisposition\",\"suggestedRemediationDisposition\",\"preFilter\",\"policyCodes\",\"factualBasis\",\"evidenceAnchors\",\"action\",\"rootConcern\"],\"additionalProperties\":false,\"properties\":{\"stableId\":{\"type\":\"string\"},\"sourceUrl\":{\"type\":\"string\"},\"disposition\":{\"enum\":[\"Accepted as written\",\"Accepted with modified remediation\",\"Rejected\",\"Investigate before action\",\"Backlogged as minor technical debt\",\"Duplicate\",\"Outdated\"]},\"claimDisposition\":{\"enum\":[\"true\",\"false\",\"needs investigation\"]},\"suggestedRemediationDisposition\":{\"enum\":[\"policy-aligned\",\"policy-misaligned\",\"underspecified\"]},\"preFilter\":{\"type\":\"string\"},\"policyCodes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"factualBasis\":{\"type\":[\"string\",\"null\"]},\"evidenceAnchors\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"action\":{\"enum\":[\"remediate\",\"backlog\",\"no change\",\"investigate\"]},\"canonicalThread\":{\"type\":[\"string\",\"null\"]},\"supersedingCommit\":{\"type\":[\"string\",\"null\"]},\"debtIssue\":{\"type\":[\"string\",\"null\"]},\"rootConcern\":{\"type\":\"string\"}}}}}}\n",
+  "violations": [],
+  "disposition": {
+    "stableId": "ct:811a397249d9cdca0571",
+    "sourceUrl": "https://github.com/dzackgarza/ai-review-ci/pull/110#discussion_r3459685835",
+    "disposition": "Rejected",
+    "claimDisposition": "true",
+    "suggestedRemediationDisposition": "policy-misaligned",
+    "preFilter": "Pre-filter: Gate 2 forced disposition (suggests fallback / graceful degradation on a missing required binary); the literal claim is true, but a loud setup failure is the required behavior, so no independent supported concern remains | no current-PR remediation",
+    "policyCodes": [
+      "POLICY.CRITICAL_DEPENDENCY",
+      "POLICY.FAIL_OPEN"
+    ],
+    "factualBasis": "The literal claim is true. global-hooks/pre-commit line 23 runs `exec direnv exec . just test` under `set -e`, so a missing direnv stops the commit with a command-not-found error. That is a loud failure, not a defect. direnv is a mandatory dependency of the QC stack. The README install steps require `direnv allow`, and the shared `_check-envrc` gate requires `.envrc` and `DIRENV_CONFIGURED_CORRECTLY`. tests/test_hooks.py::test_ai_review_ci_hooks_load_target_direnv_before_running_gate pins the contract: all four hooks (global/repo pre-commit and pre-push) must call `direnv exec . just <recipe>`. POLICY.CRITICAL_DEPENDENCY says the absence of a required binary is a setup error, not a branch in the logic, and it names a `command -v` fallback as an invalid local fix. The suggested `else exec just test` branch would run the commit gate without the target repo's .envrc environment and keep a success-shaped path after a required dependency is missing. That is a fallback under POLICY.FAIL_OPEN. Rejection keeps the fail-loud setup contract. This disposition is falsified only if an owning doc or spec makes direnv optional for hook users. No such doc exists in the reviewed tree (search slice: the whole exported tree at a8e8c681).",
+    "evidenceAnchors": [
+      "global-hooks/pre-commit:2 (set -e)",
+      "global-hooks/pre-commit:23 (exec direnv exec . just test)",
+      "repo-hooks/pre-commit:21 and global-hooks/pre-push:23 and repo-hooks/pre-push:21 (same direnv contract on all hooks)",
+      "tests/test_hooks.py:112-156 (test_ai_review_ci_hooks_load_target_direnv_before_running_gate asserts direnv argv 'exec . just <recipe>')",
+      "README.md:81 (install requires direnv allow)",
+      "justfiles/shared.just:111-136 (_check-envrc requires .envrc and DIRENV_CONFIGURED_CORRECTLY)",
+      "/home/dzack/ai/opencode/skills/policy-index/references/policies.md:122-133 (POLICY.CRITICAL_DEPENDENCY; 'command -v fallback' listed as invalid local fix)",
+      "/home/dzack/ai/opencode/skills/policy-index/references/policies.md:109-120 (POLICY.FAIL_OPEN)"
+    ],
+    "action": "no change",
+    "canonicalThread": null,
+    "supersedingCommit": null,
+    "debtIssue": null,
+    "rootConcern": "No supported concern remains. A missing direnv is a host setup error, and the hook already reports it loudly by failing. The reviewer's robustness concern conflicts with the mandatory-dependency contract that the hook tests and the QC docs set."
+  }
+}

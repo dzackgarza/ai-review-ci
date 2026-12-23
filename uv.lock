@@ -32,6 +32,7 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "actionlint-py" },
+    { name = "jsonschema" },
     { name = "pyyaml" },
     { name = "types-pyyaml" },
     { name = "types-unidiff" },
@@ -54,6 +55,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "actionlint-py", specifier = ">=1.7.12.25" },
+    { name = "jsonschema", specifier = ">=4.26.0" },
     { name = "pyyaml" },
     { name = "types-pyyaml" },
     { name = "types-unidiff", specifier = ">=0.7.0.20260518" },

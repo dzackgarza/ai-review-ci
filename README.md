@@ -80,7 +80,7 @@ This prepares the central scanner environment; commit and push execution then us
 just install-global-hooks
 ```
 
-The pre-commit hook first requires an open Spec Kit workflow run in the working tree: a run in `.specify/workflows/runs/` whose status is not `completed` or `aborted`. With no open run it refuses the commit and prints the `speckit-flow start` command. A commit with `SPECKIT_TRIVIAL=1` in its environment declares a trivial task and passes with no run. `scripts/check_open_run.py` owns this check. For QC the pre-commit hook then runs exactly the repository's `just test-commit`, and the pre-push hook runs exactly its `just test-push`. The installed `ai-review-ci local-check --scope staged|push` command parses the candidate Git index at commit and outgoing refs at push.
+The pre-commit hook first requires an open Spec Kit workflow run in the working tree: a run in `.specify/workflows/runs/` whose status is not `completed` or `aborted`. With no open run it refuses the commit and prints the `speckit-flow start` command. A commit with `SPECKIT_TRIVIAL=1` in its environment declares a trivial task and passes with no run. `scripts/check_open_run.py` owns this check. For QC the pre-commit hook then runs exactly the repository's `just test-commit`, and the pre-push hook runs exactly its `just test-push`. The installed `ai-review-ci local-check --scope staged|push` command parses the candidate Git index at commit and outgoing refs at push. A rejected `test-commit` retains its complete output and prints the shared failure directive from `~/ai/hooks/pre-commit-failed.md`, recommending existing reasoning skills without changing the gate verdict.
 Install it once with `uv tool install --editable /path/to/ai-review-ci`. Existing central profiles delegate through `scripts/local-check.py` to the same package implementation.
 Both interfaces retain Git's temporary index and pre-push ref input.
 CI still delegates to the complete declared profile.
@@ -288,6 +288,21 @@ Mathlib's cache is fetched before the build and retained by its cache tool by fi
 `lean-no-sorry` and the composed `lean-qc` require ripgrep (`rg`) on `PATH`. The reusable `_qc.yml` workflow installs ripgrep; callers outside that workflow must provide it themselves.
 The shared `lean-no-sorry` recipe checks this dependency before discovery, including when invoked through `lean-qc`. Missing ripgrep and discovery errors are operational failures, not clean scans.
 Keep this check at the scanner entry point, rather than adding a global installation requirement to local syntax-only gates that do not run the scanner.
+
+### Haskell checks
+
+From the Cabal project root, run
+`just -f ~/ai-review-ci/justfiles/haskell.just -d . check-file FILE` for
+syntax feedback on one existing `.hs` or `.lhs` file. It uses prepared HLint
+and reports parse errors, not style suggestions or type errors. It does not
+load Cabal's build settings or analyze dependencies.
+
+Cabal owns build configuration and native test selection. The central
+`justfiles/haskell.just` owns the private build, lint and suite recipes and
+delegates index and outgoing-tree checks to `shared.just`; those hooks still
+report Haskell files as unsupported. The QC repository uses its existing
+public `test-file` for focused regression tests and keeps the native fixture
+under private `_haskell-acceptance`.
 
 ## Canonical operations
 

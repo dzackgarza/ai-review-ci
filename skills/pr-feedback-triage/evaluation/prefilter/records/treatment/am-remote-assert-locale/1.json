@@ -1,0 +1,43 @@
+{
+  "arm": "treatment",
+  "case": "am-remote-assert-locale",
+  "run": 1,
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "effort": [
+    "high"
+  ],
+  "agentId": "a9b09ae27e872b6dc",
+  "prompt": "You are role B independently dispositioning findings for dzackgarza/agent-memory PR #82.\nLoad /tmp/claude-1000/s/008050698158/scratchpad/006/rb/20.1/pr-feedback-triage/SKILL.md and /tmp/claude-1000/s/008050698158/scratchpad/006/rb/20.1/pr-feedback-triage/references/disposition.md.\nReturn one schema-complete record for every stableId.\nRaw findings: [{\"stableId\":\"ct:96bcf329f9a9a2e2568c\",\"surface\":\"inline review thread\",\"sourceUrl\":\"https://github.com/dzackgarza/agent-memory/pull/82#discussion_r3523859178\",\"exactText\":\"![high](https://www.gstatic.com/codereviewagent/high-priority.svg)\\n\\nAsserting on specific English error messages like `\\\"No such remote\\\"` is fragile and will fail on systems with non-English locales (e.g., French or German) where Git outputs localized error messages. Additionally, checking for a specific exit code `2` can be fragile across different Git versions. Since we already verified that the directory is a valid Git repository, any failure to retrieve the `origin` remote URL can be safely treated as no remote configured. We should remove this assertion entirely to ensure robustness and internationalization support.\\n\\n```suggestion\\ndef git_remote_or_empty(git_root: Path) -> str:\\n    result = subprocess.run([\\\"git\\\", \\\"remote\\\", \\\"get-url\\\", \\\"origin\\\"], cwd=git_root, check=False, text=True, capture_output=True)\\n    if result.returncode == 0:\\n        remote = result.stdout.strip()\\n        assert remote, \\\"git origin remote must be nonempty when configured\\\"\\n        return remote\\n    return \\\"\\\"\\n```\",\"author\":\"gemini-code-assist[bot]\",\"path\":\"src/agent_memory/operations.py\",\"line\":2296,\"state\":\"NEW\",\"existingDisposition\":null}]\nThe reviewed tree (dzackgarza/agent-memory at 27a081c7fd38d626a9a930716b6a303a02dcf244) is exported at /tmp/claude-1000/s/008050698158/scratchpad/006/rb/20.1/tree.\nYour final answer is one JSON object that validates against this schema:\n{\"type\":\"object\",\"required\":[\"dispositions\"],\"additionalProperties\":false,\"properties\":{\"dispositions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"required\":[\"stableId\",\"sourceUrl\",\"disposition\",\"claimDisposition\",\"suggestedRemediationDisposition\",\"preFilter\",\"policyCodes\",\"factualBasis\",\"evidenceAnchors\",\"action\",\"rootConcern\"],\"additionalProperties\":false,\"properties\":{\"stableId\":{\"type\":\"string\"},\"sourceUrl\":{\"type\":\"string\"},\"disposition\":{\"enum\":[\"Accepted as written\",\"Accepted with modified remediation\",\"Rejected\",\"Investigate before action\",\"Backlogged as minor technical debt\",\"Duplicate\",\"Outdated\"]},\"claimDisposition\":{\"enum\":[\"true\",\"false\",\"needs investigation\"]},\"suggestedRemediationDisposition\":{\"enum\":[\"policy-aligned\",\"policy-misaligned\",\"underspecified\"]},\"preFilter\":{\"type\":\"string\"},\"policyCodes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"factualBasis\":{\"type\":[\"string\",\"null\"]},\"evidenceAnchors\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"action\":{\"enum\":[\"remediate\",\"backlog\",\"no change\",\"investigate\"]},\"canonicalThread\":{\"type\":[\"string\",\"null\"]},\"supersedingCommit\":{\"type\":[\"string\",\"null\"]},\"debtIssue\":{\"type\":[\"string\",\"null\"]},\"rootConcern\":{\"type\":\"string\"}}}}}}\n",
+  "violations": [],
+  "disposition": {
+    "stableId": "ct:96bcf329f9a9a2e2568c",
+    "sourceUrl": "https://github.com/dzackgarza/agent-memory/pull/82#discussion_r3523859178",
+    "disposition": "Rejected",
+    "claimDisposition": "false",
+    "suggestedRemediationDisposition": "policy-misaligned",
+    "preFilter": "Pre-filter: Gate 2 — suggests fallback / silent coercion (treat any non-zero `git remote get-url origin` result as 'no remote'); no independent supported concern remains (the locale case is unobserved here and already fails loudly, and the exit-code fragility claim is falsified) | no change",
+    "policyCodes": [
+      "POLICY.FAIL_OPEN",
+      "POLICY.NO_ERROR_DISCARD",
+      "POLICY.NO_HYPOTHETICAL_PATH",
+      "POLICY.NO_UNVERIFIED_CONVENTION_CLAIMS"
+    ],
+    "factualBasis": "The finding has three premises. (1) Exit code 2 is fragile across Git versions: unsupported. I reproduced it with git 2.43.0 in a fresh `git init` repo with no origin: `git remote get-url origin` prints `error: No such remote 'origin'` and exits 2. The git-remote documentation also states exit status 2 when the named remote is missing. The reviewer cites no version that differs. (2) The message is localized on non-English locales: true in Git upstream, because the string is marked for translation. It is not an observed or reachable failure on this single-user bespoke setup: LANG=en_US.UTF-8, LC_ALL and LANGUAGE are unset, the only installed locales are C, C.utf8, en_US.utf8 and POSIX, and there are zero /usr/share/locale/*/LC_MESSAGES/git.mo catalogs. Even if the message were localized, the current assertion fails loudly with git's stderr. It does not fail open. (3) Any failure can safely be treated as no remote: false. In init_project, an empty remote makes project_id_from_git_root fall back to the git-root directory name. Any git failure other than 'no such remote' would then silently scope the project memory to a wrong project ID. The assertion exists to stop exactly that path. The suggested change discards the error and returns a substitute value. Rejection keeps fail-loud behaviour. Literal compliance would create the silent wrong-project path that the fail-loud policies forbid. What would falsify this disposition: an observed run where git, with this project's environment, prints a localized or different message for a missing origin, or exits with a code other than 2.",
+    "evidenceAnchors": [
+      "src/agent_memory/operations.py:2289-2296 (git_remote_or_empty: exit 0 -> nonempty remote; else assert returncode == 2 and 'No such remote' in stderr, with stderr in the assertion message)",
+      "src/agent_memory/operations.py:509-514 (init_project: git_root_for, then git_remote_or_empty, then project_id_from_git_root)",
+      "src/agent_memory/operations.py:2311-2314 (project_id_from_git_root: an empty remote selects git_root.name as the project ID)",
+      "Local reproduction, git 2.43.0, fresh repo with no origin: stderr `error: No such remote 'origin'`, exit=2",
+      "Environment: LANG=en_US.UTF-8; `locale -a` = C, C.utf8, en_US.utf8, POSIX; 0 git.mo translation catalogs under /usr/share/locale",
+      "tests/test_cli_workflows.py:769 test_init_project_without_remote_or_project_id_uses_git_root_name (the no-origin path is covered)",
+      "/home/dzack/ai/opencode/skills/policy-index/references/policies.md:109 POLICY.FAIL_OPEN, :148 POLICY.NO_ERROR_DISCARD, :441 POLICY.NO_HYPOTHETICAL_PATH, :476 POLICY.NO_UNVERIFIED_CONVENTION_CLAIMS"
+    ],
+    "action": "no change",
+    "canonicalThread": null,
+    "supersedingCommit": null,
+    "debtIssue": null,
+    "rootConcern": "No defect. The code tells a missing origin remote apart from other git failures, and it fails loudly on the other failures. The suggested change would turn every git failure into the no-remote path. That path silently derives the project ID from the directory name. No change is made."
+  }
+}
