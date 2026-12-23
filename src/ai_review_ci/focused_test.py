@@ -117,7 +117,7 @@ def _prepared_interpreter() -> None:
     QC checkout's ``.venv``. A focused run never installs anything: an interpreter without
     the prepared dependencies hands over to the prepared one or stops with that command.
     """
-    if importlib.util.find_spec("opentelemetry.sdk") is not None:
+    if all(importlib.util.find_spec(package) is not None for package in ("opentelemetry", "opentelemetry.sdk")):
         return
     root = Path(__file__).resolve().parents[2]
     prepared = root / ".venv" / "bin" / "python"
