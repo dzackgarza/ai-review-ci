@@ -53,15 +53,33 @@ The global instructions say that a trivial task takes no run and no reviewer, an
 1. **Given** a repository with no workflow run, **When** the commit hook runs with `SPECKIT_TRIVIAL=1`, **Then** it succeeds.
 2. **Given** the same repository, **When** the commit hook runs with no declaration, **Then** it fails, and its output gives the declaration.
 
+### User Story 4 - A documentation-only change needs no check (Priority: P2)
+
+The global instructions say that a change to documentation only needs no verification. The shared commit and push hooks recognize such a change from its paths and run no check on it.
+
+**Why this priority**: Without it a one-line edit of a Markdown file runs the builds of the repository.
+
+**Independent Test**: In a repository with no run, stage only `.md` files and run the commit hook. It succeeds and does not run `just test-commit`. Stage a source file also and run it again. It fails. Run the push hook on outgoing commits that change only `.md` files. It does not run `just test-push`.
+
+**Acceptance Scenarios**:
+
+1. **Given** only staged `.md` files and no run, **When** the commit hook runs, **Then** it succeeds with no check.
+2. **Given** one staged file of another type, or a source file renamed to `.md`, **When** the commit hook runs, **Then** every check applies.
+3. **Given** outgoing commits to an existing remote branch that change only `.md` files, **When** the push hook runs, **Then** it succeeds with no check.
+4. **Given** one outgoing commit that changes another file, or a new remote branch, **When** the push hook runs, **Then** every check applies.
+
+---
+
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
 - **FR-001**: The shared commit hook MUST fail when the repository's working tree holds no workflow run with a status other than `completed` or `aborted`.
 - **FR-002**: On that failure the hook MUST print the reason, the command that starts or recovers a run, the declaration of FR-006, and the path of the workflow runbook.
-- **FR-003**: The hook MUST apply FR-001 in every repository where it runs, before the test that decides whether the syntax checks apply.
+- **FR-003**: The hook MUST apply FR-001 in every repository where it runs, except as FR-007 states, before the test that decides whether the syntax checks apply.
 - **FR-004**: The hook MUST pass FR-001 for a commit in the repository at `$HOME/ai` when every staged path is under `spec-kit/workflows/`.
 - **FR-006**: The hook MUST pass FR-001 when the environment of the commit holds `SPECKIT_TRIVIAL=1`.
+- **FR-007**: The commit and push hooks MUST run no check, FR-001 included, when every changed path is a `.md` file. A commit or push that a workflow run makes MUST still pass the native workflow guard, and Git LFS MUST still receive each push.
 - **FR-005**: The check MUST read the run state from the files of the working tree. It MUST NOT start the Spec Kit command-line program.
 
 ## Assumptions

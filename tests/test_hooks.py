@@ -66,6 +66,7 @@ def hook_source_repo(tmp_path: pathlib.Path) -> pathlib.Path:
     shutil.copy(ROOT / "scripts" / "hook-timing.py", repo / "scripts" / "hook-timing.py")
     shutil.copy(ROOT / "scripts" / "check_open_run.py", repo / "scripts" / "check_open_run.py")
     shutil.copy(ROOT / "scripts" / "check_stale_worktrees.py", repo / "scripts" / "check_stale_worktrees.py")
+    shutil.copy(ROOT / "scripts" / "check_docs_only.py", repo / "scripts" / "check_docs_only.py")
     shutil.copy(ROOT / "scripts" / "check_staged_comments.py", repo / "scripts" / "check_staged_comments.py")
     shutil.copy(ROOT / "pyproject.toml", repo / "pyproject.toml")
     shutil.copy(ROOT / "uv.lock", repo / "uv.lock")
@@ -774,3 +775,65 @@ def test_push_uses_actual_fork_destination(hook_source_repo: pathlib.Path, tmp_p
     assert result.returncode != 0, result.stdout + result.stderr
     assert "test-push" in result.stderr
     assert subprocess.run(["git", "--git-dir", str(destination), "show-ref", "--verify", "--quiet", "refs/heads/main"], env=env).returncode != 0
+
+
+def _commit_files(repo: pathlib.Path, *names: str) -> str:
+    for name in names:
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text(f"{name}\n")
+    subprocess.run(["git", "add", *names], cwd=repo, env=git_test_env(), check=True)
+    subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "candidate"], cwd=repo, env=git_test_env(), check=True)
+    return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, env=git_test_env(), text=True).strip()
+
+
+@pytest.mark.parametrize(("staged", "gated"), [(["TODO.md", "docs/guide.md"], False), (["TODO.md", "module.rs"], True), ([], True)])
+def test_pre_commit_skips_every_check_only_for_a_documentation_only_commit(hook_source_repo: pathlib.Path, tmp_path: pathlib.Path, staged: list[str], gated: bool) -> None:
+    downstream = _init_repo(tmp_path / "downstream", "test-commit", "@echo gate-ran")
+    for name in staged:
+        (downstream / name).parent.mkdir(parents=True, exist_ok=True)
+        (downstream / name).write_text("text\n")
+        subprocess.run(["git", "add", name], cwd=downstream, env=git_test_env(), check=True)
+
+    undeclared = _run_pre_commit(hook_source_repo, downstream)
+    declared = _run_pre_commit(hook_source_repo, downstream, SPECKIT_TRIVIAL="1")
+
+    assert undeclared.returncode == int(gated), undeclared.stdout + undeclared.stderr
+    assert declared.returncode == 0, declared.stdout + declared.stderr
+    assert ("gate-ran" in declared.stdout) == gated
+
+
+def test_pre_commit_gates_source_renamed_to_documentation(hook_source_repo: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    downstream = _init_repo(tmp_path / "downstream", "test-commit", "@echo gate-ran")
+    _commit_files(downstream, "module.rs")
+    subprocess.run(["git", "mv", "module.rs", "module.md"], cwd=downstream, env=git_test_env(), check=True)
+
+    result = _run_pre_commit(hook_source_repo, downstream, SPECKIT_TRIVIAL="1")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "gate-ran" in result.stdout
+
+
+@pytest.mark.parametrize(("outgoing", "gated"), [([["TODO.md"], ["docs/guide.md"]], False), ([["TODO.md"], ["module.rs"]], True)])
+def test_pre_push_skips_qc_only_for_documentation_only_commits(hook_source_repo: pathlib.Path, tmp_path: pathlib.Path, outgoing: list[list[str]], gated: bool) -> None:
+    downstream = _init_repo(tmp_path / "dzackgarza" / "downstream", "test-push", "@echo gate-ran")
+    published = _commit_files(downstream, "base.rs")
+    for names in outgoing:
+        head = _commit_files(downstream, *names)
+
+    def push(old: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            hook_command(hook_source_repo / "repo-hooks" / "pre-push", downstream),
+            cwd=downstream,
+            input=f"refs/heads/main {head} refs/heads/main {old}\n",
+            env=git_test_env(),
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+
+    update = push(published)
+    new_branch = push("0" * 40)
+
+    assert update.returncode == 0, update.stdout + update.stderr
+    assert ("gate-ran" in update.stdout) == gated
+    assert "gate-ran" in new_branch.stdout, new_branch.stdout + new_branch.stderr
