@@ -47,7 +47,7 @@ def project(tmp_path: Path) -> Path:
         ("Demo/Base.lean", "def base (n : Nat) : Nat := n + 1\n\ndef first (n m : Nat) : Nat := n\n", "Demo/Base.lean:3: linter.unusedVariables"),
         ("Demo/Base.lean", "def base (n : Nat) : Nat := n + 1\n\ntheorem hard : 1 = 2 := by sorry\n", "Demo/Base.lean:3: sorry"),
         ("Demo/New.lean", "import Demo.Absent\n", "bad import 'Demo.Absent'"),
-        ("scripts/Report.lean", 'def main : IO Unit := IO.println (1 : String)\n', "scripts/Report.lean:1: error"),
+        ("scripts/Report.lean", "def main : IO Unit := IO.println (1 : String)\n", "scripts/Report.lean:1: error"),
     ],
 )
 def test_commit_refuses_an_introduced_lean_defect(project: Path, name: str, source: str, expected: str) -> None:
@@ -257,8 +257,8 @@ def test_package_in_a_subdirectory(tmp_path: Path) -> None:
 def test_style_finding_is_advice(project: Path) -> None:
     linter = (
         "import Lean\nopen Lean Elab Command\n\n"
-        "register_option linter.style.demo : Bool := { defValue := true, descr := \"\" }\n\n"
-        "initialize addLinter { run := fun stx => Linter.logLint linter.style.demo stx \"style\" }\n"
+        'register_option linter.style.demo : Bool := { defValue := true, descr := "" }\n\n'
+        'initialize addLinter { run := fun stx => Linter.logLint linter.style.demo stx "style" }\n'
     )
     commit(project, {"Demo/Style.lean": linter})
     put(project, {"Demo/User.lean": "import Demo.Style\n\ndef user : Nat := 1\n"})

@@ -213,8 +213,8 @@ def read_messages(output: str, tree: Path, package: str) -> list[Finding]:
     for line in output.splitlines():
         if match := BUILD_MESSAGE.match(line) or FILE_MESSAGE.match(line):
             body = [match["text"]]
-            path = Path(os.path.normpath(tree / package / match["path"]))
-            relative = path.relative_to(tree).as_posix() if path.is_relative_to(tree) else ""
+            source = Path(os.path.normpath(tree / package / match["path"]))
+            relative = source.relative_to(tree).as_posix() if source.is_relative_to(tree) else ""
             if relative and not relative.startswith(".lake/") and "/.lake/" not in relative:
                 found.append((match["level"], relative, int(match["line"] or 0), body))
         elif MESSAGE_END.match(line):
