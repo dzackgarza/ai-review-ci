@@ -87,7 +87,7 @@ if [[ "$mode" == sage-docker-update ]]; then
         active=$("${runtime[@]}" inspect --format '{{index .Config.Labels "sage.config"}}' "$container")
         old_image=$("${runtime[@]}" inspect --format '{{index .Config.Labels "sage.image"}}' "$container")
     fi
-    release=$(python3 "$(dirname "$(realpath "$0")")/sage-cloud.py" "$old_image")
+    release=$(uv run --script "$(dirname "$(realpath "$0")")/sage-cloud.py" "$old_image")
     read -r image revision <<< "$release"
     previous=$(git -C "$tree" rev-parse HEAD)
     metadata="$state/environments/${image##*@sha256:}"

@@ -55,7 +55,7 @@ The launcher currently binds these paths relative to `~/.local/share/docker/volu
 | `sage-repos/_data` | `/repos` |
 | `sage-julia/_data` | Writable depot `/julia`, ahead of `/opt/julia-depot` |
 
-The host owner installs containerd, nerdctl, CNI plugins, Tini at `/usr/bin/docker-init`, SOCI, Zot, Skopeo, Python 3.14, rclone, curl, Git and trash-cli. Register the [SOCI proxy](https://github.com/awslabs/soci-snapshotter/blob/v0.16.1/docs/getting-started.md) with system containerd. Enable remote snapshot annotations. Keep the other containers on their existing storage drivers.
+The host owner installs containerd, nerdctl, CNI plugins, Tini at `/usr/bin/docker-init`, SOCI, Zot, Skopeo, uv, rclone, curl, Git and trash-cli. uv runs the publisher on the Python 3.14 that its script metadata declares. Register the [SOCI proxy](https://github.com/awslabs/soci-snapshotter/blob/v0.16.1/docs/getting-started.md) with system containerd. Enable remote snapshot annotations. Keep the other containers on their existing storage drivers.
 
 Set these values in `/etc/soci-snapshotter-grpc/config.toml`. Put the mount timeout before the first table. Resolving a cold layer during restart can exceed the default 30 seconds.
 

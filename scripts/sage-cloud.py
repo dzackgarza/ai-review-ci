@@ -1,3 +1,6 @@
+# /// script
+# requires-python = ">=3.14"
+# ///
 import gzip
 import hashlib
 import json
