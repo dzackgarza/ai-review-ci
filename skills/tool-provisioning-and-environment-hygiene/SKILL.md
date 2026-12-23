@@ -1,16 +1,27 @@
 ---
 name: tool-provisioning-and-environment-hygiene
-description: "Use when installing a tool or dependency: uvx, bunx, uv add, uv tool install, or an OS package manager."
+description: "Use when a tool, dependency, bundled repository or configuration is missing, stale or unusable, or when installing through a package manager."
 ---
 
 # Tool Provisioning and Environment Hygiene
 
 ## Core Policy
 
+### Mathematical work: missing capabilities are container defects
+
+The research container is the complete, reproducible working environment for mathematical research, formalization, computation, and mathematical writing. **Whenever a mathematical worker needs a tool, package, library, repository, configuration, or other environment capability to perform its assigned mathematical work and cannot use it, this is a defect of the research container.** This holds whether the capability was never included, is stale, or is present but inaccessible. Its absence from the current image inventory is not a reason to install it separately. The canonical owner is the [Sage research image and installer](https://github.com/dzackgarza/sage/blob/develop/docker/SAGE-ENVIRONMENT.md). Consumers, including OpenMath, use that installation procedure rather than implementing their own. The mathematical artifacts being authored and their genuine project-specific inputs remain owned by their respective projects; the tools and environment needed to produce, check, and publish them belong to the research container.
+
+Inspect the installed image identity, image contents and how the failing command resolves its required capability. If the image lacks it, correct the image's canonical provisioning. If the image contains it but an ordinary worker cannot use it, correct the canonical installation, including required mounts, links, paths, environment variables, launchers and configuration. The installer must make the complete research environment available on fresh setup and update. Resolve the container defect at its owner, install the corrected environment through its standard procedure, and verify the original failing mathematical consumer command under the normal worker identity and environment, including its normal build and Git hooks when applicable. A passing command in a manually constructed environment does not establish that installation works.
+
+For example, if a document build cannot find macros from `pandoc-config`, determine whether the image's checkout lacks them or its ordinary `~/.pandoc` resolution fails to reach that checkout, then repair the corresponding image or installer defect. Do not download or distribute another preamble, override `HOME` for the build, or add a project-specific provisioning mechanism to compensate. The same rule applies to every capability required to do mathematical work, including a newly discovered tool or dependency. Neither a private installation nor an ephemeral runner resolves a research-container defect. Keep independent ready mathematical work moving while repairing the defect; resume the affected work when the original operation succeeds.
+
+### Provisioning tiers
+
 Use the right provisioning mechanism for the intended lifetime:
 
 | Scope | Mechanism | Example |
 | --- | --- | --- |
+| Any environment capability required to do mathematical work | Canonical research image and host installation | Sage image provisioning and the documented host integration |
 | Generic tool / QC tool / inspection tool | Ephemeral runner, usually from global QC | `uvx`, `npx -y`, `bunx`; see [[quality-control/SKILL|quality-control]] |
 | Python CLI one-off | Ephemeral runner | `uvx`, `uvx --from package` |
 | Project dependency (repo-owned runtime/build/plugin/domain-test only) | Project package manager | `uv add`, `npm install --save-dev`, `bun add --dev` |
@@ -44,6 +55,7 @@ Only reach for the OS package manager when the task requires it and the user has
 ## If a Dependency Is Missing
 
 Stop.
+For mathematical work, apply the container-defect rule above before considering any generic provisioning tier. Establish whether the image is missing the capability or its installation fails to expose it, and fix that defect at its owner.
 Do not write fallback code.
 Do not substitute a worse tool.
 Do not skip the dependency and reimplement it.
