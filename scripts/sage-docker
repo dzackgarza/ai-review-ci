@@ -26,14 +26,15 @@ jupyter_port=8888
 
 mode=${0##*/}
 if [[ -n ${SAGE_DOCKER_CONTAINER:-} ]]; then
-    inner_path=
-    while IFS= read -r -d : entry; do
-        if [[ -n $entry && $entry != "$link_dir" ]]; then
-            inner_path+="$entry:"
+    export PATH=$caller_path
+    IFS=: read -r -a container_dirs <<< "$container_path"
+    for entry in "${container_dirs[@]}"; do
+        if [[ -f "$entry/$mode" && -x "$entry/$mode" ]]; then
+            exec "$entry/$mode" "$@"
         fi
-    done <<< "$caller_path:"
-    export PATH=${inner_path%:}
-    exec "$mode" "$@"
+    done
+    printf 'The container has no %s\n' "$mode" >&2
+    exit 127
 fi
 document_tools=(
     pandoc pandoc-crossref quarto latexrun latexmk latexpand biber bibtex
