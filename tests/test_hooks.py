@@ -250,7 +250,10 @@ def test_pre_commit_preserves_pathspec_temporary_index(hook_source_repo: pathlib
 
 
 def hook_command(hook: pathlib.Path, repo: pathlib.Path) -> list[str]:
-    return [str(hook), str(repo), str(repo)] if hook.name == "pre-push" else [str(hook)]
+    if hook.name != "pre-push":
+        return [str(hook)]
+    origin = subprocess.run(["git", "config", "--get", "remote.origin.url"], cwd=repo, env=git_test_env(), text=True, capture_output=True, check=False).stdout.strip()
+    return [str(hook), str(repo), origin or f"https://github.com/dzackgarza/{repo.name}.git"]
 
 
 def delegating_justfile(hook_source_repo: pathlib.Path) -> str:
