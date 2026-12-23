@@ -77,3 +77,13 @@ def test_update_runs_the_container_on_the_resolved_release(tmp_path: Path) -> No
     assert git("rev-parse", "HEAD", cwd=sage.tree) == sage.revisions[1]
     assert (sage.home / "gitclones" / "sage").readlink() == sage.tree
     assert (sage.home / "gitclones" / "example").readlink() == sage.tree.parent.parent / "sage-repos" / "_data" / "example"
+
+
+def test_update_links_the_pandoc_data_directory_of_the_caller_into_the_container_home(tmp_path: Path) -> None:
+    sage = SageHome(tmp_path, {})
+
+    result = sage.update()
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    link = sage.home / ".local" / "state" / "sage-cloud" / "home" / ".pandoc"
+    assert link.readlink() == sage.home / ".pandoc"
