@@ -70,7 +70,8 @@ Local syntax parsers cover Python, Sage, JSON and TOML. Sage requires the prepar
 Sage runtime when a changed Sage blob needs parsing. Files that no check examines,
 such as Rust source, are reported as not checked. One gate has a budget of 60
 seconds. A check that does not finish is printed as `No result` and does not block;
-it is not evidence. No local result claims that types or the full suite pass.
+it is not evidence. A line that starts with `advice:` names a policy finding that the
+change introduces; it does not block, but correct it when the policy applies. No local result claims that types or the full suite pass.
 The tests run through the repository's `test-file` recipe; a repository without that
 recipe gets `No result` for them.
 

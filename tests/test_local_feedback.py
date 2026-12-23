@@ -41,7 +41,6 @@ def gate(repo: Path, command: list[str]) -> tuple[int, str]:
     [
         ("total.py", "def total(items):\n    return sum(itms)\n", "F821"),
         ("load.py", "def load(path):\n    try:\n        return open(path)\n    except Exception:\n        pass\n", "S110"),
-        ("mode.py", "def render(text, plain: bool):\n    return text\n", "no-boolean-param"),
         ("view.ts", "export const x: =\n", "parse"),
         ("limit.ts", "const limit = 1;\nlimit = 2;\nexport { limit };\n", "noConstAssign"),
     ],
@@ -53,6 +52,31 @@ def test_commit_refuses_an_introduced_defect(tmp_path: Path, name: str, source: 
     assert status == 1, output
     assert code in output
     assert name in output
+
+
+def test_commit_accepts_correct_script_code(tmp_path: Path) -> None:
+    git(tmp_path, "init", "-q")
+    put(tmp_path, {
+        "app.ts": "import { defineConfig } from 'electron-vite';\nimport { size } from './size';\n"
+        "chrome.runtime.connect();\nBun.serve({ fetch: () => new Response(String(size)) });\nexport default defineConfig({});\n",
+        "grammar.js": "module.exports = grammar({ name: 'x', rules: { a: ($) => prec(1, $.b) } });\n",
+        "a.test.ts": "import { test } from 'bun:test';\nconst name = 'x';\ntest.describe(name, () => { for (const i of [1]) test(name + i, () => {}); });\n",
+    })
+    status, output = gate(tmp_path, LOCAL_COMMIT)
+    assert status == 0, output
+    assert "0 defect(s)" in output
+
+
+def test_commit_prints_policy_advice_and_does_not_block(tmp_path: Path) -> None:
+    git(tmp_path, "init", "-q")
+    put(tmp_path, {
+        "mode.py": "def render(text, plain: bool):\n    return text\n",
+        "serve.py": "def serve(job):\n    try:\n        return job()\n    except Exception as error:\n        return str(error)\n",
+    })
+    status, output = gate(tmp_path, LOCAL_COMMIT)
+    assert status == 0, output
+    assert "advice: mode.py:1: no-boolean-param" in output
+    assert "advice: serve.py:4: BLE001" in output
 
 
 def test_commit_accepts_correct_code_without_types_or_formatting(tmp_path: Path) -> None:

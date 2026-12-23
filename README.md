@@ -212,7 +212,7 @@ The log lives under `.git/`, so Git never tracks it.
 The tiers are:
 
 - test-commit and test-push: the fast feedback loop, on the staged files and on the outgoing commits. Any reasonable check that fits the time budget and guides the work may run there (constitution R5).
-  Both parse Python, Sage, JSON and TOML files, then run Ruff (undefined names, invalid calls, swallowed exceptions), the ast-grep house rules, and Biome's correctness rules for TypeScript and JavaScript. They report only the findings that the change introduces; older findings in a changed file do not block.
+  Both parse Python, Sage, JSON and TOML files, then run Ruff (undefined names, invalid calls, swallowed exceptions), the ast-grep house rules, and Biome's correctness rules for TypeScript and JavaScript. They report only the findings that the change introduces; older findings in a changed file do not block. Findings of the ast-grep house rules and broad exception handlers are printed as `advice` and do not block, because CI also reports them as debt.
   test-push then elaborates changed Lean files in a prepared Lake build and runs, through the repository's `test-file` recipe, the changed test files and the test files that import or name a changed source file. A push that changes only tests may contain a failing test, because it reproduces a defect.
   The budget is 60 seconds for all checks of one gate (`AI_REVIEW_CI_LOCAL_BUDGET` sets another number of seconds). A check that does not finish is printed as `No result` and does not block.
   This repository's own test-commit also runs test-host-boundary when a staged file is one that the host-boundary tests guard (see AGENTS.md "Hook and CI boundaries").

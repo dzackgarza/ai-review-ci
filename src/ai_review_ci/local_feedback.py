@@ -25,7 +25,15 @@ PYTHON = (".py", ".pyi")
 SCRIPT = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts")
 TESTED = (*PYTHON, *SCRIPT, ".sage", ".just", ".sh")
 RUFF_RULES = "F,PLE,BLE001,B006,B023,S110,S112"
-RUFF_IGNORED = "F401,F403,F405"
+RUFF_IGNORED = "F401,F403,F405,F541"
+BIOME_RULES = (
+    "correctness/noConstAssign", "correctness/noGlobalObjectCalls", "correctness/noInvalidBuiltinInstantiation",
+    "correctness/noInvalidConstructorSuper", "correctness/noInvalidUseBeforeDeclaration", "correctness/noSelfAssign",
+    "correctness/noSetterReturn", "correctness/noUnreachable", "correctness/noUnreachableSuper", "correctness/noUnsafeFinally",
+    "correctness/noUnsafeOptionalChaining", "correctness/useIsNan", "correctness/useValidTypeof",
+    "suspicious/noDuplicateObjectKeys", "suspicious/noDuplicateParameters", "suspicious/noFunctionAssign",
+)
+ADVICE = ("BLE001", "no-")
 NO_RESULT = {5, 75, 124, 127}
 GITHUB_ERROR = re.compile(r"^::error title=(?P<code>[^,]*),file=(?P<file>[^,]*),line=(?P<line>\d+),[^:]*::(?P<message>.*)$", re.MULTILINE)
 TEST_NAME = re.compile(r"(^test_.*\.py|_test\.py|\.(test|spec)\.[cm]?[jt]sx?)$")
@@ -116,7 +124,7 @@ def linters() -> list[Linter]:
             "npx", "-y", "--package", "@ast-grep/cli", "ast-grep", "scan", "--config", rules, "--json=stream", "base", "new",
         ], ast_grep_findings),
         Linter(SCRIPT, [
-            "bun", "x", "--package", "@biomejs/biome@2.6.4", "biome", "lint", "--only=correctness", "--reporter=github",
+            "bun", "x", "--package", "@biomejs/biome@2.6.4", "biome", "lint", *(f"--only={rule}" for rule in BIOME_RULES), "--reporter=github",
             "--max-diagnostics=none", "--colors=off", "--no-errors-on-unmatched", "base", "new",
         ], biome_findings),
     ]
@@ -146,7 +154,10 @@ def introduced(findings: Iterable[Finding], tree: Path) -> list[Finding]:
 
 
 def lint(changes: list[Change], read: Callable[[str, str], bytes | None], deadline: float) -> int:
-    """Print the introduced findings; return their number plus the number of failed tools."""
+    """Print the introduced findings; return the number of defects plus the number of failed tools.
+
+    Findings of the rules that CI reports as debt are advice: they are printed and do not block.
+    """
     selected = [change for change in changes if change.path.endswith((*PYTHON, *SCRIPT)) and not excluded(change.path)]
     active = [linter for linter in linters() if any(change.path.endswith(linter.suffixes) for change in selected)]
     if not active:
@@ -184,8 +195,9 @@ def lint(changes: list[Change], read: Callable[[str, str], bytes | None], deadli
     for failure in failures:
         print(f"ERROR: check unavailable: {failure}", file=sys.stderr)
     for item in findings:
-        print(f"{item.path}:{item.line}: {item.code}: {item.message}", file=sys.stderr)
-    return len(findings) + len(failures)
+        label = "advice: " if item.code.startswith(ADVICE) else ""
+        print(f"{label}{item.path}:{item.line}: {item.code}: {item.message}", file=sys.stderr)
+    return sum(not item.code.startswith(ADVICE) for item in findings) + len(failures)
 
 
 def is_test(path: str) -> bool:
