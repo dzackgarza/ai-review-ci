@@ -1,5 +1,8 @@
-#!/usr/bin/env bash
+#!/bin/bash
 set -euo pipefail
+
+caller_path=${PATH:-}
+export PATH="$caller_path:/usr/local/bin:/usr/bin:/bin"
 
 container=sage-research
 sage_bin=/sage/.venv/bin
@@ -22,6 +25,16 @@ julia_depot=/julia:/opt/julia-depot:
 jupyter_port=8888
 
 mode=${0##*/}
+if [[ -n ${SAGE_DOCKER_CONTAINER:-} ]]; then
+    inner_path=
+    while IFS= read -r -d : entry; do
+        if [[ -n $entry && $entry != "$link_dir" ]]; then
+            inner_path+="$entry:"
+        fi
+    done <<< "$caller_path:"
+    export PATH=${inner_path%:}
+    exec "$mode" "$@"
+fi
 document_tools=(
     pandoc pandoc-crossref quarto latexrun latexmk latexpand biber bibtex
     latex pdflatex xelatex lualatex pdftex xetex luatex texlua kpsewhich
@@ -195,11 +208,20 @@ if [[ $("${runtime[@]}" inspect --format '{{.State.Running}}' "$container") != t
     exit 1
 fi
 
-env_args=(-e PYTHONNOUSERSITE=1 -e "PATH=$container_path" -e "JULIA_DEPOT_PATH=$julia_depot")
+tool_path=$container_path
+env_args=(-e PYTHONNOUSERSITE=1 -e SAGE_DOCKER_CONTAINER=1 -e "JULIA_DEPOT_PATH=$julia_depot")
 forwarded=(PYTHONPATH MYPYPATH TMPDIR SAGE_STARTUP_FILE SAGE_CATEGORIES_GAP_PACKAGE_DIR RESEARCH_EXPERIMENTS RESEARCH_ARCHIVES RESEARCH_SOURCE)
 if [[ " ${document_tools[*]} " == *" $mode "* ]]; then
-    mapfile -t forwarded < <(compgen -e | grep -vxE 'PATH|HOME|JULIA_DEPOT_PATH|PYTHONNOUSERSITE|PWD|OLDPWD|SHLVL|_|HOSTNAME|USER|LOGNAME|SHELL|DOCKER_HOST|LANG|LANGUAGE|LC_.*')
+    caller_entries=
+    while IFS= read -r -d : entry; do
+        if [[ -n $entry && ":$container_path:$caller_entries" != *":$entry:"* ]]; then
+            caller_entries+="$entry:"
+        fi
+    done <<< "$caller_path:"
+    tool_path=$caller_entries$container_path
+    mapfile -t forwarded < <(compgen -e | grep -vxE 'PATH|HOME|SAGE_DOCKER_CONTAINER|JULIA_DEPOT_PATH|PYTHONNOUSERSITE|PWD|OLDPWD|SHLVL|_|HOSTNAME|USER|LOGNAME|SHELL|DOCKER_HOST|LANG|LANGUAGE|LC_.*')
 fi
+env_args+=(-e "PATH=$tool_path")
 for name in "${forwarded[@]}"; do
     if [[ -v $name ]]; then
         env_args+=(-e "$name=${!name}")
