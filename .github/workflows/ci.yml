@@ -13,6 +13,7 @@ jobs:
     with:
       tier: test-ci
       profile: python
+      enforcement: correctness
   opencode-boundary:
     runs-on: ubuntu-latest
     permissions:

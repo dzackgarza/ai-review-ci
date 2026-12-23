@@ -4,9 +4,11 @@ import json
 import urllib.request
 import uuid
 
+import pytest
 import websocket
 
 
+pytestmark = pytest.mark.host_boundary
 SERVER = "127.0.0.1:8888"
 
 

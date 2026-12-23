@@ -6,8 +6,14 @@ import subprocess
 import tempfile
 import uuid
 
+import pytest
 
+from tests import sage_runtime
+
+
+pytestmark = pytest.mark.host_boundary
 ROOT = Path(__file__).resolve().parents[1]
+RUNNING = {"sage-research": {"running": "true"}}
 
 
 def test_pandoc_lua_filter_loads_module_from_caller_lua_path() -> None:
@@ -54,51 +60,47 @@ def test_lualatex_compiles_under_host_locale() -> None:
         assert (work / "t.pdf").read_bytes().startswith(b"%PDF-")
 
 
-def test_launcher_reaches_docker_through_xdg_runtime_dir(tmp_path: Path) -> None:
-    home = tmp_path / "home"
-    (home / "bin").mkdir(parents=True)
-    record = tmp_path / "docker-hosts"
-    docker = home / "bin" / "docker"
-    docker.write_text(
-        "#!/bin/sh\n"
-        f'printf "%s\\n" "$DOCKER_HOST" >> {record}\n'
-        'if [ "$1" = inspect ]; then echo true; fi\n'
-    )
-    docker.chmod(0o755)
+def _fake_pandoc(bin_dir: Path) -> None:
+    pandoc = bin_dir / "pandoc"
+    pandoc.write_text('#!/bin/sh\nprintf "%s|%s|%s\\n" "$*" "$LUA_PATH" "${HOME:-unset}"\n')
+    pandoc.chmod(0o755)
+
+
+def test_launcher_forwards_the_callers_exported_environment_to_the_document_tool(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    state = sage_runtime.install(bin_dir, tmp_path / "runtime", RUNNING)
+    _fake_pandoc(bin_dir)
     pandoc = tmp_path / "pandoc"
     pandoc.symlink_to(ROOT / "scripts" / "sage-docker")
-    runtime = tmp_path / "runtime"
 
     result = subprocess.run(
-        [str(pandoc), "--version"], cwd=tmp_path, text=True, capture_output=True,
-        check=False, timeout=60, env=dict(os.environ, HOME=str(home), XDG_RUNTIME_DIR=str(runtime)),
+        [str(pandoc), "--version"], cwd=tmp_path, text=True, capture_output=True, check=False, timeout=60,
+        env=dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", LUA_PATH="/caller/?.lua;;"),
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert set(record.read_text().splitlines()) == {f"unix://{runtime}/docker.sock"}
+    assert result.stdout == "--version|/caller/?.lua;;|unset\n"
+    run = next(call for call in sage_runtime.calls(state) if "setsid" in call)
+    assert "PATH=/sage/.venv/bin:/opt/elan/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" in run
+    assert not [entry for entry in run if entry.startswith("HOME=")]
 
 
-def test_installed_link_finds_docker_in_its_own_home(tmp_path: Path) -> None:
+def test_installed_link_runs_the_tool_in_the_sage_namespace_container(tmp_path: Path) -> None:
     home = tmp_path / "home"
-    (home / "bin").mkdir(parents=True)
+    bin_dir = tmp_path / "bin"
+    state = sage_runtime.install(bin_dir, tmp_path / "runtime", RUNNING)
+    _fake_pandoc(bin_dir)
     (home / ".local" / "bin").mkdir(parents=True)
-    record = tmp_path / "docker-calls"
-    docker = home / "bin" / "docker"
-    docker.write_text(
-        "#!/bin/sh\n"
-        f'printf "%s\\n" "$1" >> {record}\n'
-        'if [ "$1" = inspect ]; then echo true; fi\n'
-    )
-    docker.chmod(0o755)
     pandoc = home / ".local" / "bin" / "pandoc"
     pandoc.symlink_to(ROOT / "scripts" / "sage-docker")
     other_home = tmp_path / "other-home"
     other_home.mkdir()
 
     result = subprocess.run(
-        [str(pandoc), "--version"], cwd=tmp_path, text=True, capture_output=True,
-        check=False, timeout=60, env=dict(os.environ, HOME=str(other_home)),
+        [str(pandoc), "--version"], cwd=tmp_path, text=True, capture_output=True, check=False, timeout=60,
+        env=dict(os.environ, HOME=str(other_home), PATH=f"{bin_dir}:{os.environ['PATH']}"),
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert record.read_text().splitlines() == ["inspect", "exec", "exec"]
+    assert [call[0] for call in sage_runtime.calls(state)] == ["inspect", "exec", "exec"]
+    assert sage_runtime.calls(state)[0] == ["inspect", "--format", "{{.State.Running}}", "sage-research"]

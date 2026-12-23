@@ -22,6 +22,8 @@ def git_test_env(**updates: str) -> dict[str, str]:
     env = os.environ.copy()
     for key in GIT_HOOK_ENV_KEYS:
         env.pop(key, None)
+    for key in [key for key in env if key.startswith("SPECKIT_")]:
+        del env[key]
     env.update(GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
     env.update(updates)
     return env
@@ -249,7 +251,12 @@ def test_pre_commit_preserves_pathspec_temporary_index(hook_source_repo: pathlib
 
 
 def hook_command(hook: pathlib.Path, repo: pathlib.Path) -> list[str]:
-    return [str(hook), str(repo), str(repo)] if hook.name == "pre-push" else [str(hook)]
+    if hook.name != "pre-push":
+        return [str(hook)]
+    origin = subprocess.run(["git", "remote", "get-url", "origin"], cwd=repo, env=git_test_env(), text=True, capture_output=True, check=False)
+    if origin.returncode == 0:
+        return [str(hook), "origin", origin.stdout.strip()]
+    return [str(hook), str(repo), str(repo)]
 
 
 def delegating_justfile(hook_source_repo: pathlib.Path) -> str:
@@ -332,13 +339,16 @@ def test_commit_failure_recommends_reasoning_skills(
     hook_source_repo: pathlib.Path, tmp_path: pathlib.Path, delegated: bool
 ) -> None:
     gated = _init_downstream(tmp_path / "gated", "test-commit", '@printf "caller diagnostic\\n"; printf "explanation without location\\n" >&2; exit 17')
+    home = tmp_path / "home"
+    (home / "ai" / "hooks").mkdir(parents=True)
+    (home / "ai" / "hooks" / "pre-commit-failed.md").write_text("Load systematic-debugging and known-solution-first before the next edit.\n")
     if delegated:
         central = hook_source_repo / "justfiles" / "qc-tooling.just"
         central.write_text((gated / "justfile").read_text())
         (gated / "justfile").write_text(f"test-commit:\n    @just -f {central} -d . test-commit\n")
     result = subprocess.run(
         [str(hook_source_repo / "repo-hooks/pre-commit")],
-        cwd=gated, env=git_test_env(), text=True, capture_output=True,
+        cwd=gated, env=git_test_env(HOME=str(home)), text=True, capture_output=True,
     )
     assert result.returncode == 1, result.stdout + result.stderr
     assert "caller diagnostic" in result.stdout
@@ -348,7 +358,7 @@ def test_commit_failure_recommends_reasoning_skills(
     (gated / "justfile").write_text("test-commit:\n    @true\n")
     passed = subprocess.run(
         [str(hook_source_repo / "repo-hooks/pre-commit")],
-        cwd=gated, env=git_test_env(), text=True, capture_output=True,
+        cwd=gated, env=git_test_env(HOME=str(home)), text=True, capture_output=True,
     )
     assert passed.returncode == 0, passed.stdout + passed.stderr
     assert "systematic-debugging" not in passed.stderr
@@ -747,6 +757,7 @@ def test_pre_commit_needs_no_run_for_an_edit_of_the_workflow_definitions(hook_so
     assert with_another_file.returncode == 1, with_another_file.stdout + with_another_file.stderr
 
 
+@pytest.mark.host_boundary
 def test_intake_only_workflow_cannot_authorize_commit(hook_source_repo: pathlib.Path, tmp_path: pathlib.Path) -> None:
     repo = _init_repo(tmp_path / "intake-only", "test-commit", "@true", remote="https://github.com/dzackgarza/chat-on-steroids.git")
     workflow = pathlib.Path.home() / "ai/spec-kit/workflows/owner-sdd.yml"

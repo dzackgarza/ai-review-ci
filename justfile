@@ -43,10 +43,21 @@ test-file file test_case="":
 _prepare-test:
     uv sync --locked --project "{{repo}}"
 
-[doc("Commit gate: supported staged-source syntax; no behavioral tests.")]
+[doc("Commit gate: supported staged-source syntax; the host-boundary tests when a staged file is one that they guard.")]
 [private]
+[script("bash")]
 test-commit:
+    set -euo pipefail
     just -f {{repo}}/justfiles/qc-tooling.just -d . test-commit
+    guarded=$(printf '%s\n' scripts/sage-docker scripts/sage-cloud.py scripts/check_open_run.py repo-hooks/pre-commit; git grep -l 'pytest.mark.host_boundary' -- tests || true)
+    if git diff --cached --name-only | grep -qxF "$guarded"; then
+        just -f {{repo}}/justfile -d . test-host-boundary
+    fi
+
+[doc("Host-boundary gate: run the tests of this host's Sage launchers and host tools, which CI runners cannot provide.")]
+[private]
+test-host-boundary:
+    "{{repo}}/.venv/bin/python" -m pytest -q -m host_boundary
 
 [doc("Push gate: supported outgoing committed-source syntax; CI owns suites.")]
 [private]

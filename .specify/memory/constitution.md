@@ -67,7 +67,13 @@ not evidence [CT].
 `test-commit` checks staged supported-source syntax and the staged comment
 rule; `test-push` checks outgoing committed syntax; neither installs
 dependencies or runs suites, type checks, formatters, complexity, performance
-or slop checks. The pre-commit hook first requires an open Spec Kit run unless
+or slop checks. One exception, in this repository's own `test-commit` only: when
+a staged path is `scripts/sage-docker`, `scripts/sage-cloud.py`,
+`scripts/check_open_run.py`, `repo-hooks/pre-commit` or a test file with the
+`host_boundary` marker, it runs `test-host-boundary`, because those tests need
+this host's tools and no CI runner has them; the workflow's commit at a task
+boundary runs that task's acceptance [AG, AGENTS.global "Git delivery"]. The
+pre-commit hook first requires an open Spec Kit run unless
 `SPECKIT_TRIVIAL=1` declares a trivial task [S1]. `test-ci` runs full suites
 and independent checks, blocks on correctness and retains quality debt;
 `ambient` reports whole-tree debt on a schedule [AG, RM]. Every hook run
@@ -132,4 +138,4 @@ is removed or reversed, MINOR when one is added or materially expanded, PATCH
 for clarifications. A change to R3 or R4 is itself a relaxation and is the
 owner's decision.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-12 | **Last Amended**: 2026-12-12
+**Version**: 1.1.0 | **Ratified**: 2026-12-12 | **Last Amended**: 2026-12-23

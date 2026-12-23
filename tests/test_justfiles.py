@@ -5851,3 +5851,29 @@ def test_vibecheck_still_blocks_g04_bare_eval(tmp_path: pathlib.Path) -> None:
     output = result.stdout + result.stderr
     assert result.returncode != 0, output
     assert "eval() with variable" in output
+
+
+def test_commit_gate_runs_the_host_boundary_tests_only_for_a_staged_file_that_they_guard(tmp_path: pathlib.Path) -> None:
+    repo = tmp_path / "repo"
+    (repo / "justfiles").mkdir(parents=True)
+    (repo / "scripts").mkdir()
+    (repo / ".venv" / "bin").mkdir(parents=True)
+    shutil.copy(ROOT / "justfile", repo / "justfile")
+    (repo / "justfiles" / "qc-tooling.just").write_text("test-commit:\n    @echo syntax-ran\n")
+    python = repo / ".venv" / "bin" / "python"
+    python.write_text('#!/bin/sh\necho "host-boundary-ran $*"\n')
+    python.chmod(0o755)
+    subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+    (repo / "README.md").write_text("readme\n")
+    (repo / "scripts" / "sage-docker").write_text("#!/bin/sh\n")
+
+    subprocess.run(["git", "add", "README.md"], cwd=repo, check=True)
+    unrelated = subprocess.run(["just", "test-commit"], cwd=repo, text=True, capture_output=True, check=False)
+    subprocess.run(["git", "add", "scripts/sage-docker"], cwd=repo, check=True)
+    guarded = subprocess.run(["just", "test-commit"], cwd=repo, text=True, capture_output=True, check=False)
+
+    assert unrelated.returncode == 0, unrelated.stdout + unrelated.stderr
+    assert "syntax-ran" in unrelated.stdout
+    assert "host-boundary-ran" not in unrelated.stdout
+    assert guarded.returncode == 0, guarded.stdout + guarded.stderr
+    assert "host-boundary-ran -m pytest -q -m host_boundary" in guarded.stdout
