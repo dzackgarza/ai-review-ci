@@ -42,6 +42,7 @@ BAD_IMPORT = re.compile(r"^bad import '([^']+)'")
 UNSTABLE = re.compile(r"\?[\w✝]+(?:\.\d+)*|✝[⁰¹²³⁴⁵⁶⁷⁸⁹]*")
 REQUIRE = re.compile(r"^\s*(?:require\s|\[\[require\]\])", re.MULTILINE)
 WAITING = "waiting for the machine-wide QC lock"
+ACQUIRED = re.compile(r"^# acquired the machine-wide QC lock after (\d+)s", re.MULTILINE)
 
 
 class Unavailable(Exception):
@@ -55,6 +56,7 @@ class Build:
     findings: list[Finding] = field(default_factory=list)
     finished: bool = True
     waited: bool = False
+    queued: int = 0
 
 
 def git(root: Path, *arguments: str, index: Path | None = None) -> str:
@@ -253,12 +255,14 @@ def compile_files(paths: list[str], tree: Path, package: str, deadline: float, *
 
     def attempt(arguments: list[str]) -> tuple[int, str]:
         try:
-            return lake(arguments, directory, deadline)
+            status, output = lake(arguments, directory, deadline)
         except NoResult as partial:
             output = "".join(str(part) for part in partial.args)
             build.finished = False
-            build.waited = build.waited or WAITING in output and "acquired the machine-wide QC lock" not in output
-            return 0, output
+            build.waited = build.waited or WAITING in output and not ACQUIRED.search(output)
+            status = 0
+        build.queued += sum(map(int, ACQUIRED.findall(output)))
+        return status, output
 
     def judge(status: int, output: str) -> None:
         findings = read_messages(output, tree, package)
@@ -403,7 +407,8 @@ def examine(
         targets = " and the default targets" if package in configured else ""
         scope = f"{edited} changed and {len(paths) - edited} importing file(s){targets}"
         if build.finished:
-            print(f"Lean: Lake compiled {scope} in {time.monotonic() - started:.1f} s")
+            queued = f", of which {build.queued} s waiting for another heavy gate" if build.queued else ""
+            print(f"Lean: Lake compiled {scope} in {time.monotonic() - started:.1f} s{queued}")
         elif build.waited:
             print(f"No result: Lean: another heavy gate held the machine for the whole time budget; {scope} not compiled")
         else:

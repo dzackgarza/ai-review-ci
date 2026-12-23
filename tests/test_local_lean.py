@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+import subprocess
 import time
 from pathlib import Path
 
@@ -228,6 +229,20 @@ def test_slow_build_ends_at_the_budget_and_does_not_block(project: Path, monkeyp
     git(project, "rm", "-qf", "Demo/Wrong.lean")
     status, output = gate(project, LOCAL_COMMIT)
     assert status == 0, output
+
+
+def test_result_separates_the_wait_for_another_gate_from_the_build(project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    locks = tmp_path / "locks"
+    locks.mkdir()
+    monkeypatch.setenv("AI_REVIEW_CI_HEAVY_GATE_LOCK_DIR", str(locks))
+    put(project, {"Demo/Base.lean": "def base (n : Nat) : Nat := 1 + n\n"})
+    holder = subprocess.Popen(["flock", str(locks / "slot-1.lock"), "sh", "-c", "echo held; sleep 5"], stdout=subprocess.PIPE, text=True)
+    assert holder.stdout is not None
+    assert holder.stdout.readline() == "held\n"
+    status, output = gate(project, LOCAL_COMMIT)
+    holder.wait()
+    assert status == 0, output
+    assert "s waiting for another heavy gate" in output
 
 
 def test_package_in_a_subdirectory(tmp_path: Path) -> None:
