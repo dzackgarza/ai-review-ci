@@ -2,6 +2,13 @@
 . "$(dirname -- "$(readlink -f "$0")")/hook-timing.sh"
 set -e
 . "$(dirname -- "$(readlink -f "$0")")/qc-exempt.sh"
+if python3 "$qc_hook_repo/scripts/check_docs_only.py"; then
+    if [ -n "${SPECKIT_GIT_RUN:-}" ]; then
+        python3 "$qc_hook_repo/scripts/check_open_run.py"
+    fi
+    echo "ai-review-ci hook: documentation-only commit; no checks run." >&2
+    exit 0
+fi
 python3 "$qc_hook_repo/scripts/check_stale_worktrees.py"
 python3 "$qc_hook_repo/scripts/check_open_run.py"
 check_comments() {

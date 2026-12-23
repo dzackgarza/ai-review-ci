@@ -156,6 +156,9 @@ same path, found by running the gate and reading its output, is `#409`.
   repository. A commit with `SPECKIT_TRIVIAL=1` in its environment declares a trivial task and
   passes with no run. `scripts/check_open_run.py` owns the check and
   `specs/001-commit-run-gate/spec.md` gives its requirements.
+- A commit or push that changes only Markdown documents runs no check and needs no open run.
+  `scripts/check_docs_only.py` decides it from the staged paths or the outgoing commits; a
+  commit or push made by a workflow still passes the workflow guard.
 - A successful hook run also prints the hook's agent directive: pre-commit prints
   `hooks/pre-commit.md` and pre-push prints `hooks/pre-push.md` from the ai vault
   repository (`~/ai`). The directives are version-controlled there; the hooks only

@@ -5,7 +5,9 @@ set -e
 . "$(dirname -- "$(readlink -f "$0")")/lfs-hooks.sh"
 
 run_qc() {
-    if qc_should_gate pre-push "$refs"; then
+    if [ "$docs_only" = yes ]; then
+        echo "ai-review-ci hook: documentation-only push; no checks run." >&2
+    elif qc_should_gate pre-push "$refs"; then
         if AI_REVIEW_CI_PRE_PUSH_REMOTE="${1:-origin}" just test-push < "$refs"; then
             qc_print_directive pre-push
         else
@@ -20,8 +22,14 @@ run_qc() {
     trap 'rm -f -- "$refs"' EXIT
     cat > "$refs"
     qc_push_url="${2:-}"
-    python3 "$qc_hook_repo/scripts/check_stale_worktrees.py" </dev/null
-    python3 "$qc_hook_repo/scripts/check_open_run.py" check-push "$qc_push_url" "$refs"
+    docs_only=no
+    if python3 "$qc_hook_repo/scripts/check_docs_only.py" "$refs"; then
+        docs_only=yes
+    fi
+    if [ "$docs_only" = no ] || [ -n "${SPECKIT_GIT_RUN:-}" ]; then
+        python3 "$qc_hook_repo/scripts/check_stale_worktrees.py" </dev/null
+        python3 "$qc_hook_repo/scripts/check_open_run.py" check-push "$qc_push_url" "$refs"
+    fi
     if lfs_hooks_enabled; then
         run_qc "$@"
         git lfs pre-push "$@" < "$refs"

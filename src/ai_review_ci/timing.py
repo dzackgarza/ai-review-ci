@@ -31,6 +31,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -341,6 +342,12 @@ def worktrees(cwd: Path) -> list[Path]:
     return [Path(line.removeprefix("worktree ")) for line in listing.splitlines() if line.startswith("worktree ")]
 
 
+def portable(text: str, trees: Sequence[Path]) -> str:
+    for path, name in [*((tree, ".") for tree in sorted(trees, key=lambda tree: -len(str(tree)))), (Path.home(), "~")]:
+        text = re.sub(re.escape(str(path)) + r'(?=[/"])', name, text)
+    return text
+
+
 def publish(cwd: Path, cut: datetime | None = None) -> Publication:
     """Move the finalized runs of an evidence cut into ``records/timing/``.
 
@@ -356,7 +363,8 @@ def publish(cwd: Path, cut: datetime | None = None) -> Publication:
     root = Path(_git(cwd, "rev-parse", "--show-toplevel") or cwd)
     destination = root / PUBLISHED
     result = Publication(cut=moment.isoformat())
-    candidates = sorted(pending_dir(cwd).glob("*.jsonl")) + [path for tree in worktrees(cwd) for store in LEGACY_STORES for path in sorted((tree / store).glob("*.jsonl"))]
+    trees = worktrees(cwd)
+    candidates = sorted(pending_dir(cwd).glob("*.jsonl")) + [path for tree in trees for store in LEGACY_STORES for path in sorted((tree / store).glob("*.jsonl"))]
     for path in candidates:
         try:
             opened = _opened_at(path)
@@ -371,7 +379,7 @@ def publish(cwd: Path, cut: datetime | None = None) -> Publication:
                 segment += 1
             staging = target.with_name(f".{target.name}.{os.getpid()}.tmp")
             try:
-                shutil.copyfile(path, staging)
+                staging.write_text(portable(path.read_text(), trees))
                 os.replace(staging, target)
             finally:
                 staging.unlink(missing_ok=True)

@@ -271,6 +271,18 @@ def test_cut_includes_runs_recorded_in_other_worktrees(tmp_path: Path) -> None:
     assert timing.publish(caller).published == [] and timing.publish(other).published == []
 
 
+def test_published_runs_hold_no_path_of_the_checkout_or_the_home(tmp_path: Path) -> None:
+    caller, _ = committed_caller(tmp_path / "caller")
+    run_logged([sys.executable, "-c", "raise SystemExit(7)", str(caller / "case.py"), str(Path.home() / "tool")], caller, 30, tmp_path / "a.log")
+
+    (published,) = timing.publish(caller).published
+
+    text = published.read_text()
+    assert str(caller) not in text and f"{Path.home()}/" not in text
+    (operation,) = [event["operation"] for event in events(published) if event["type"] == "start"]
+    assert operation["cwd"] == "." and operation["argv"][-2:] == ["./case.py", "~/tool"]
+
+
 def test_publication_fails_when_the_worktrees_cannot_be_listed(tmp_path: Path) -> None:
     with pytest.raises(subprocess.CalledProcessError):
         timing.publish(tmp_path)

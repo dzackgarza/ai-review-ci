@@ -74,7 +74,8 @@ a staged path is `scripts/sage-docker`, `scripts/sage-cloud.py`,
 this host's tools and no CI runner has them; the workflow's commit at a task
 boundary runs that task's acceptance [AG, AGENTS.global "Git delivery"]. The
 pre-commit hook first requires an open Spec Kit run unless
-`SPECKIT_TRIVIAL=1` declares a trivial task [S1]. `test-ci` runs full suites
+`SPECKIT_TRIVIAL=1` declares a trivial task. A commit or push that changes only
+Markdown documents runs no check [S1]. `test-ci` runs full suites
 and independent checks, blocks on correctness and retains quality debt;
 `ambient` reports whole-tree debt on a schedule [AG, RM]. Every hook run
 records its duration and exit code, and a failure to record fails the hook
@@ -138,4 +139,4 @@ is removed or reversed, MINOR when one is added or materially expanded, PATCH
 for clarifications. A change to R3 or R4 is itself a relaxation and is the
 owner's decision.
 
-**Version**: 1.1.0 | **Ratified**: 2026-12-12 | **Last Amended**: 2026-12-23
+**Version**: 1.2.0 | **Ratified**: 2026-12-12 | **Last Amended**: 2026-12-23
