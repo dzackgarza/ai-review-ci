@@ -150,7 +150,7 @@ same path, found by running the gate and reading its output, is `#409`.
 - This repository's own test-commit also runs `test-host-boundary` (pytest `-m host_boundary`)
   when a staged file is `scripts/sage-docker`, `scripts/sage-cloud.py`,
   `scripts/check_open_run.py`, `repo-hooks/pre-commit` or a test file with that marker. Those tests need this host's
-  rootless Docker, Sage image, JupyterLab, rclone, `~/gitclones` checkouts, `~/ai` and the
+  Sage container (`sudo -n /usr/bin/nerdctl --namespace sage`), JupyterLab, rclone, `~/gitclones` checkouts, `~/ai` and the
   `specify` CLI, which CI runners do not have, so the default pytest options deselect them.
 - The pre-commit hook first requires an open Spec Kit workflow run in the working tree, in every
   repository. A commit with `SPECKIT_TRIVIAL=1` in its environment declares a trivial task and

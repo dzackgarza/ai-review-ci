@@ -11,11 +11,11 @@ import pytest
 from tests import sage_runtime
 
 
-pytestmark = pytest.mark.host_boundary
 ROOT = Path(__file__).resolve().parents[1]
 RUNNING = {"sage-research": {"running": "true"}}
 
 
+@pytest.mark.host_boundary
 def test_pandoc_lua_filter_loads_module_from_caller_lua_path() -> None:
     cache = Path.home() / ".cache" / "sage-docker-tmp"
     cache.mkdir(parents=True, exist_ok=True)
@@ -42,6 +42,7 @@ def test_pandoc_lua_filter_loads_module_from_caller_lua_path() -> None:
     assert result.stdout == f"{word}\n"
 
 
+@pytest.mark.host_boundary
 def test_lualatex_compiles_under_host_locale() -> None:
     cache = Path.home() / ".cache" / "sage-docker-tmp"
     cache.mkdir(parents=True, exist_ok=True)

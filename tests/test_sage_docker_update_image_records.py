@@ -2,13 +2,10 @@
 
 from pathlib import Path
 
-import pytest
-
 from tests import sage_runtime
 from tests.test_sage_docker_update import IMAGE, RECORDS, SageHome, git
 
 
-pytestmark = pytest.mark.host_boundary
 PREVIOUS_IMAGE = "ghcr.io/dzackgarza/sage@sha256:" + "a" * 64
 
 

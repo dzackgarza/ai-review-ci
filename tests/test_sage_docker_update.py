@@ -6,12 +6,9 @@ import shutil
 import subprocess
 import sys
 
-import pytest
-
 from tests import sage_runtime
 
 
-pytestmark = pytest.mark.host_boundary
 ROOT = Path(__file__).resolve().parents[1]
 IMAGE = "ghcr.io/dzackgarza/sage@sha256:" + "b" * 64
 RECORDS = (".research-revisions", ".spinor-base-revision", ".spinor-source-revision")

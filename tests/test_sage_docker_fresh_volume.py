@@ -4,12 +4,9 @@ import os
 from pathlib import Path
 import subprocess
 
-import pytest
-
 from tests import sage_runtime
 
 
-pytestmark = pytest.mark.host_boundary
 ROOT = Path(__file__).resolve().parents[1]
 
 
