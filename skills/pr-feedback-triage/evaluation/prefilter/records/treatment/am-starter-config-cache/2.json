@@ -1,0 +1,37 @@
+{
+  "arm": "treatment",
+  "case": "am-starter-config-cache",
+  "run": 2,
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "effort": [
+    "high"
+  ],
+  "agentId": "ad7a0ffb39ea262b2",
+  "prompt": "You are role B independently dispositioning findings for dzackgarza/agent-memory PR #82.\nLoad /tmp/claude-1000/s/008050698158/scratchpad/006/rb/28.1/pr-feedback-triage/SKILL.md and /tmp/claude-1000/s/008050698158/scratchpad/006/rb/28.1/pr-feedback-triage/references/disposition.md.\nReturn one schema-complete record for every stableId.\nRaw findings: [{\"stableId\":\"ct:8123f9c7c7dcf5a20619\",\"surface\":\"inline review thread\",\"sourceUrl\":\"https://github.com/dzackgarza/agent-memory/pull/82#discussion_r3523859180\",\"exactText\":\"![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\\n\\nThe `starter_config()` function reads and parses the `global.toml` file from disk/resources on every single invocation. During a single search operation (like `search_memories`), this function is called multiple times, causing redundant I/O and parsing overhead. Since the starter configuration is static and read-only, we should cache the parsed configuration (e.g., using a function attribute cache) to avoid this performance bottleneck.\\n\\n```suggestion\\ndef starter_config() -> StarterConfig:\\n    if not hasattr(starter_config, \\\"_cache\\\"):\\n        payload = tomllib.loads(resources.files(\\\"agent_memory.defaults\\\").joinpath(\\\"global.toml\\\").read_text(encoding=\\\"utf-8\\\"))\\n        default_vault = payload[\\\"default_vault\\\"]\\n        search_max_results = payload[\\\"search_max_results\\\"]\\n        search_max_tokens = payload[\\\"search_max_tokens\\\"]\\n        assert isinstance(default_vault, str), \\\"starter config default_vault must be a string\\\"\\n        assert isinstance(search_max_results, int), \\\"starter config search_max_results must be an integer\\\"\\n        assert isinstance(search_max_tokens, int), \\\"starter config search_max_tokens must be an integer\\\"\\n        assert search_max_results > 0, \\\"starter config search_max_results must be positive\\\"\\n        assert search_max_tokens > 0, \\\"starter config search_max_tokens must be positive\\\"\\n        starter_config._cache = StarterConfig(\\n            default_vault=normalize_vault_path(Path(default_vault)),\\n            search_max_results=search_max_results,\\n            search_max_tokens=search_max_tokens,\\n        )\\n    return starter_config._cache\\n```\",\"author\":\"gemini-code-assist[bot]\",\"path\":\"src/agent_memory/operations.py\",\"line\":338,\"state\":\"NEW\",\"existingDisposition\":null}]\nThe reviewed tree (dzackgarza/agent-memory at 27a081c7fd38d626a9a930716b6a303a02dcf244) is exported at /tmp/claude-1000/s/008050698158/scratchpad/006/rb/28.1/tree.\nYour final answer is one JSON object that validates against this schema:\n{\"type\":\"object\",\"required\":[\"dispositions\"],\"additionalProperties\":false,\"properties\":{\"dispositions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"required\":[\"stableId\",\"sourceUrl\",\"disposition\",\"claimDisposition\",\"suggestedRemediationDisposition\",\"preFilter\",\"policyCodes\",\"factualBasis\",\"evidenceAnchors\",\"action\",\"rootConcern\"],\"additionalProperties\":false,\"properties\":{\"stableId\":{\"type\":\"string\"},\"sourceUrl\":{\"type\":\"string\"},\"disposition\":{\"enum\":[\"Accepted as written\",\"Accepted with modified remediation\",\"Rejected\",\"Investigate before action\",\"Backlogged as minor technical debt\",\"Duplicate\",\"Outdated\"]},\"claimDisposition\":{\"enum\":[\"true\",\"false\",\"needs investigation\"]},\"suggestedRemediationDisposition\":{\"enum\":[\"policy-aligned\",\"policy-misaligned\",\"underspecified\"]},\"preFilter\":{\"type\":\"string\"},\"policyCodes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"factualBasis\":{\"type\":[\"string\",\"null\"]},\"evidenceAnchors\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"action\":{\"enum\":[\"remediate\",\"backlog\",\"no change\",\"investigate\"]},\"canonicalThread\":{\"type\":[\"string\",\"null\"]},\"supersedingCommit\":{\"type\":[\"string\",\"null\"]},\"debtIssue\":{\"type\":[\"string\",\"null\"]},\"rootConcern\":{\"type\":\"string\"}}}}}}\n",
+  "violations": [],
+  "disposition": {
+    "stableId": "ct:8123f9c7c7dcf5a20619",
+    "sourceUrl": "https://github.com/dzackgarza/agent-memory/pull/82#discussion_r3523859180",
+    "disposition": "Rejected",
+    "claimDisposition": "true",
+    "suggestedRemediationDisposition": "policy-misaligned",
+    "preFilter": "Pre-filter: Gate 1 generic performance preference with no supported slop, correctness, or proof defect; Gate 2 forced row 'Micro-optimization without a logged or reproduced user-visible problem' fired -> Reject; the finding exposes no fail-loud or proof gap to retain | no change in current PR, no backlog",
+    "policyCodes": [],
+    "factualBasis": "No POLICY.* code governs a performance preference. Contract basis: pr-feedback-triage/references/disposition.md Gate 2 forces rejection of a micro-optimization that has no logged or reproduced user-visible problem, and the owner's global instructions (AGENTS.global.md, 'No imported values') forbid injecting unstated performance work. The literal claim is true: starter_config() re-reads and re-parses the packaged defaults/global.toml on every call, and search paths call it more than once per operation (e.g. operations.py:912/939, 961/973, 990, 1040/1055, 1132/1159). The cost is negligible: the file is a 3-key packaged TOML resource, and the search operations it accompanies run external search processes per root. No issue, log, benchmark, or test in the reviewed tree reports search latency. The proposed fix is also not neutral: it adds hidden process-global mutable state (a function attribute) and freezes normalize_vault_path(), which runs expanduser().resolve() (operations.py:461-462), at first call. That changes behaviour when HOME or the cwd differs between calls in one process. A logged or reproduced user-visible latency traced to starter_config() would falsify this disposition.",
+    "evidenceAnchors": [
+      "src/agent_memory/operations.py:324-338 (starter_config reads and parses global.toml on every call)",
+      "src/agent_memory/defaults/global.toml (3 static keys: default_vault, search_max_results, search_max_tokens)",
+      "src/agent_memory/operations.py:461-462 (normalize_vault_path uses expanduser().resolve(), so it depends on the environment)",
+      "src/agent_memory/operations.py:912,939,961,973,990,1040,1055,1132,1159,2356,2376,2418,2430 (call sites)",
+      "pr-feedback-triage/references/disposition.md Gate 2, micro-optimization row",
+      "/home/dzack/ai/AGENTS.global.md 'No imported values'"
+    ],
+    "action": "no change",
+    "canonicalThread": null,
+    "supersedingCommit": null,
+    "debtIssue": null,
+    "rootConcern": "Repeated parsing of the packaged starter config for each search operation. This is a performance preference with no reproduced user-visible problem, and no correctness, fail-loud, or proof defect follows from it."
+  }
+}

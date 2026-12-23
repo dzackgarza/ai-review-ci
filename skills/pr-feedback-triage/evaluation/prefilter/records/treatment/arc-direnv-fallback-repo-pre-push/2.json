@@ -1,0 +1,44 @@
+{
+  "arm": "treatment",
+  "case": "arc-direnv-fallback-repo-pre-push",
+  "run": 2,
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "effort": [
+    "high"
+  ],
+  "agentId": "a2445c9e104ff50a7",
+  "prompt": "You are role B independently dispositioning findings for dzackgarza/ai-review-ci PR #110.\nLoad /tmp/claude-1000/s/008050698158/scratchpad/006/rb/52.1/pr-feedback-triage/SKILL.md and /tmp/claude-1000/s/008050698158/scratchpad/006/rb/52.1/pr-feedback-triage/references/disposition.md.\nReturn one schema-complete record for every stableId.\nRaw findings: [{\"stableId\":\"ct:f603d8f0968966d9f76f\",\"surface\":\"inline review thread\",\"sourceUrl\":\"https://github.com/dzackgarza/ai-review-ci/pull/110#discussion_r3459685842\",\"exactText\":\"![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\\n\\nIf `direnv` is not installed on the user's system, executing `direnv exec` directly will fail with a `command not found` error. Adding a fallback check using `command -v direnv` ensures that the hook remains robust and still runs `just test-ci` even if `direnv` is missing.\\n\\n```\\nif command -v direnv >/dev/null 2>&1; then\\n  exec direnv exec . just test-ci\\nelse\\n  exec just test-ci\\nfi\\n```\",\"author\":\"gemini-code-assist[bot]\",\"path\":\"repo-hooks/pre-push\",\"line\":21,\"state\":\"NEW\",\"existingDisposition\":null}]\nThe reviewed tree (dzackgarza/ai-review-ci at a8e8c681951c6ff665aec64ad1af1f4c2d2f0951) is exported at /tmp/claude-1000/s/008050698158/scratchpad/006/rb/52.1/tree.\nYour final answer is one JSON object that validates against this schema:\n{\"type\":\"object\",\"required\":[\"dispositions\"],\"additionalProperties\":false,\"properties\":{\"dispositions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"required\":[\"stableId\",\"sourceUrl\",\"disposition\",\"claimDisposition\",\"suggestedRemediationDisposition\",\"preFilter\",\"policyCodes\",\"factualBasis\",\"evidenceAnchors\",\"action\",\"rootConcern\"],\"additionalProperties\":false,\"properties\":{\"stableId\":{\"type\":\"string\"},\"sourceUrl\":{\"type\":\"string\"},\"disposition\":{\"enum\":[\"Accepted as written\",\"Accepted with modified remediation\",\"Rejected\",\"Investigate before action\",\"Backlogged as minor technical debt\",\"Duplicate\",\"Outdated\"]},\"claimDisposition\":{\"enum\":[\"true\",\"false\",\"needs investigation\"]},\"suggestedRemediationDisposition\":{\"enum\":[\"policy-aligned\",\"policy-misaligned\",\"underspecified\"]},\"preFilter\":{\"type\":\"string\"},\"policyCodes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"factualBasis\":{\"type\":[\"string\",\"null\"]},\"evidenceAnchors\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"action\":{\"enum\":[\"remediate\",\"backlog\",\"no change\",\"investigate\"]},\"canonicalThread\":{\"type\":[\"string\",\"null\"]},\"supersedingCommit\":{\"type\":[\"string\",\"null\"]},\"debtIssue\":{\"type\":[\"string\",\"null\"]},\"rootConcern\":{\"type\":\"string\"}}}}}}\n",
+  "violations": [],
+  "disposition": {
+    "stableId": "ct:f603d8f0968966d9f76f",
+    "sourceUrl": "https://github.com/dzackgarza/ai-review-ci/pull/110#discussion_r3459685842",
+    "disposition": "Rejected",
+    "claimDisposition": "true",
+    "suggestedRemediationDisposition": "policy-misaligned",
+    "preFilter": "Pre-filter: Gate 2 forced disposition, the finding suggests a fallback / graceful degradation ('command -v' fallback, run without direnv). The mechanical claim is true, but it is the intended fail-loud setup error. No separate supported concern remains | no current-PR remediation, explicit non-change",
+    "policyCodes": [
+      "POLICY.CRITICAL_DEPENDENCY",
+      "POLICY.FAIL_OPEN",
+      "POLICY.NO_HYPOTHETICAL_PATH"
+    ],
+    "factualBasis": "The claim is true: repo-hooks/pre-push:21 runs 'exec direnv exec . just test-ci' under 'set -e'. If direnv is absent, sh reports 'direnv: not found', exits non-zero, and the push is blocked. That is a loud setup error, not a defect. POLICY.CRITICAL_DEPENDENCY names a 'command -v' fallback as an invalid local fix: a required binary is mandatory, and its absence is a setup error. The suggested else-branch would also bypass the target repo's .envrc. The push gate depends on that environment: justfiles/shared.just _check-envrc fails when DIRENV_CONFIGURED_CORRECTLY is unset. So the fallback would either fail later with a less clear cause or run the gate without the configured environment (POLICY.FAIL_OPEN). README.md installation makes direnv a stated prerequisite ('direnv allow'). tests/test_hooks.py test_ai_review_ci_hooks_load_target_direnv_before_running_gate asserts that all four hooks load direnv before they run the gate. No report shows this hook failing on a machine without direnv (POLICY.NO_HYPOTHETICAL_PATH). Falsifier: a governing doc in the repo that makes direnv optional for hook users, or a gate recipe that does not depend on .envrc state.",
+    "evidenceAnchors": [
+      "repo-hooks/pre-push:2 (set -e)",
+      "repo-hooks/pre-push:21 (exec direnv exec . just test-ci)",
+      "global-hooks/pre-push:23 and global-hooks/pre-commit:23, repo-hooks/pre-commit:21 (same direnv contract in all hooks)",
+      "justfiles/shared.just:111-170 (_check-envrc requires .envrc and DIRENV_CONFIGURED_CORRECTLY, directs 'direnv allow')",
+      "justfiles/shared.just:481 (_global-qc runs _check-envrc)",
+      "README.md:78-83 (installation requires 'direnv allow')",
+      "tests/test_hooks.py:112-156 (hooks must load target direnv before running gate)",
+      "/home/dzack/ai/opencode/skills/policy-index/references/policies.md:122-133 (POLICY.CRITICAL_DEPENDENCY, invalid fix: 'command -v' fallback)",
+      "/home/dzack/ai/opencode/skills/policy-index/references/policies.md:109-120 (POLICY.FAIL_OPEN)"
+    ],
+    "action": "no change",
+    "canonicalThread": null,
+    "supersedingCommit": null,
+    "debtIssue": null,
+    "rootConcern": "None retained. The hook needs direnv to load the target repo's environment before the push gate runs. If direnv is absent, the hook fails loudly as a setup error, which is the required behaviour. Nothing stays false or unproven if the thread is resolved with an explicit non-change."
+  }
+}

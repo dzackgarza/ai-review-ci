@@ -1,0 +1,112 @@
+{
+  "type": "object",
+  "required": [
+    "dispositions"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "dispositions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "stableId",
+          "sourceUrl",
+          "disposition",
+          "claimDisposition",
+          "suggestedRemediationDisposition",
+          "preFilter",
+          "policyCodes",
+          "factualBasis",
+          "evidenceAnchors",
+          "action",
+          "rootConcern"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "stableId": {
+            "type": "string"
+          },
+          "sourceUrl": {
+            "type": "string"
+          },
+          "disposition": {
+            "enum": [
+              "Accepted as written",
+              "Accepted with modified remediation",
+              "Rejected",
+              "Investigate before action",
+              "Backlogged as minor technical debt",
+              "Duplicate",
+              "Outdated"
+            ]
+          },
+          "claimDisposition": {
+            "enum": [
+              "true",
+              "false",
+              "needs investigation"
+            ]
+          },
+          "suggestedRemediationDisposition": {
+            "enum": [
+              "policy-aligned",
+              "policy-misaligned",
+              "underspecified"
+            ]
+          },
+          "preFilter": {
+            "type": "string"
+          },
+          "policyCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "factualBasis": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "evidenceAnchors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "action": {
+            "enum": [
+              "remediate",
+              "backlog",
+              "no change",
+              "investigate"
+            ]
+          },
+          "canonicalThread": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "supersedingCommit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "debtIssue": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rootConcern": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

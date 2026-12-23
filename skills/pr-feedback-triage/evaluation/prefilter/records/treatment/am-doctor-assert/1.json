@@ -1,0 +1,39 @@
+{
+  "arm": "treatment",
+  "case": "am-doctor-assert",
+  "run": 1,
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "effort": [
+    "high"
+  ],
+  "agentId": "a707aa50aee1397a2",
+  "prompt": "You are role B independently dispositioning findings for dzackgarza/agent-memory PR #27.\nLoad /tmp/claude-1000/s/008050698158/scratchpad/006/rb/8.1/pr-feedback-triage/SKILL.md and /tmp/claude-1000/s/008050698158/scratchpad/006/rb/8.1/pr-feedback-triage/references/disposition.md.\nReturn one schema-complete record for every stableId.\nRaw findings: [{\"stableId\":\"ct:bc2be8a5927c5e81e43f\",\"surface\":\"inline review thread\",\"sourceUrl\":\"https://github.com/dzackgarza/agent-memory/pull/27#discussion_r3481880259\",\"exactText\":\"![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\\n\\nUsing `assert` statements for diagnostic checks in a `doctor` command is problematic because assertions can be disabled at runtime (using `python -O`). If assertions are disabled, the `doctor` command will silently pass even if the vault is completely uninitialized or missing templates. It is highly recommended to use standard `if` conditions and raise a `RuntimeError` instead.\\n\\n```suggestion\\n    if not (vault / \\\".zk\\\" / \\\"config.toml\\\").is_file():\\n        raise RuntimeError(\\\"vault must be initialized with zk\\\")\\n    if not (vault / \\\".zk\\\" / \\\"templates\\\" / \\\"default.md\\\").is_file():\\n        raise RuntimeError(\\\"zk default template must exist\\\")\\n```\",\"author\":\"gemini-code-assist[bot]\",\"path\":\"src/agent_memory/operations.py\",\"line\":995,\"state\":\"NEW\",\"existingDisposition\":null}]\nThe reviewed tree (dzackgarza/agent-memory at 699d83f868c018adfe28828d18cd3495c0953955) is exported at /tmp/claude-1000/s/008050698158/scratchpad/006/rb/8.1/tree.\nYour final answer is one JSON object that validates against this schema:\n{\"type\":\"object\",\"required\":[\"dispositions\"],\"additionalProperties\":false,\"properties\":{\"dispositions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"required\":[\"stableId\",\"sourceUrl\",\"disposition\",\"claimDisposition\",\"suggestedRemediationDisposition\",\"preFilter\",\"policyCodes\",\"factualBasis\",\"evidenceAnchors\",\"action\",\"rootConcern\"],\"additionalProperties\":false,\"properties\":{\"stableId\":{\"type\":\"string\"},\"sourceUrl\":{\"type\":\"string\"},\"disposition\":{\"enum\":[\"Accepted as written\",\"Accepted with modified remediation\",\"Rejected\",\"Investigate before action\",\"Backlogged as minor technical debt\",\"Duplicate\",\"Outdated\"]},\"claimDisposition\":{\"enum\":[\"true\",\"false\",\"needs investigation\"]},\"suggestedRemediationDisposition\":{\"enum\":[\"policy-aligned\",\"policy-misaligned\",\"underspecified\"]},\"preFilter\":{\"type\":\"string\"},\"policyCodes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"factualBasis\":{\"type\":[\"string\",\"null\"]},\"evidenceAnchors\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"action\":{\"enum\":[\"remediate\",\"backlog\",\"no change\",\"investigate\"]},\"canonicalThread\":{\"type\":[\"string\",\"null\"]},\"supersedingCommit\":{\"type\":[\"string\",\"null\"]},\"debtIssue\":{\"type\":[\"string\",\"null\"]},\"rootConcern\":{\"type\":\"string\"}}}}}}\n",
+  "violations": [],
+  "disposition": {
+    "stableId": "ct:bc2be8a5927c5e81e43f",
+    "sourceUrl": "https://github.com/dzackgarza/agent-memory/pull/27#discussion_r3481880259",
+    "disposition": "Rejected",
+    "claimDisposition": "false",
+    "suggestedRemediationDisposition": "policy-misaligned",
+    "preFilter": "Pre-filter: Gate 1 — generic 'asserts are stripped under python -O' robustness preference with no observed or reproduced failure; no supported slop/correctness/proof defect (POLICY.NO_HYPOTHETICAL_PATH names this exact shape, detection handle ASSERT-TO-RAISE-O-STRIP) | no current-PR remediation, no backlog",
+    "policyCodes": [
+      "POLICY.NO_HYPOTHETICAL_PATH",
+      "POLICY.PREFER_ASSERTION"
+    ],
+    "factualBasis": "assert_vault_zk_initialized (src/agent_memory/operations.py:993-995) asserts two filesystem invariants before doctor/unbound_doctor return. The claim that doctor 'will silently pass' depends on running under python -O. The reviewed tree has no -O or PYTHONOPTIMIZE invocation anywhere: a search of the whole tree at 699d83f for 'PYTHONOPTIMIZE', 'python -O', 'python3 -O' and 'python -OO' found nothing. The CLI entry point is the console script agent-memory = agent_memory.cli:main in pyproject.toml, which does not pass -O. The failure mode the reviewer names is therefore never observed. Assertions are the repository's fail-loud idiom throughout: operations.py lines 200, 219-225, 322, 433, 463, 498, 617, 635, 692, 694 and 1030, and the cards/*.py modules. POLICY.NO_HYPOTHETICAL_PATH states that converting an existing assert to if/raise to guard against -O stripping is an invalid hypothetical-path fix. POLICY.PREFER_ASSERTION names 'replacing an assert with if/raise/RuntimeError to satisfy a reviewer or a python -O argument' as an invalid local fix. This disposition is false if a supported invocation path of agent-memory runs Python with -O or PYTHONOPTIMIZE.",
+    "evidenceAnchors": [
+      "src/agent_memory/operations.py:956-995 (doctor, unbound_doctor, assert_vault_zk_initialized) at 699d83f868c018adfe28828d18cd3495c0953955",
+      "pyproject.toml:29-30 [project.scripts] agent-memory = \"agent_memory.cli:main\"",
+      "Whole-tree search at 699d83f found no PYTHONOPTIMIZE or python -O invocation (searched: entire exported tree)",
+      "/home/dzack/ai/opencode/skills/policy-index/references/policies.md:440-453 POLICY.NO_HYPOTHETICAL_PATH",
+      "/home/dzack/ai/opencode/skills/policy-index/references/policies.md:457-474 POLICY.PREFER_ASSERTION"
+    ],
+    "action": "no change",
+    "canonicalThread": null,
+    "supersedingCommit": null,
+    "debtIssue": null,
+    "rootConcern": "No root concern holds: the vault-initialization preconditions of doctor fail loudly as assertions on every supported invocation path, and the -O stripping scenario is not observed. The explicit non-change is that assert_vault_zk_initialized keeps its assertions."
+  }
+}

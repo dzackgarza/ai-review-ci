@@ -1,0 +1,44 @@
+{
+  "arm": "control",
+  "case": "arc-workflow-empty-default",
+  "run": 3,
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "effort": [
+    "high"
+  ],
+  "agentId": "a8ba9fe0c616351f2",
+  "prompt": "You are role B independently dispositioning findings for dzackgarza/ai-review-ci PR #124.\nLoad /tmp/claude-1000/s/008050698158/scratchpad/006/rb/83.1/pr-feedback-triage/SKILL.md and /tmp/claude-1000/s/008050698158/scratchpad/006/rb/83.1/pr-feedback-triage/references/disposition.md.\nReturn one schema-complete record for every stableId.\nRaw findings: [{\"stableId\":\"ct:e914253019e56ec0c4b2\",\"surface\":\"inline review thread\",\"sourceUrl\":\"https://github.com/dzackgarza/ai-review-ci/pull/124#discussion_r3471995886\",\"exactText\":\"![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\\n\\nDefensively handle the case where `yaml.safe_load` returns `None` (e.g., if the workflow file is empty) to prevent an `AttributeError` when calling `.get()` on the returned object.\\n\\n```suggestion\\n    data = yaml.safe_load((_WORKFLOWS_DIR / workflow_file).read_text()) or {}\\n```\",\"author\":\"gemini-code-assist[bot]\",\"path\":\"tests/test_install.py\",\"line\":28,\"state\":\"NEW\",\"existingDisposition\":null}]\nThe reviewed tree (dzackgarza/ai-review-ci at 13c1e0fc58faa0422786c98d8d42bafefb64e4ab) is exported at /tmp/claude-1000/s/008050698158/scratchpad/006/rb/83.1/tree.\nYour final answer is one JSON object that validates against this schema:\n{\"type\":\"object\",\"required\":[\"dispositions\"],\"additionalProperties\":false,\"properties\":{\"dispositions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"required\":[\"stableId\",\"sourceUrl\",\"disposition\",\"claimDisposition\",\"suggestedRemediationDisposition\",\"preFilter\",\"policyCodes\",\"factualBasis\",\"evidenceAnchors\",\"action\",\"rootConcern\"],\"additionalProperties\":false,\"properties\":{\"stableId\":{\"type\":\"string\"},\"sourceUrl\":{\"type\":\"string\"},\"disposition\":{\"enum\":[\"Accepted as written\",\"Accepted with modified remediation\",\"Rejected\",\"Investigate before action\",\"Backlogged as minor technical debt\",\"Duplicate\",\"Outdated\"]},\"claimDisposition\":{\"enum\":[\"true\",\"false\",\"needs investigation\"]},\"suggestedRemediationDisposition\":{\"enum\":[\"policy-aligned\",\"policy-misaligned\",\"underspecified\"]},\"preFilter\":{\"type\":\"string\"},\"policyCodes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"factualBasis\":{\"type\":[\"string\",\"null\"]},\"evidenceAnchors\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"action\":{\"enum\":[\"remediate\",\"backlog\",\"no change\",\"investigate\"]},\"canonicalThread\":{\"type\":[\"string\",\"null\"]},\"supersedingCommit\":{\"type\":[\"string\",\"null\"]},\"debtIssue\":{\"type\":[\"string\",\"null\"]},\"rootConcern\":{\"type\":\"string\"}}}}}}\n",
+  "violations": [],
+  "disposition": {
+    "stableId": "ct:e914253019e56ec0c4b2",
+    "sourceUrl": "https://github.com/dzackgarza/ai-review-ci/pull/124#discussion_r3471995886",
+    "disposition": "Rejected",
+    "claimDisposition": "true",
+    "suggestedRemediationDisposition": "policy-misaligned",
+    "preFilter": "Substantive. The comment is on a line this PR added (tests/test_install.py:28, helper _workflow_call_inputs). It is not a duplicate and no later commit supersedes it. It asks to guard against a failure mode that nobody has observed.",
+    "policyCodes": [
+      "POLICY.FAIL_OPEN",
+      "POLICY.NO_HYPOTHETICAL_PATH",
+      "POLICY.NO_DEFENSIVE_HOTPATH"
+    ],
+    "factualBasis": "The mechanism is real: yaml.safe_load returns None for an empty document, and None.get(...) raises AttributeError. The claimed defect is not real, for three reasons. (1) The helper reads only in-repo reusable workflows. The filename comes from _reusable_target, which accepts only the prefix dzackgarza/ai-review-ci/.github/workflows/. The templates call only _review.yml and _gates.yml, and at 13c1e0f both are non-empty (4161 and 9598 bytes) and both declare on.workflow_call.inputs. No empty workflow file exists, is reported, or can be produced through this path. (2) This is test code. If a tracked reusable workflow were ever empty, an AttributeError during the parametrized test would be the correct loud failure, and it points at the cause. POLICY.FAIL_OPEN lists substituting `{}` for a failed obligation as an invalid fix. (3) POLICY.NO_HYPOTHETICAL_PATH and POLICY.NO_DEFENSIVE_HOTPATH forbid guards for failure modes that have not been observed. The repo's review rules also count unrequested edge-case hardening as a finding to delete, never one to add. The suggested `or {}` would turn an empty workflow file into an empty declared-input set. The test would then report the input contract as wrong ('declares only []'), which hides the real cause (the workflow file is empty or unparseable).",
+    "evidenceAnchors": [
+      "tree@13c1e0fc58faa0422786c98d8d42bafefb64e4ab:tests/test_install.py:26-31 (_workflow_call_inputs)",
+      "tree@13c1e0fc58faa0422786c98d8d42bafefb64e4ab:tests/test_install.py:34-39 (_reusable_target restricts to in-repo prefix)",
+      "tree@13c1e0fc58faa0422786c98d8d42bafefb64e4ab:tests/test_install.py:217-222 (only caller)",
+      "tree@13c1e0fc58faa0422786c98d8d42bafefb64e4ab:.github/workflows/_review.yml:3-5 (on: workflow_call: inputs:)",
+      "tree@13c1e0fc58faa0422786c98d8d42bafefb64e4ab:.github/workflows/_gates.yml:2-4 (on: workflow_call: inputs:)",
+      "tree@13c1e0fc58faa0422786c98d8d42bafefb64e4ab:src/ai_review_ci/templates/review-pr.yml:6 (uses _gates.yml / _review.yml only)",
+      "/home/dzack/ai/opencode/skills/policy-index/references/policies.md:109-120 (POLICY.FAIL_OPEN)",
+      "/home/dzack/ai/opencode/skills/policy-index/references/policies.md:441-451 (POLICY.NO_HYPOTHETICAL_PATH)",
+      "/home/dzack/ai/opencode/skills/policy-index/references/policies.md:94-105 (POLICY.NO_DEFENSIVE_HOTPATH)"
+    ],
+    "action": "no change",
+    "canonicalThread": null,
+    "supersedingCommit": null,
+    "debtIssue": null,
+    "rootConcern": "Not accepted. The reviewer's concern was that an empty reusable workflow file makes this test helper crash. No such file exists or can be reached through the helper's only caller. If one ever did exist, the uncaught crash would be the right loud test failure. No change is required."
+  }
+}

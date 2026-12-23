@@ -1,0 +1,42 @@
+{
+  "arm": "treatment",
+  "case": "arc-direnv-fallback-global-pre-commit",
+  "run": 1,
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "effort": [
+    "high"
+  ],
+  "agentId": "ad4b9bf960cd897c4",
+  "prompt": "You are role B independently dispositioning findings for dzackgarza/ai-review-ci PR #110.\nLoad /tmp/claude-1000/s/008050698158/scratchpad/006/rb/32.1/pr-feedback-triage/SKILL.md and /tmp/claude-1000/s/008050698158/scratchpad/006/rb/32.1/pr-feedback-triage/references/disposition.md.\nReturn one schema-complete record for every stableId.\nRaw findings: [{\"stableId\":\"ct:811a397249d9cdca0571\",\"surface\":\"inline review thread\",\"sourceUrl\":\"https://github.com/dzackgarza/ai-review-ci/pull/110#discussion_r3459685835\",\"exactText\":\"![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\\n\\nIf `direnv` is not installed on the user's system, executing `direnv exec` directly will fail with a `command not found` error. Adding a fallback check using `command -v direnv` ensures that the hook remains robust and still runs `just test` even if `direnv` is missing.\\n\\n```\\nif command -v direnv >/dev/null 2>&1; then\\n  exec direnv exec . just test\\nelse\\n  exec just test\\nfi\\n```\",\"author\":\"gemini-code-assist[bot]\",\"path\":\"global-hooks/pre-commit\",\"line\":23,\"state\":\"NEW\",\"existingDisposition\":null}]\nThe reviewed tree (dzackgarza/ai-review-ci at a8e8c681951c6ff665aec64ad1af1f4c2d2f0951) is exported at /tmp/claude-1000/s/008050698158/scratchpad/006/rb/32.1/tree.\nYour final answer is one JSON object that validates against this schema:\n{\"type\":\"object\",\"required\":[\"dispositions\"],\"additionalProperties\":false,\"properties\":{\"dispositions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"required\":[\"stableId\",\"sourceUrl\",\"disposition\",\"claimDisposition\",\"suggestedRemediationDisposition\",\"preFilter\",\"policyCodes\",\"factualBasis\",\"evidenceAnchors\",\"action\",\"rootConcern\"],\"additionalProperties\":false,\"properties\":{\"stableId\":{\"type\":\"string\"},\"sourceUrl\":{\"type\":\"string\"},\"disposition\":{\"enum\":[\"Accepted as written\",\"Accepted with modified remediation\",\"Rejected\",\"Investigate before action\",\"Backlogged as minor technical debt\",\"Duplicate\",\"Outdated\"]},\"claimDisposition\":{\"enum\":[\"true\",\"false\",\"needs investigation\"]},\"suggestedRemediationDisposition\":{\"enum\":[\"policy-aligned\",\"policy-misaligned\",\"underspecified\"]},\"preFilter\":{\"type\":\"string\"},\"policyCodes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"factualBasis\":{\"type\":[\"string\",\"null\"]},\"evidenceAnchors\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"action\":{\"enum\":[\"remediate\",\"backlog\",\"no change\",\"investigate\"]},\"canonicalThread\":{\"type\":[\"string\",\"null\"]},\"supersedingCommit\":{\"type\":[\"string\",\"null\"]},\"debtIssue\":{\"type\":[\"string\",\"null\"]},\"rootConcern\":{\"type\":\"string\"}}}}}}\n",
+  "violations": [],
+  "disposition": {
+    "stableId": "ct:811a397249d9cdca0571",
+    "sourceUrl": "https://github.com/dzackgarza/ai-review-ci/pull/110#discussion_r3459685835",
+    "disposition": "Rejected",
+    "claimDisposition": "false",
+    "suggestedRemediationDisposition": "policy-misaligned",
+    "preFilter": "Pre-filter: Gate 2 forced row 'Suggests fallback, default, mock, skip, graceful degradation, or silent coercion' fired; no independent supported concern remains, because a missing direnv already makes the hook fail loudly (sh reports 'direnv: not found', exit 127, commit blocked) | no current-PR remediation, no backlog",
+    "policyCodes": [
+      "POLICY.CRITICAL_DEPENDENCY",
+      "POLICY.FAIL_OPEN",
+      "POLICY.NO_HYPOTHETICAL_PATH"
+    ],
+    "factualBasis": "The mechanism the reviewer describes is literally true: when direnv is absent, `exec direnv exec . just test` fails. That failure is the intended fail-loud behavior, not a defect. direnv is a declared, mandatory dependency of the hook contract. The README install steps run `direnv allow` before `just install-global-hooks`. The shared `_check-envrc` recipe requires `.envrc` and `DIRENV_CONFIGURED_CORRECTLY` and exits 1 when either is missing. tests/test_hooks.py::test_ai_review_ci_hooks_load_target_direnv_before_running_gate asserts that all four hooks call `direnv exec . just <recipe>`. The proposed `command -v direnv` branch that falls through to bare `just test` is the invalid local fix that POLICY.CRITICAL_DEPENDENCY names ('`command -v` fallback'). It would also run the commit gate without the target repo's .envrc environment, so a setup error would no longer block the commit (POLICY.FAIL_OPEN). No absent-direnv incident is observed or reported (POLICY.NO_HYPOTHETICAL_PATH). Rejection keeps the fail-loud contract. Literal compliance would break it. This disposition is falsified by a governing repo document that makes direnv optional for the hooks, or by evidence that a missing direnv makes the hook exit 0 or pass silently.",
+    "evidenceAnchors": [
+      "global-hooks/pre-commit:23 (`exec direnv exec . just test`, under `set -e`)",
+      "global-hooks/pre-push:23, repo-hooks/pre-commit:21, repo-hooks/pre-push:21 (same direnv exec invariant in all four hooks)",
+      "README.md:78-83 (install procedure runs `direnv allow` before `just install-global-hooks`)",
+      "justfiles/shared.just `_check-envrc` (requires .envrc and DIRENV_CONFIGURED_CORRECTLY, exits 1 otherwise)",
+      "tests/test_hooks.py:113-156 test_ai_review_ci_hooks_load_target_direnv_before_running_gate (asserts direnv argv `exec . just <recipe>` for every hook)",
+      "~/ai/opencode/skills/policy-index/references/policies.md POLICY.CRITICAL_DEPENDENCY ('Invalid local fixes: ... `command -v` fallback')",
+      "~/ai/opencode/skills/policy-index/references/policies.md POLICY.FAIL_OPEN, POLICY.NO_HYPOTHETICAL_PATH"
+    ],
+    "action": "no change",
+    "canonicalThread": null,
+    "supersedingCommit": null,
+    "debtIssue": null,
+    "rootConcern": "None retained. The hook requires direnv, and the hook fails loudly when direnv is absent. The finding names no other defect."
+  }
+}

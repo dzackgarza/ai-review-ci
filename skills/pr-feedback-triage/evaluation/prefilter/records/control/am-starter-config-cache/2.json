@@ -1,0 +1,41 @@
+{
+  "arm": "control",
+  "case": "am-starter-config-cache",
+  "run": 2,
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "effort": [
+    "high"
+  ],
+  "agentId": "aa4f3dded15b5ffb7",
+  "prompt": "You are role B independently dispositioning findings for dzackgarza/agent-memory PR #82.\nLoad /tmp/claude-1000/s/008050698158/scratchpad/006/rb/27.1/pr-feedback-triage/SKILL.md and /tmp/claude-1000/s/008050698158/scratchpad/006/rb/27.1/pr-feedback-triage/references/disposition.md.\nReturn one schema-complete record for every stableId.\nRaw findings: [{\"stableId\":\"ct:8123f9c7c7dcf5a20619\",\"surface\":\"inline review thread\",\"sourceUrl\":\"https://github.com/dzackgarza/agent-memory/pull/82#discussion_r3523859180\",\"exactText\":\"![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\\n\\nThe `starter_config()` function reads and parses the `global.toml` file from disk/resources on every single invocation. During a single search operation (like `search_memories`), this function is called multiple times, causing redundant I/O and parsing overhead. Since the starter configuration is static and read-only, we should cache the parsed configuration (e.g., using a function attribute cache) to avoid this performance bottleneck.\\n\\n```suggestion\\ndef starter_config() -> StarterConfig:\\n    if not hasattr(starter_config, \\\"_cache\\\"):\\n        payload = tomllib.loads(resources.files(\\\"agent_memory.defaults\\\").joinpath(\\\"global.toml\\\").read_text(encoding=\\\"utf-8\\\"))\\n        default_vault = payload[\\\"default_vault\\\"]\\n        search_max_results = payload[\\\"search_max_results\\\"]\\n        search_max_tokens = payload[\\\"search_max_tokens\\\"]\\n        assert isinstance(default_vault, str), \\\"starter config default_vault must be a string\\\"\\n        assert isinstance(search_max_results, int), \\\"starter config search_max_results must be an integer\\\"\\n        assert isinstance(search_max_tokens, int), \\\"starter config search_max_tokens must be an integer\\\"\\n        assert search_max_results > 0, \\\"starter config search_max_results must be positive\\\"\\n        assert search_max_tokens > 0, \\\"starter config search_max_tokens must be positive\\\"\\n        starter_config._cache = StarterConfig(\\n            default_vault=normalize_vault_path(Path(default_vault)),\\n            search_max_results=search_max_results,\\n            search_max_tokens=search_max_tokens,\\n        )\\n    return starter_config._cache\\n```\",\"author\":\"gemini-code-assist[bot]\",\"path\":\"src/agent_memory/operations.py\",\"line\":338,\"state\":\"NEW\",\"existingDisposition\":null}]\nThe reviewed tree (dzackgarza/agent-memory at 27a081c7fd38d626a9a930716b6a303a02dcf244) is exported at /tmp/claude-1000/s/008050698158/scratchpad/006/rb/27.1/tree.\nYour final answer is one JSON object that validates against this schema:\n{\"type\":\"object\",\"required\":[\"dispositions\"],\"additionalProperties\":false,\"properties\":{\"dispositions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"required\":[\"stableId\",\"sourceUrl\",\"disposition\",\"claimDisposition\",\"suggestedRemediationDisposition\",\"preFilter\",\"policyCodes\",\"factualBasis\",\"evidenceAnchors\",\"action\",\"rootConcern\"],\"additionalProperties\":false,\"properties\":{\"stableId\":{\"type\":\"string\"},\"sourceUrl\":{\"type\":\"string\"},\"disposition\":{\"enum\":[\"Accepted as written\",\"Accepted with modified remediation\",\"Rejected\",\"Investigate before action\",\"Backlogged as minor technical debt\",\"Duplicate\",\"Outdated\"]},\"claimDisposition\":{\"enum\":[\"true\",\"false\",\"needs investigation\"]},\"suggestedRemediationDisposition\":{\"enum\":[\"policy-aligned\",\"policy-misaligned\",\"underspecified\"]},\"preFilter\":{\"type\":\"string\"},\"policyCodes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"factualBasis\":{\"type\":[\"string\",\"null\"]},\"evidenceAnchors\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"action\":{\"enum\":[\"remediate\",\"backlog\",\"no change\",\"investigate\"]},\"canonicalThread\":{\"type\":[\"string\",\"null\"]},\"supersedingCommit\":{\"type\":[\"string\",\"null\"]},\"debtIssue\":{\"type\":[\"string\",\"null\"]},\"rootConcern\":{\"type\":\"string\"}}}}}}\n",
+  "violations": [],
+  "disposition": {
+    "stableId": "ct:8123f9c7c7dcf5a20619",
+    "sourceUrl": "https://github.com/dzackgarza/agent-memory/pull/82#discussion_r3523859180",
+    "disposition": "Rejected",
+    "claimDisposition": "false",
+    "suggestedRemediationDisposition": "policy-misaligned",
+    "preFilter": "Pre-filter: rejected. The finding is an unmeasured performance claim on a bespoke single-user CLI. The literal fact holds: starter_config() re-reads and re-parses the packaged defaults on each call, and one search_memories call reaches it about 4-5 times. The load-bearing claim, that this is a 'performance bottleneck', has no support. The parsed file is a 3-line packaged TOML resource (default_vault, search_max_results, search_max_tokens). In the same operation that parse sits next to a full vault note scan, exact-content search, a zk subprocess for each search root, and ranked probe searches for each root. The reviewer gives no measurement, profile, or observed latency.",
+    "policyCodes": [
+      "POLICY.NO_BESPOKE_REINVENTION"
+    ],
+    "factualBasis": "Owner contract, global AGENTS/CLAUDE policy 'No imported values: Don't inject unstated performance, broad accessibility, robustness, or convenience' and 'No proxy metrics'. Neither the repo AGENTS.md nor its README states a latency or startup-cost requirement for search, and no observed slowdown is reported. The reviewer's proposed fix is a hand-rolled function-attribute cache (hasattr check plus assignment to starter_config._cache). The standard library already provides that capability, so it falls under POLICY.NO_BESPOKE_REINVENTION. It also adds untyped dynamic attribute state to a function object, which conflicts with the repository's typed-code rule against escape hatches. Rejecting the finding preserves the owner's rule against speculative, unrequested optimisation. Evidence that would falsify this disposition: a measured profile that shows starter_config() as a material share of search latency, or an owner-stated latency requirement.",
+    "evidenceAnchors": [
+      "src/agent_memory/operations.py:324-338 (starter_config reads agent_memory.defaults/global.toml via importlib.resources and tomllib on every call)",
+      "src/agent_memory/defaults/global.toml (3 scalar keys)",
+      "src/agent_memory/operations.py:910-930 (search_memories: starter_config at 912, then scan_note_records, exact_content_records, fuzzy_content_records, search_content_ranked)",
+      "src/agent_memory/operations.py:990 (exact_content_records calls starter_config)",
+      "src/agent_memory/operations.py:1040 and 1055 (zk_search_scope / fuzzy path calls starter_config; zk subprocess per root)",
+      "src/agent_memory/operations.py:1130-1150 (search_content_ranked calls starter_config once, then probe_search_root per root)",
+      "AGENTS.md and README.md at 27a081c7: no performance or latency requirement for search",
+      "/home/dzack/ai/opencode/skills/policy-index/references/policies.md:304-312 (POLICY.NO_BESPOKE_REINVENTION)"
+    ],
+    "action": "no change",
+    "canonicalThread": null,
+    "supersedingCommit": null,
+    "debtIssue": null,
+    "rootConcern": "No accepted concern. The behaviour of the configuration read is correct, and repeating it costs nothing measured relative to the subprocess and vault-scan work in the same operation. Nothing remains false or unproven if the thread closes with an explicit non-change."
+  }
+}
