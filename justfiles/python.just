@@ -496,6 +496,7 @@ _pytest_with_coverage: _install-tools _python-pytest-history
 		"{{artifacts}}/scripts/emit-triage-directive.sh"
 		exit $ec
 	fi
+	project_python="$(bash "{{artifacts}}/scripts/qc-python-environment.sh" project coverage)"
 	if "$project_python" -m coverage xml -o "$coverage_xml"; then
 		:
 	else

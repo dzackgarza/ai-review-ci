@@ -4090,6 +4090,45 @@ def test_pytest_with_coverage_generates_xml_without_total_threshold(
     assert "Coverage XML report:" in output
 
 
+def test_pytest_with_coverage_writes_xml_after_a_test_syncs_the_project_environment(
+    tmp_path: pathlib.Path,
+) -> None:
+    project = tmp_path / "python-project"
+    (project / "tests").mkdir(parents=True)
+    (project / "src" / "synced_project").mkdir(parents=True)
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "synced-project"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n\n'
+        '[build-system]\nrequires = ["setuptools"]\nbuild-backend = "setuptools.build_meta"\n\n'
+        '[tool.setuptools.packages.find]\nwhere = ["src"]\n'
+    )
+    (project / "src" / "synced_project" / "__init__.py").write_text("def value() -> int:\n    return 1\n")
+    (project / "tests" / "test_sync.py").write_text(
+        "import pathlib\n"
+        "import subprocess\n"
+        "\n"
+        "from synced_project import value\n"
+        "\n"
+        "\n"
+        "def test_sync() -> None:\n"
+        "    project = pathlib.Path(__file__).resolve().parents[1]\n"
+        '    subprocess.run(["uv", "sync", "--project", str(project)], check=True)\n'
+        "    assert value() == 1\n"
+    )
+
+    cache_home = tmp_path / "cache"
+    result = run_just(
+        ROOT / "justfiles" / "python.just",
+        project,
+        "_pytest_with_coverage",
+        env=os.environ | {"XDG_CACHE_HOME": str(cache_home)},
+    )
+
+    output = result.stdout + result.stderr
+    project_slug = re.sub(r"[^A-Za-z0-9._-]", "_", str(project.resolve()))
+    assert result.returncode == 0, output
+    assert (cache_home / "quality-control" / "coverage" / project_slug / "coverage.xml").exists()
+
+
 def test_diff_cover_resolves_local_and_remote_base_refs(tmp_path: pathlib.Path) -> None:
     """Exercise the shared recipe against a clone with only a remote-tracking base."""
     upstream = tmp_path / "upstream"
