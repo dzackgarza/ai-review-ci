@@ -3,6 +3,7 @@ import os
 import pathlib
 import subprocess
 import sys
+from typing import Any
 
 import pytest
 
@@ -33,6 +34,8 @@ def _make_new_layout_unit(
     features: str,
     ts: float,
     payload_bytes: int,
+    source: int = 1,
+    deps: tuple[int, ...] = (),
 ) -> pathlib.Path:
     unit = target_dir / profile / "build" / pkg / unit_hash
     fp = unit / "fingerprint"
@@ -40,7 +43,7 @@ def _make_new_layout_unit(
     fp.mkdir(parents=True)
     out.mkdir(parents=True)
     (fp / f"{target_stem}.json").write_text(
-        json.dumps({"features": features, "profile": 1, "target": 1}),
+        json.dumps({"features": features, "profile": 1, "target": 1, "path": source, "compile_kind": 0, "deps": deps}),
         encoding="utf-8",
     )
     invoked = fp / "invoked.timestamp"
@@ -120,6 +123,28 @@ def test_sweep_prunes_debris_superseded_hashes_age_and_size_cap(tmp_path: pathli
     assert distinct_desktop.exists()
     assert not expired_dep.exists()
     assert not inc_dir.exists()
+
+
+@pytest.mark.parametrize(
+    ("stem", "older", "newer"),
+    [
+        ("lib-nix", {"source": 28}, {"source": 31}),
+        ("run-build-script-build-script-build", {"source": 0, "deps": (28,)}, {"source": 0, "deps": (31,)}),
+    ],
+)
+def test_sweep_keeps_every_version_of_a_dependency(
+    tmp_path: pathlib.Path, stem: str, older: dict[str, Any], newer: dict[str, Any]
+) -> None:
+    now = 1_800_000_000.0
+    units = [
+        _make_new_layout_unit(tmp_path, "debug", "nix", name, target_stem=stem, features="[]", ts=now - age, payload_bytes=10, **identity)
+        for name, age, identity in (("aaa111", 200.0, older), ("bbb222", 30.0, newer))
+    ]
+
+    stats = sweep_target_dir(tmp_path, now=now)
+
+    assert stats.removed_paths == 0
+    assert all(unit.exists() for unit in units)
 
 
 def test_sweep_prunes_legacy_cargo_layout(tmp_path: pathlib.Path) -> None:
