@@ -2840,7 +2840,7 @@ def test_python_scaffold_bare_push_does_not_require_tests_or_preflight(
 ) -> None:
     project = tmp_path / "python-scaffold-project"
     project.mkdir()
-    shutil.copy(ROOT / "scaffolds" / "python" / "justfile", project / "justfile")
+    shutil.copy(ROOT / "src" / "ai_review_ci" / "scaffolds" / "python" / "justfile", project / "justfile")
     (project / "pyproject.toml").write_text(
         "\n".join(
             [
@@ -3549,7 +3549,7 @@ def test_bun_scaffold_delegates_qc_in_project_directory(
 ) -> None:
     project = tmp_path / "bun-project"
     project.mkdir()
-    shutil.copy(ROOT / "scaffolds" / "bun" / "justfile", project / "justfile")
+    shutil.copy(ROOT / "src" / "ai_review_ci" / "scaffolds" / "bun" / "justfile", project / "justfile")
     (project / "package.json").write_text(json.dumps({"scripts": {}}) + "\n")
     (project / "bun.lock").write_text("")
     init_git_repo(project)
@@ -3648,7 +3648,7 @@ def test_scaffolds_delegate_qc_in_project_directory(
 ) -> None:
     project = tmp_path / f"{language}-project"
     project.mkdir()
-    shutil.copy(ROOT / "scaffolds" / language / "justfile", project / "justfile")
+    shutil.copy(ROOT / "src" / "ai_review_ci" / "scaffolds" / language / "justfile", project / "justfile")
     for relative_path, contents in project_files.items():
         target = project / relative_path
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -3689,7 +3689,7 @@ def test_bun_playwright_scaffold_delegates_app_boot_to_global_qc(
             "just",
             "--dry-run",
             "--justfile",
-            str(ROOT / "scaffolds" / "bun-playwright" / "justfile"),
+            str(ROOT / "src" / "ai_review_ci" / "scaffolds" / "bun-playwright" / "justfile"),
             "-d",
             str(project),
             "app-boot",
@@ -4881,7 +4881,7 @@ def test_commit_gate_does_not_block_on_doctor_or_types(
     (package_dir / "__init__.py").write_text("import yaml\n")
     (tests_dir / "test_placeholder.py").write_text("def test_placeholder() -> None:\n    assert True\n")
 
-    (project / "justfile").write_text((ROOT / "scaffolds" / "python" / "justfile").read_text())
+    (project / "justfile").write_text((ROOT / "src" / "ai_review_ci" / "scaffolds" / "python" / "justfile").read_text())
 
     init_git_repo(project)
     result = run_just(ROOT / "justfiles" / "python.just", project, "test-commit")
@@ -4902,7 +4902,7 @@ def test_python_subgate_doctor_preflight_accepts_central_bun_python_profile(
     (project / "pyproject.toml").write_text('[project]\nname = "composite-project"\nversion = "0.1.0"\n')
     (project / "package.json").write_text('{"scripts": {}}\n')
     (project / "bun.lock").write_text("")
-    (project / "justfile").write_text((ROOT / "scaffolds" / "bun-python" / "justfile").read_text())
+    (project / "justfile").write_text((ROOT / "src" / "ai_review_ci" / "scaffolds" / "bun-python" / "justfile").read_text())
 
     result = run_just(ROOT / "justfiles" / "python.just", project, "_doctor-preflight")
     output = result.stdout + result.stderr
@@ -5330,7 +5330,7 @@ def test_scaffold_bare_just_entrypoint_survives_working_directory_binding(
     just >= 1.46 without a JUST_WORKING_DIRECTORY export (#17)."""
     project = tmp_path / f"{language}-project"
     project.mkdir()
-    (project / "justfile").write_text((ROOT / "scaffolds" / language / "justfile").read_text())
+    (project / "justfile").write_text((ROOT / "src" / "ai_review_ci" / "scaffolds" / language / "justfile").read_text())
 
     clean_env = {k: v for k, v in os.environ.items() if k != "JUST_WORKING_DIRECTORY"}
     result = subprocess.run(
@@ -5353,7 +5353,7 @@ def test_scaffold_bare_just_entrypoint_survives_working_directory_binding(
 def test_scaffold_does_not_export_working_directory_routing_hint(language: str) -> None:
     """No scaffold may reintroduce a JUST_WORKING_DIRECTORY export: under just
     >= 1.46 that env var alone breaks bare `just` argument parsing (#17)."""
-    scaffold = (ROOT / "scaffolds" / language / "justfile").read_text()
+    scaffold = (ROOT / "src" / "ai_review_ci" / "scaffolds" / language / "justfile").read_text()
     assert "JUST_WORKING_DIRECTORY" not in scaffold
 
 

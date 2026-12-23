@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 import yaml
 
+from ai_review_ci.gates import PROJECT_PROFILES
 from ai_review_ci.install import (
     AISLOP_CONFIG,
     AMBIENT_WORKFLOW,
@@ -18,6 +19,7 @@ from ai_review_ci.install import (
     _write_scaffold,
     _write_trigger_workflows,
 )
+from tests.test_doctor import write_profile_shape
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -127,14 +129,6 @@ def test_install_writes_no_ambient_workflow_for_docs_and_configs(tmp_path: pathl
     assert sorted(p.name for p in (repo / ".github" / "workflows").iterdir()) == sorted([DEVELOPMENT_WORKFLOW, ISSUE_CLOSE_AUDIT_WORKFLOW])
 
 
-@pytest.mark.parametrize("profile", ["python", "bun", "bun-playwright", "bun-python", "rust", "sage"])
-def test_repo_and_packaged_scaffolds_are_identical(profile: str) -> None:
-    repo_scaffold = (ROOT / "scaffolds" / profile / "justfile").read_text()
-    packaged_scaffold = (ROOT / "src" / "ai_review_ci" / "scaffolds" / profile / "justfile").read_text()
-
-    assert repo_scaffold == packaged_scaffold
-
-
 @pytest.mark.parametrize("profile", ["python", "bun", "bun-playwright", "bun-python", "docs-and-configs", "rust", "sage"])
 def test_install_qc_scaffold_copies_the_packaged_scaffold_of_every_profile_it_accepts(tmp_path: pathlib.Path, profile: str) -> None:
     target = tmp_path / "target"
@@ -144,6 +138,77 @@ def test_install_qc_scaffold_copies_the_packaged_scaffold_of_every_profile_it_ac
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert (target / "justfile").read_text() == (ROOT / "src" / "ai_review_ci" / "scaffolds" / profile / "justfile").read_text()
+
+
+PACKAGED_SCAFFOLDS = ROOT / "src" / "ai_review_ci" / "scaffolds"
+PACKAGED_PROFILES = ["bun", "bun-playwright", "bun-python", "docs-and-configs", "python", "rust", "sage"]
+
+
+def _install_qc_scaffold(profile: str, target: pathlib.Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["just", "-f", str(ROOT / "justfile"), "install-qc-scaffold", profile, str(target)],
+        text=True, capture_output=True, check=False,
+    )
+
+
+@pytest.mark.parametrize("profile", ["", "missing", ".", "..", "python/..", "../scaffolds", "bun/extra"])
+def test_install_qc_scaffold_refuses_a_name_that_is_not_one_packaged_profile(tmp_path: pathlib.Path, profile: str) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+
+    result = _install_qc_scaffold(profile, target)
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert f"Error: profile must be one of: {', '.join(PACKAGED_PROFILES)}" in result.stdout
+    assert list(target.iterdir()) == []
+
+
+def test_install_qc_scaffold_refuses_an_existing_target_file(tmp_path: pathlib.Path) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+    (target / "justfile").write_text("existing\n")
+
+    result = _install_qc_scaffold("python", target)
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert f"Error: refusing to overwrite existing scaffold target: {target}/justfile" in result.stdout
+    assert (target / "justfile").read_text() == "existing\n"
+
+
+def test_project_profiles_match_the_packaged_scaffold_directories() -> None:
+    assert sorted(PROJECT_PROFILES) == sorted(path.name for path in PACKAGED_SCAFFOLDS.iterdir() if path.is_dir()) == PACKAGED_PROFILES
+
+
+@pytest.fixture(scope="module")
+def installed_wheel(tmp_path_factory: pytest.TempPathFactory) -> pathlib.Path:
+    root = tmp_path_factory.mktemp("wheel")
+    subprocess.run(["uv", "build", "--wheel", "--out-dir", str(root / "dist"), str(ROOT)], check=True, capture_output=True)
+    (wheel,) = (root / "dist").glob("*.whl")
+    subprocess.run(["uv", "pip", "install", "--no-deps", "--target", str(root / "site"), str(wheel)], check=True, capture_output=True)
+    return root / "site"
+
+
+@pytest.mark.parametrize("profile", PACKAGED_PROFILES)
+def test_installed_wheel_writes_the_scaffold_that_the_recipe_copies(tmp_path: pathlib.Path, installed_wheel: pathlib.Path, profile: str) -> None:
+    repo = _git_repo(tmp_path)
+    write_profile_shape(repo, profile)
+    recipe_target = tmp_path / "recipe-target"
+    recipe_target.mkdir()
+    assert _install_qc_scaffold(profile, recipe_target).returncode == 0
+    env = {**os.environ, "PYTHONPATH": str(installed_wheel)}
+
+    location = subprocess.run(
+        [sys.executable, "-c", "import ai_review_ci; print(ai_review_ci.__file__)"],
+        cwd=tmp_path, env=env, text=True, capture_output=True, check=True,
+    )
+    result = subprocess.run(
+        [sys.executable, "-m", "ai_review_ci.cli", "install", "--target", str(repo), "--branch", "main", "--profile", profile],
+        cwd=tmp_path, env=env, text=True, capture_output=True, check=False,
+    )
+
+    assert pathlib.Path(location.stdout.strip()).is_relative_to(installed_wheel)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (repo / "justfile").read_text() == (recipe_target / "justfile").read_text()
 
 
 def test_repository_ci_blocks_on_failed_correctness_checks() -> None:
@@ -170,7 +235,7 @@ def test_install_writes_profile_scaffold(tmp_path: pathlib.Path) -> None:
 
     _write_scaffold(repo, "rust")
 
-    assert (repo / "justfile").read_text() == (ROOT / "scaffolds" / "rust" / "justfile").read_text()
+    assert (repo / "justfile").read_text() == (ROOT / "src" / "ai_review_ci" / "scaffolds" / "rust" / "justfile").read_text()
 
 
 def test_install_local_files_finalize_with_doctor(tmp_path: pathlib.Path) -> None:
@@ -180,7 +245,7 @@ def test_install_local_files_finalize_with_doctor(tmp_path: pathlib.Path) -> Non
     _write_trigger_workflows(repo, "python")
     _prove_installation(repo)
 
-    assert (repo / "justfile").read_text() == (ROOT / "scaffolds" / "python" / "justfile").read_text()
+    assert (repo / "justfile").read_text() == (ROOT / "src" / "ai_review_ci" / "scaffolds" / "python" / "justfile").read_text()
 
 
 def test_install_writes_push_diagnostics_and_passes_doctor(tmp_path: pathlib.Path) -> None:

@@ -188,7 +188,7 @@ def test_doctor_and_preflight_reject_rust_build_recipe_without_cleanup(
     (project / "bun.lock").write_text("", encoding="utf-8")
     (project / "src-tauri").mkdir()
     (project / "src-tauri" / "Cargo.toml").write_text('[package]\nname = "app"\nversion = "0.1.0"\n', encoding="utf-8")
-    scaffold = (ROOT / "scaffolds" / "bun" / "justfile").read_text(encoding="utf-8")
+    scaffold = (ROOT / "src" / "ai_review_ci" / "scaffolds" / "bun" / "justfile").read_text(encoding="utf-8")
     (project / "justfile").write_text(
         scaffold
         + "\n[private]\nbuild-rust:\n    cargo build --manifest-path src-tauri/Cargo.toml\n"
@@ -230,7 +230,7 @@ def test_doctor_accepts_rust_build_recipes_with_central_cleanup_and_script_deleg
         "#!/usr/bin/env bash\ncargo build --manifest-path src-tauri/Cargo.toml\nai-review-ci rust-sweep --target .\n",
         encoding="utf-8",
     )
-    scaffold = (ROOT / "scaffolds" / "bun" / "justfile").read_text(encoding="utf-8")
+    scaffold = (ROOT / "src" / "ai_review_ci" / "scaffolds" / "bun" / "justfile").read_text(encoding="utf-8")
     (project / "justfile").write_text(
         scaffold
         + "\n[private]\nbuild:\n    @scripts/build.sh\n"
@@ -252,7 +252,7 @@ def test_doctor_preflight_allows_rust_sweep_delegation_in_bun_test_ci(tmp_path: 
     (project / "bun.lock").write_text("", encoding="utf-8")
     (project / "src-tauri").mkdir()
     (project / "src-tauri" / "Cargo.toml").write_text('[package]\nname = "app"\nversion = "0.1.0"\n', encoding="utf-8")
-    scaffold = (ROOT / "scaffolds" / "bun" / "justfile").read_text(encoding="utf-8")
+    scaffold = (ROOT / "src" / "ai_review_ci" / "scaffolds" / "bun" / "justfile").read_text(encoding="utf-8")
     updated = scaffold.replace(
         "test-ci:\n    @just -d . -f ~/ai-review-ci/justfiles/bun.just test-ci",
         "test-prepare:\n    cargo build --manifest-path src-tauri/Cargo.toml\n    @just -f ~/ai-review-ci/justfiles/rust.just -d . _rust-sweep\n\n[private]\ntest-ci: test-prepare\n    @just -d . -f ~/ai-review-ci/justfiles/bun.just test-ci",
