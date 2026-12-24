@@ -7,7 +7,6 @@ import sys
 from pathlib import Path
 
 REPO = "ghcr.io/dzackgarza/sage"
-WORKFLOW = ".github/workflows/research-environment-image.yml"
 
 
 def prepare() -> None:
@@ -23,12 +22,9 @@ def prepare() -> None:
     record, = json.loads(subprocess.check_output(["docker", "image", "inspect", tag]))
     revision = record["Config"]["Labels"]["org.opencontainers.image.revision"]
     image, = [name for name in record["RepoDigests"] if name.startswith(REPO + "@")]
-    workflow = subprocess.check_output([*git, "show", f"{head}:{WORKFLOW}"], text=True)
-    inputs = subprocess.check_output(["yq", ".on.push.paths[]", "-"], input=workflow, text=True)
-    pathspecs = [f":(glob){path}" for path in inputs.splitlines()]
-    if subprocess.check_output([*git, "diff", "--name-only", revision, head, "--", *pathspecs]):
-        sys.exit(f"Published image {revision} lacks current develop inputs at {head}")
-    print(image, head)
+    if subprocess.run([*git, "merge-base", "--is-ancestor", revision, head]).returncode:
+        sys.exit(f"Published image {revision} is not in the history of develop at {head}")
+    print(image, revision)
 
 
 if __name__ == "__main__":

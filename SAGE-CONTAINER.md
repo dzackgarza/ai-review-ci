@@ -41,7 +41,7 @@ reproducible runs. See the working
 
 ## Workstation use
 
-Run `sage-docker-update` to select the current Linux amd64 release. The command checks the fork's develop branch against the image revision. The image inputs are the push paths of the fork's [image workflow](https://github.com/dzackgarza/sage/blob/develop/.github/workflows/research-environment-image.yml) at the fetched head. A build that lacks a change to one of them cannot replace the running environment. After a successful update, run `sage`, `sage-docker-python`, `jupyter`, `lean`, `julia`, `pandoc` and the other [host commands](scripts/sage-docker) as usual.
+Run `sage-docker-update` to select the current Linux amd64 release. The command pulls the image and reads the develop revision it was built from. It refuses an image whose revision is not in the history of develop, and fast-forwards the Sage checkout to that revision, so the source matches the compiled products. After a successful update, run `sage`, `sage-docker-python`, `jupyter`, `lean`, `julia`, `pandoc` and the other [host commands](scripts/sage-docker) as usual.
 
 The [release resolver](scripts/sage-cloud.py) pulls `ghcr.io/dzackgarza/sage:develop` and names the pulled digest. An update removes the previous image only after the replacement starts. A failed candidate leaves the previous environment available.
 
