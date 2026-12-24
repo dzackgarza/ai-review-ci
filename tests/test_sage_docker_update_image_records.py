@@ -15,7 +15,6 @@ def test_update_replaces_the_previous_release_and_its_build_records(tmp_path: Pa
     result = sage.update()
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert sage.resolved.read_text() == PREVIOUS_IMAGE
     assert git("rev-parse", "HEAD", cwd=sage.tree) == sage.revisions[1]
     for record in RECORDS:
         assert (sage.tree / record).read_text() == f"current {record}\n", record

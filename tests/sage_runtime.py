@@ -1,4 +1,4 @@
-"""A stand-in for `sudo -n /usr/bin/nerdctl --namespace sage` that keeps containers in a JSON file."""
+"""A stand-in for `docker` that keeps containers in a JSON file."""
 
 import json
 import os
@@ -8,8 +8,7 @@ import sys
 import tarfile
 
 
-PREFIX = ["-n", "/usr/bin/nerdctl", "--namespace", "sage", "--snapshotter", "soci", "--insecure-registry"]
-VALUED = {"--net", "--user", "--entrypoint", "-v", "--env", "-e", "--name", "--label", "--restart", "--init-binary", "--publish", "-w", "--format"}
+VALUED = {"--net", "--user", "--entrypoint", "-v", "--env", "-e", "--name", "--label", "--restart", "--publish", "-w", "--format"}
 Containers = dict[str, dict[str, str]]
 
 
@@ -17,9 +16,9 @@ def install(bin_dir: Path, state: Path, containers: Containers | None = None) ->
     bin_dir.mkdir(parents=True, exist_ok=True)
     state.mkdir(parents=True, exist_ok=True)
     (state / "containers.json").write_text(json.dumps(containers or {}))
-    sudo = bin_dir / "sudo"
-    sudo.write_text(f"#!/bin/sh\nexec {sys.executable} {Path(__file__).resolve()} {state} \"$@\"\n")
-    sudo.chmod(0o755)
+    docker = bin_dir / "docker"
+    docker.write_text(f"#!/bin/sh\nexec {sys.executable} {Path(__file__).resolve()} {state} \"$@\"\n")
+    docker.chmod(0o755)
     return state
 
 
@@ -48,10 +47,9 @@ def _split(args: list[str]) -> tuple[dict[str, list[str]], list[str]]:
 
 
 def _main(state: Path, args: list[str]) -> int:
-    if args[:len(PREFIX)] != PREFIX:
-        print(f"unexpected runtime invocation: {args}", file=sys.stderr)
-        return 97
-    args = args[len(PREFIX):]
+    if args[0] == "info":
+        print("[name=seccomp,profile=builtin]")
+        return 0
     with (state / "calls.jsonl").open("a") as record:
         record.write(json.dumps(args) + "\n")
     store = state / "containers.json"

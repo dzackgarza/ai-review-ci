@@ -1,4 +1,4 @@
-"""A Lean checkout reached through its ~/gitclones link builds against the image's shared Mathlib."""
+"""A Lean checkout in ~/Dropbox/repos builds against the image's shared Mathlib."""
 
 from pathlib import Path
 import subprocess
@@ -8,10 +8,10 @@ import pytest
 
 pytestmark = pytest.mark.host_boundary
 ROOT = Path(__file__).resolve().parents[1]
-CHECKOUT = Path.home() / "gitclones" / "lean-cas-dsl"
+CHECKOUT = Path.home() / "Dropbox" / "repos" / "lean-cas-dsl"
 
 
-def test_lake_from_host_link_imports_shared_mathlib(tmp_path: Path) -> None:
+def test_lake_from_host_checkout_imports_shared_mathlib(tmp_path: Path) -> None:
     lake = tmp_path / "lake"
     lake.symlink_to(ROOT / "scripts" / "sage-docker")
 

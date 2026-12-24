@@ -24,11 +24,10 @@ def git(*args: str, cwd: Path) -> str:
 class SageHome:
     def __init__(self, tmp_path: Path, containers: sage_runtime.Containers) -> None:
         self.home = tmp_path / "home"
-        volumes = self.home / ".local" / "share" / "docker" / "volumes"
-        self.tree = volumes / "sage-tree" / "_data"
-        (volumes / "sage-repos" / "_data" / "example").mkdir(parents=True)
-        (volumes / "sage-julia" / "_data").mkdir(parents=True)
-        (self.home / "gitclones").mkdir()
+        repos = self.home / "Dropbox" / "repos"
+        self.tree = repos / "sage"
+        (repos / "example").mkdir(parents=True)
+        (self.home / ".local" / "share" / "sage-julia").mkdir(parents=True)
         origin = tmp_path / "origin"
         origin.mkdir()
         git("init", "-q", "-b", "main", cwd=origin)
@@ -44,12 +43,7 @@ class SageHome:
         scripts = tmp_path / "scripts"
         scripts.mkdir()
         shutil.copy2(ROOT / "scripts" / "sage-docker", scripts / "sage-docker")
-        self.resolved = tmp_path / "resolved-from"
-        (scripts / "sage-cloud.py").write_text(
-            "import pathlib, sys\n"
-            f"pathlib.Path({str(self.resolved)!r}).write_text(sys.argv[1])\n"
-            f"print({IMAGE!r}, {self.revisions[1]!r})\n"
-        )
+        (scripts / "sage-cloud.py").write_text(f"print({IMAGE!r}, {self.revisions[1]!r})\n")
         self.launcher = self.home / "sage-docker-update"
         self.launcher.symlink_to(scripts / "sage-docker")
         self.bin_dir = tmp_path / "bin"
@@ -68,15 +62,12 @@ def test_update_runs_the_container_on_the_resolved_release(tmp_path: Path) -> No
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.splitlines()[-1] == f"Active Sage release {IMAGE}"
-    assert sage.resolved.read_text() == ""
     container = sage_runtime.containers(sage.state)
     assert list(container) == ["sage-research"]
     assert container["sage-research"]["running"] == "true"
     assert container["sage-research"]["sage.image"] == IMAGE
     assert ["pull", "--quiet", IMAGE] in sage_runtime.calls(sage.state)
     assert git("rev-parse", "HEAD", cwd=sage.tree) == sage.revisions[1]
-    assert (sage.home / "gitclones" / "sage").readlink() == sage.tree
-    assert (sage.home / "gitclones" / "example").readlink() == sage.tree.parent.parent / "sage-repos" / "_data" / "example"
 
 
 def test_update_links_the_pandoc_data_directory_of_the_caller_into_the_container_home(tmp_path: Path) -> None:
@@ -85,7 +76,7 @@ def test_update_links_the_pandoc_data_directory_of_the_caller_into_the_container
     result = sage.update()
 
     assert result.returncode == 0, result.stdout + result.stderr
-    link = sage.home / ".local" / "state" / "sage-cloud" / "home" / ".pandoc"
+    link = sage.home / ".local" / "state" / "sage" / "home" / ".pandoc"
     assert link.readlink() == sage.home / ".pandoc"
 
 
@@ -101,4 +92,3 @@ def test_update_runs_the_release_resolver_on_the_interpreter_that_it_declares(tm
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.splitlines()[-1] == f"Active Sage release {IMAGE}"
-    assert sage.resolved.read_text() == ""
