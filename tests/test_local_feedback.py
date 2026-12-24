@@ -218,6 +218,7 @@ def test_push_runs_only_the_changed_cases_of_a_test_file(tmp_path: Path) -> None
         {"a server answers": "const port = 4;", "a server that stops closes": "`closes`,"},
     ),
     ("@fixture\ndef store():\n    return 1\n\nclass TestStore:\n    def test_opens(self, store):\n        assert store\n", {"TestStore::test_opens": "@fixture"}),
+    ("import unittest\n\n\nclass StoreTest(unittest.TestCase):\n    def test_opens(self):\n        self.assertTrue(1)\n", {"StoreTest::test_opens": "self.assertTrue(1)"}),
 ])
 def test_a_case_has_its_native_name_and_the_lines_that_it_reaches(source: str, cases: dict[str, str]) -> None:
     read = Contents.read("a.test.ts" if "const" in source else "test_a.py", source)
