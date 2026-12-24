@@ -69,6 +69,18 @@ _accept-005-v1-2b:
     just test-file tests/test_declaration_lint.py
     just _test-marked "lean_boundary or mathlib_boundary" tests/test_local_lean.py tests/test_declaration_lint.py
 
+[doc("Compare the guarded repositories with the pins in pins/ and print the findings; nothing is pinned and no issue is opened.")]
+[private]
+_watch-dry-run:
+    python3 "{{repo}}/scripts/watch.py" all --dry-run
+
+[doc("Acceptance of milestone 005 v1.1b: the tests of the append-only check and of the watch, then the watch on the live repositories.")]
+[private]
+_accept-005-v1-1b:
+    just test-file tests/test_append_only.py
+    just test-file tests/test_watch.py
+    just _watch-dry-run
+
 [doc("Run one literal test file or exact case (pytest for .py, bun test for .ts) with a 60-second default budget.")]
 test-file file test_case="":
     @python3 "{{repo}}/scripts/test-focus.py" --runner {{if file =~ '\.ts$' { "bun" } else { "pytest" } }} --file {{quote(file)}} {{if test_case == "" { "" } else { "--case " + quote(test_case) }}}

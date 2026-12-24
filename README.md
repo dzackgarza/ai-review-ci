@@ -368,6 +368,21 @@ jobs:
 
 At each push the workflow runs `scripts/append_only.py` against the state before the push and against the latest tag `suite-*`, and the role check `check_role_diff.py` of `dzackgarza/ai` on the pushed commits. It fails when a sealed file is changed or missing, when a line of the seal, an expected row or a passing row is changed or removed, or when a commit changes a path outside its role; each message names the file or the row. The first push of a new branch has no state before it and is compared with the latest suite tag only; a repository without a suite tag is compared with the state before the push only. The local hooks can be skipped with `--no-verify`; this check runs from here, so no commit of the guarded repository changes it.
 
+### Hourly watch of the guards
+
+The workflow `watch.yml` runs `scripts/watch.py all` at minute 17 of every hour. It reads the four repositories `cas-dsl`, `lean-categories`, `lean-cas-dsl-leaf-contracts` and `lean-cas-dsl-leaves` from here, so no commit in them can switch it off, and compares them with the files in `pins/`:
+
+| Pin | Holds | Check |
+| --- | --- | --- |
+| `pins/workflows.tsv` | repository, path and SHA-256 of each workflow file and of each other pinned file at `main`; no header line | `callers` |
+| `pins/rulesets.json` | the output of `protect.py export` of `dzackgarza/ai`: name, target, enforcement, conditions and rules of each ruleset | `rulesets` |
+| `pins/suites.tsv` | tag, commit and tree of `tests/` of each tag `suite-*` of cas-dsl | `suites` |
+| `pins/history.tsv` | repository and the commit after which the role check begins; no header line | `history` |
+
+`history` runs `check_role_diff.py` of `dzackgarza/ai` on the commits since the pin and `scripts/append_only.py` from each suite tag to `main`. A finding is a line such as `workflow missing: cas-dsl/.github/workflows/suite-guard.yml`; it fails the run and opens one issue with the label `suite-guard`, whose title is the finding. While that issue is open, later runs open no second one. `just _watch-dry-run` prints the findings without opening an issue.
+
+A pin changes by a commit in this repository that names the task that changed the guarded object, for example the task that edited a workflow file or applied a ruleset; the commit replaces the row or the ruleset with the new state. A change that no task explains is the finding, and its pin stays. The one pin that the watch writes itself is the row of a suite tag that it sees for the first time: when the tag is on `main`, holds every line of the tag before it in version order and loses none to the tag after it, the run commits the row with the message `Pin <tag> [skip ci]`.
+
 ## Canonical operations
 
 Install or update the label taxonomy:
