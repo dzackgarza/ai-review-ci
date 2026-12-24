@@ -40,20 +40,6 @@ def test_the_probe_is_an_exported_theorem_inside_the_closing_namespace() -> None
     assert measure.append_probe("module\n", 1) == "module\n\npublic theorem timingProbe1 : True := trivial\n"
 
 
-def test_the_default_leaf_is_the_file_with_the_most_importers(tmp_path: Path) -> None:
-    for name, text in {
-        "P/Leaf.lean": "module\npublic import Mathlib.Logic.Basic\n",
-        "P/Mid.lean": "module\npublic import P.Leaf\n",
-        "P/Top.lean": "module\npublic import P.Mid\n",
-        "P.lean": "module\npublic import P.Top\n",
-    }.items():
-        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / name).write_text(text)
-    counts = measure.importers(tmp_path)
-    assert max(counts, key=counts.__getitem__) == tmp_path / "P" / "Leaf.lean"
-    assert counts[tmp_path / "P" / "Leaf.lean"] == 3
-
-
 def test_an_unprepared_project_is_refused_with_the_preparation_command(tmp_path: Path) -> None:
     result = subprocess.run([sys.executable, str(SCRIPT), str(tmp_path)], capture_output=True, text=True)
     assert result.returncode == 2

@@ -19,12 +19,16 @@ import tempfile
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from ai_review_ci.local_lean import import_graph, importing
+
+DESCRIPTION = "Time the shared Lean commit and push tiers on a copy of a prepared Lake project."
 CHECKOUT = Path(__file__).resolve().parents[1]
 RECORD = CHECKOUT / "records" / "tier-timing.tsv"
 COLUMNS = ("date", "project", "revision", "tier", "run", "seconds", "result")
 LARGEST = 600
 QUIET = ("-c", "core.hooksPath=/dev/null", "-c", "user.name=measure-lean-tiers", "-c", "user.email=measure@localhost")
-IMPORT = re.compile(r"^\s*(?:public\s+|meta\s+|private\s+)*import\s+(.+)$")
 
 
 def push_budget(median: float) -> int:
@@ -42,33 +46,12 @@ def row(date: str, project: str, revision: str, tier: str, run: int, seconds: fl
     return "\t".join((date, project, revision, tier, str(run), f"{seconds:.1f}", result))
 
 
-def module_of(path: Path, root: Path) -> str:
-    return ".".join(path.relative_to(root).with_suffix("").parts)
-
-
-def importers(root: Path) -> dict[Path, int]:
-    """For each Lean file of the project, the number of project files that import it, directly or not."""
-    files = [path for path in root.rglob("*.lean") if ".lake" not in path.relative_to(root).parts]
-    modules = {module_of(path, root): path for path in files}
-    direct: dict[Path, set[Path]] = {path: set() for path in files}
-    for path in files:
-        for line in path.read_text().splitlines():
-            found = IMPORT.match(line)
-            if found:
-                for name in found.group(1).split():
-                    if name in modules:
-                        direct[modules[name]].add(path)
-    counts = {}
-    for path in files:
-        seen: set[Path] = set()
-        pending = list(direct[path])
-        while pending:
-            user = pending.pop()
-            if user not in seen:
-                seen.add(user)
-                pending.extend(direct[user])
-        counts[path] = len(seen)
-    return counts
+def most_imported(copy: Path) -> Path:
+    """The tracked Lean file that the most project files import, directly or not."""
+    listed = subprocess.run(["git", "ls-files", "-z", "--", "*.lean"], cwd=copy, capture_output=True, text=True, check=True).stdout
+    files = [path for path in listed.split("\0") if path]
+    graph = import_graph(copy, "HEAD")
+    return copy / max(files, key=lambda path: (len(importing([path], graph, transitive=True)), path))
 
 
 def append_probe(text: str, run: int) -> str:
@@ -83,7 +66,7 @@ def append_probe(text: str, run: int) -> str:
 
 
 def git(directory: Path, *arguments: str) -> None:
-    subprocess.run(["git", *QUIET, *arguments], cwd=directory, check=True, capture_output=True)
+    subprocess.run(["git", *QUIET, *arguments], cwd=directory, check=True, stdout=sys.stderr)
 
 
 def scratch(project: Path, into: Path) -> Path:
@@ -92,7 +75,7 @@ def scratch(project: Path, into: Path) -> Path:
     shutil.copytree(project, copy, ignore=lambda directory, names: ["packages"] if Path(directory).name == ".lake" else [".git"] if Path(directory) == project else [])
     (copy / ".lake").mkdir(exist_ok=True)
     (copy / ".lake" / "packages").symlink_to((project / ".lake" / "packages").resolve())
-    subprocess.run(["lake", "build"], cwd=copy, check=True, capture_output=True)
+    subprocess.run(["lake", "build"], cwd=copy, check=True, stdout=sys.stderr)
     origin = into / "origin.git"
     subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
     git(copy, "init", "-q", "-b", "main")
@@ -116,8 +99,11 @@ def timed(copy: Path, tier: str, environment: dict[str, str]) -> tuple[float, st
 
 
 def revision(project: Path) -> str:
-    found = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=project, capture_output=True, text=True)
-    return found.stdout.strip() or "unknown"
+    """The last commit that changed the measured project directory."""
+    found = subprocess.run(["git", "log", "-1", "--format=%h", "--", "."], cwd=project, capture_output=True, text=True, check=True).stdout.strip()
+    if not found:
+        raise SystemExit(f"{project}: no commit holds this project; commit it before measuring")
+    return found
 
 
 def record(rows: list[str]) -> None:
@@ -130,24 +116,23 @@ def record(rows: list[str]) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=DESCRIPTION)
     parser.add_argument("directory", type=Path)
-    parser.add_argument("--leaf", type=Path, help="the Lean file to change; default: the file with the most importers")
+    parser.add_argument("--leaf", type=Path, help="the Lean file to change; default: the file that the most project files import")
     parser.add_argument("--runs", type=int, default=3)
     arguments = parser.parse_args()
     project = arguments.directory.resolve()
     if not (project / ".lake" / "packages" / "mathlib").is_dir():
         print(f"{arguments.directory}: Mathlib is not prepared; run `lake exe cache get` in that directory first", file=sys.stderr)
         return 2
-    counts = importers(project)
-    leaf = (project / arguments.leaf).resolve() if arguments.leaf else max(counts, key=lambda path: (counts[path], str(path)))
     date = datetime.datetime.now(datetime.UTC).date().isoformat()
     name, base = project.name, revision(project)
-    rows, seconds = [], {"commit": [], "push": []}
+    rows: list[str] = []
+    seconds: dict[str, list[float]] = {"commit": [], "push": []}
     unfinished = False
     with tempfile.TemporaryDirectory(prefix="measure-lean-tiers-") as directory:
         copy = scratch(project, Path(directory))
-        target = copy / leaf.relative_to(project)
+        target = copy / arguments.leaf if arguments.leaf else most_imported(copy)
         for run in range(1, arguments.runs + 1):
             target.write_text(append_probe(target.read_text(), run))
             git(copy, "add", "--", str(target.relative_to(copy)))

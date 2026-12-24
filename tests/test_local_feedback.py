@@ -7,8 +7,6 @@ from pathlib import Path
 
 import pytest
 
-from ai_review_ci.local_feedback import NoResult, budget, ended, run
-
 from tests.test_development_tiers import LOCAL_COMMIT, LOCAL_PUSH, git
 
 IDENTITY = ("-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "core.hooksPath=/dev/null")
@@ -160,13 +158,17 @@ def test_a_budget_that_ends_names_the_elapsed_and_the_limit(tmp_path: Path) -> N
     assert re.search(r"No result: .*: the time budget ended \(0\.0 s of 0 s\)", output), output
 
 
-def test_the_elapsed_time_is_that_of_the_step_that_stopped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AI_REVIEW_CI_LOCAL_BUDGET", "1")
-    deadline = budget()
-    time.sleep(0.5)
-    started = time.monotonic()
-    with pytest.raises(NoResult):
-        run(["sleep", "5"], tmp_path, deadline)
-    found = re.fullmatch(r"\((\d+\.\d) s of 1 s\)", ended(started))
-    assert found is not None
-    assert float(found.group(1)) < 0.8
+def test_the_elapsed_time_of_a_push_is_that_of_the_test_file_that_stopped(tmp_path: Path) -> None:
+    published(tmp_path, {"justfile": TEST_FILE_RECIPE, "shared.py": "VALUE = 1\n"})
+    commit(tmp_path, {
+        "shared.py": "VALUE = 2\n",
+        "tests/test_a_quick.py": "import time\ntime.sleep(1)\n",
+        "tests/test_b_slow.py": "import time\ntime.sleep(30)\n",
+    })
+    result = subprocess.run(["env", "AI_REVIEW_CI_LOCAL_BUDGET=2", *LOCAL_PUSH], cwd=tmp_path, capture_output=True, text=True)
+    output = result.stdout + result.stderr
+    assert result.returncode == 1, output
+    assert "Test passed: tests/test_a_quick.py" in result.stdout, output
+    found = re.search(r"No result: tests/test_b_slow\.py: the time budget ended \((\d+\.\d) s of 2 s\)", result.stderr)
+    assert found is not None, output
+    assert 2.0 <= float(found.group(1)) < 2.9, output
