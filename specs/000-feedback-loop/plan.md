@@ -165,7 +165,7 @@ pytest-only, parent-only or artifact-only coverage. The separate ai, leaf and
 contract workers receive the actual full support matrix, revision and public command/API;
 they do not receive permission to silently omit unfinished profiles.
 
-[cas-gate]: https://github.com/dzackgarza/cas-dsl/blob/main/specs/001-categorical-research-language/tasks.md#core-transport-gate
+[cas-gate]: https://github.com/dzackgarza/cas-dsl/blob/main/specs/001-categorical-research-language/records/v1.18.md#t172-record-the-finished-core
 [ai-tasks]: https://github.com/dzackgarza/ai/blob/main/specs/000-feedback-loop/tasks.md
 
 The [checked dependency graph](https://github.com/dzackgarza/ai/blob/main/specs/000-feedback-loop/timing-dependencies.dot) records the exact owner-task prerequisites. The existing Spec Kit task files remain the allocation and completion authority.
