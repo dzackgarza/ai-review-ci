@@ -127,12 +127,14 @@ def test_push_runs_the_tests_that_use_the_changed_source(tmp_path: Path) -> None
     assert "Test passed: tests/test_area.py" in output
 
 
-def test_push_publishes_a_failing_test_that_comes_before_its_fix(tmp_path: Path) -> None:
+@pytest.mark.parametrize("record", [{}, {"records/timing/20261224T000000Z-0.jsonl": '{"run": "published with the reproduction"}\n'}])
+def test_push_publishes_a_failing_test_that_comes_before_its_fix(tmp_path: Path, record: dict[str, str]) -> None:
     published(tmp_path, {"justfile": TEST_FILE_RECIPE})
-    commit(tmp_path, {"tests/test_bug.py": "raise SystemExit('the defect')\n"})
+    commit(tmp_path, {"tests/test_bug.py": "raise SystemExit('the defect')\n", **record})
     status, output = gate(tmp_path, LOCAL_PUSH)
     assert status == 0, output
     assert "the defect" in output
+    assert "This push changes only tests" in output
 
 
 def test_push_refuses_a_test_that_does_not_finish_and_names_the_test_that_it_did_not_start(tmp_path: Path) -> None:
