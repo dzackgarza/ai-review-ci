@@ -58,7 +58,7 @@ def supports_tests(path: str) -> bool:
     return is_test(path) or bool({"test", "tests", "__tests__"} & set(PurePosixPath(path).parts)) or path.endswith(".md")
 
 
-def python_cases(source: str) -> Iterator[tuple[str, int, int]]:
+def python_functions(source: str, tests: bool) -> Iterator[tuple[str, int, int]]:
     try:
         body = ast.parse(source).body
     except SyntaxError:
@@ -69,10 +69,14 @@ def python_cases(source: str) -> Iterator[tuple[str, int, int]]:
         if isinstance(node, ast.ClassDef)
         and (node.name.startswith("Test") or any(ast.unparse(base).split(".")[-1] == "TestCase" for base in node.bases))
     ]
-    for nodes, prefix in [(body, ""), *classes]:
+    for nodes, prefix in [(body, ""), *classes] if tests else classes:
         for node in nodes:
-            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name.startswith("test"):
-                yield prefix + node.name, min([node, *node.decorator_list], key=lambda item: item.lineno).lineno - 1, node.end_lineno or node.lineno
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name.startswith("test") == tests:
+                yield (prefix if tests else "") + node.name, min([node, *node.decorator_list], key=lambda item: item.lineno).lineno - 1, node.end_lineno or node.lineno
+
+
+def python_cases(source: str) -> Iterator[tuple[str, int, int]]:
+    return python_functions(source, True)
 
 
 def script_cases(source: str) -> Iterator[tuple[str, int, int]]:
@@ -121,6 +125,9 @@ class Contents:
         for case, start, end in found:
             owner[start:end] = [case] * (end - start)
         within = definitions_of(raw)
+        if path.endswith(PYTHON):
+            for method, start, end in python_functions(source, False):
+                within[start:end] = [method] * (end - start)
         bodies: dict[str, set[str]] = {}
         definitions: dict[str, set[str]] = {}
         for at, line in enumerate(raw):

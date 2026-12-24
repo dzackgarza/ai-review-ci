@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -41,6 +42,7 @@ LINTER = re.compile(r"set_option (linter\.[\w.]+) false")
 BAD_IMPORT = re.compile(r"^bad import '([^']+)'")
 UNSTABLE = re.compile(r"\?[\w✝]+(?:\.\d+)*|✝[⁰¹²³⁴⁵⁶⁷⁸⁹]*")
 REQUIRE = re.compile(r"^\s*(?:require\s|\[\[require\]\])", re.MULTILINE)
+PACKAGE = re.compile(r"^\s*package\s+(«[^»]+»|[\w.-]+)", re.MULTILINE)
 WAITING = "waiting for the machine-wide QC lock"
 ACQUIRED = re.compile(r"^# acquired the machine-wide QC lock after (\d+)s", re.MULTILINE)
 
@@ -102,20 +104,97 @@ def import_graph(root: Path, version: str) -> dict[str, set[str]]:
     return importers
 
 
-def importing(paths: list[str], graph: dict[str, set[str]], transitive: bool) -> list[str]:
+@dataclass
+class Importers:
+    """The importing files that see the change, and those left out with the reason."""
+
+    checked: list[str] = field(default_factory=list)
+    left_out: dict[str, list[str]] = field(default_factory=dict)
+    excluded: Counter[str] = field(default_factory=Counter)
+
+
+def importing(paths: list[str], graph: dict[str, set[str]], transitive: bool, tree: Path) -> Importers:
+    """Follow the imports into the files whose Lake package takes the imported module from the candidate."""
     seen = dict.fromkeys(paths)
     pending = list(paths)
-    found = []
+    found = Importers()
     while pending:
-        parts = PurePosixPath(pending.pop(0)).parts
+        module = pending.pop(0)
+        parts = PurePosixPath(module).parts
         for start in range(len(parts)):
             for path in sorted(graph.get("/".join(parts[start:]), ())):
-                if path not in seen and not excluded(path):
-                    seen[path] = None
-                    found.append(path)
-                    if transitive:
-                        pending.append(path)
+                if path in seen:
+                    continue
+                seen[path] = None
+                if excluded(path):
+                    found.excluded[excluded_directory(path)] += 1
+                    continue
+                reason = unseen(package_of(module, tree), package_of(path, tree), tree)
+                if reason:
+                    found.left_out.setdefault(reason, []).append(path)
+                    continue
+                found.checked.append(path)
+                if transitive:
+                    pending.append(path)
     return found
+
+
+def excluded_directory(path: str) -> str:
+    """The first directory of the path that the shared exclusions name."""
+    parents = PurePosixPath(path).parents
+    found = (directory.as_posix() for directory in reversed(parents) if directory.parts and excluded(f"{directory.as_posix()}/_"))
+    return next(found, PurePosixPath(path).parent.as_posix())
+
+
+def unseen(provider: str | None, user: str | None, tree: Path) -> str:
+    """Why the package of an importing file cannot see the candidate's module, or an empty string when it can.
+
+    A package compiles against the candidate when it is the module's own package, when its
+    manifest takes that package by path, or when it has no manifest and requires packages,
+    which leaves it unprepared and refused. Any other package compiles against something else.
+    """
+    if provider is None or user is None or provider == user:
+        return ""
+    package = tree / user
+    if not (package / "lake-manifest.json").is_file():
+        if requires(package):
+            return ""
+        return f"{user} does not depend on the package of the changed module"
+    entries = packages_directory(package)[1]
+    for entry in entries:
+        if entry.get("type") == "path" and same_directory(user, entry.get("dir", ""), provider):
+            return ""
+    name = comparable(package_name(tree / provider))
+    entry = next((entry for entry in entries if comparable(entry.get("name", "")) == name), None)
+    if entry is None:
+        return f"{user} does not depend on the package of the changed module"
+    if entry.get("type") == "git":
+        return f"{user} takes {entry['name']} from git at {entry.get('rev', '')[:12]}"
+    return f"{user} takes {entry['name']} from {entry.get('dir', '')}"
+
+
+def same_directory(user: str, relative: str, provider: str) -> bool:
+    return os.path.normpath(os.path.join(user, relative)) == os.path.normpath(provider)
+
+
+def comparable(name: str) -> str:
+    return name.strip("«»").replace("-", "_")
+
+
+def requires(package: Path) -> bool:
+    return any(REQUIRE.search((package / name).read_text()) for name in ("lakefile.lean", "lakefile.toml") if (package / name).is_file())
+
+
+def package_name(package: Path) -> str:
+    """The name of a Lake package, from its manifest or else from its Lake file."""
+    manifest = package / "lake-manifest.json"
+    if manifest.is_file() and (name := json.loads(manifest.read_text()).get("name")):
+        return name
+    if (package / "lakefile.toml").is_file():
+        return str(tomllib.loads((package / "lakefile.toml").read_text()).get("name", ""))
+    if (package / "lakefile.lean").is_file() and (match := PACKAGE.search((package / "lakefile.lean").read_text())):
+        return match[1]
+    return ""
 
 
 def package_of(path: str, tree: Path) -> str | None:
@@ -148,9 +227,7 @@ def require_dependencies(tree: Path, package: str) -> None:
     """
     directory, dependencies = packages_directory(tree / package)
     missing = []
-    if not (tree / package / "lake-manifest.json").is_file() and any(
-        REQUIRE.search((tree / package / name).read_text()) for name in ("lakefile.lean", "lakefile.toml") if (tree / package / name).is_file()
-    ):
+    if not (tree / package / "lake-manifest.json").is_file() and requires(tree / package):
         missing.append("no lake-manifest.json locks them")
     for dependency in dependencies:
         checkout = tree / package / directory / dependency["name"]
@@ -277,14 +354,20 @@ def compile_files(paths: list[str], tree: Path, package: str, deadline: float, *
     unknown = r"^error: unknown (?:package|target|module)"
     modules, single = files, []
     status, output = attempt(["build", "--no-ansi", *files]) if files else (0, "")
-    if status and re.search(unknown, output, re.MULTILINE):
+    while status and build.finished and re.search(unknown, output, re.MULTILINE):
+        named = outside_library(output, modules)
+        if not named:
 
-        def belongs(file: str) -> bool:
-            return not re.search(unknown, attempt(["build", "--no-ansi", "--no-build", f"{file}:deps"])[1], re.MULTILINE)
+            def belongs(file: str) -> bool:
+                return not re.search(unknown, attempt(["build", "--no-ansi", "--no-build", f"{file}:deps"])[1], re.MULTILINE)
 
-        modules = [file for file in files if belongs(file)]
-        single = [file for file in files if file not in modules]
-        status, output = attempt(["build", "--no-ansi", *modules]) if modules and build.finished else (0, "")
+            single += [file for file in modules if not belongs(file)]
+            modules = [file for file in modules if file not in single]
+            status, output = attempt(["build", "--no-ansi", *modules]) if modules and build.finished else (0, "")
+            break
+        single += named
+        modules = [file for file in modules if file not in named]
+        status, output = attempt(["build", "--no-ansi", *modules]) if modules else (0, "")
     judge(status, output)
     if everything and build.finished:
         judge(*attempt(["build", "--no-ansi"]))
@@ -293,6 +376,21 @@ def compile_files(paths: list[str], tree: Path, package: str, deadline: float, *
             judge(*attempt(["lean", file]))
     build.findings = list(dict.fromkeys(build.findings))
     return build
+
+
+def outside_library(output: str, files: list[str]) -> list[str]:
+    """The files of a build call that Lake's first message about an unknown argument names.
+
+    Lake stops at the first argument that is no target of the package, so each message
+    names one file, or every file of one directory below the package.
+    """
+    if match := re.search(r"^error: unknown target `([^`]+)`", output, re.MULTILINE):
+        return [file for file in files if file == match[1]]
+    if match := re.search(r"^error: unknown package `([^`]+)`", output, re.MULTILINE):
+        return [file for file in files if len(PurePosixPath(file).parts) == 2 and PurePosixPath(file).parts[0] == match[1]]
+    if match := re.search(r"^error: unknown module source path `([^`]+)`", output, re.MULTILINE):
+        return [file for file in files if file == match[1]]
+    return []
 
 
 @contextmanager
@@ -368,7 +466,7 @@ def compare(findings: list[Finding], root: Path, base: str | None, changed: dict
         return findings, ""
     if base is None:
         return findings, "there is no base commit"
-    if any(PurePosixPath(path).name in CONFIGURATION for path in changed):
+    if any(PurePosixPath(path).name in CONFIGURATION and not excluded(path) for path in changed):
         return findings, "the change edits the Lake configuration"
     renamed = {path: old for path, old in changed.items() if old}
     known = []
@@ -393,10 +491,16 @@ def examine(
 ) -> tuple[list[Finding], str, int]:
     """Compile the changed Lean files and their importers; return the findings, why they were not compared, and the steps without a result."""
     sources = [path for path in changed if path.endswith(".lean") and PurePosixPath(path).name != "lakefile.lean" and not excluded(path)]
-    users = importing([*sources, *(path for path in removed if path.endswith(".lean"))], import_graph(root, version), transitive)
-    configured = {package_of(path, tree) for path in [*changed, *removed] if PurePosixPath(path).name in CONFIGURATION}
+    users = importing([*sources, *(path for path in removed if path.endswith(".lean"))], import_graph(root, version), transitive, tree)
+    for reason, paths in sorted(users.left_out.items()):
+        print(f"Not checked ({reason}): {' '.join(sorted(paths))}")
+    for directory, count in sorted(users.excluded.items()):
+        print(f"Not checked (excluded directory {directory}): {count} importing file(s)")
+    settings = [path for path in changed if PurePosixPath(path).name in CONFIGURATION and not excluded(path)]
+    settings += [path for path in removed if PurePosixPath(path).name in CONFIGURATION and not excluded(path) and has_lean(root, version, path)]
+    configured = {package_of(path, tree) for path in settings}
     grouped: dict[str, list[str]] = {package: [] for package in configured if package is not None}
-    for path in [*sources, *users]:
+    for path in [*sources, *users.checked]:
         package = package_of(path, tree)
         if package is None:
             print(f"Not checked (no Lake package): {path}")
@@ -425,6 +529,13 @@ def examine(
     if not findings:
         return [], "", unfinished
     return *compare(findings, root, base, changed, deadline), unfinished
+
+
+def has_lean(root: Path, version: str, removed: str) -> bool:
+    """Whether the candidate still has a Lean file below the directory of a removed configuration file."""
+    directory = PurePosixPath(removed).parent.as_posix()
+    listed = ["ls-files", "-z"] if version == "index" else ["ls-tree", "-r", "-z", "--name-only", version]
+    return any(path.endswith(".lean") for path in names(git(root, *listed, "--", "." if directory == "." else directory)))
 
 
 def check(ranges: list[tuple[str, str | None]], scope: Literal["staged", "push"], other_paths: list[str], deadline: float) -> int:
