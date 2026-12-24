@@ -9,13 +9,14 @@
 Rewrites <semgrep.json> in place without each ERROR finding whose rule, path and repository (the
 GitHub slug of `origin` in the working directory) match an entry whose issue of
 dzackgarza/ai-review-ci is open, and prints each dropped finding. The issue state comes from
-the public GitHub REST API with no token (the QC tier runs without one, #218); if it cannot be
-read, the gate fails. Warning and informational findings remain in the report
+the GitHub REST API at `GITHUB_API_URL`, or the public one, with no token (the QC tier runs
+without one, #218); if it cannot be read, the gate fails. Warning and informational findings remain in the report
 for review. Exit 0 with no ERROR findings left, 1 with ERROR findings left,
 2 when an issue state cannot be read.
 """
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -37,7 +38,8 @@ def repository() -> str | None:
 
 
 def issue_open(number: int) -> bool:
-    url = f"https://api.github.com/repos/{ISSUES}/issues/{number}"
+    api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
+    url = f"{api}/repos/{ISSUES}/issues/{number}"
     try:
         with urllib.request.urlopen(url, timeout=30) as response:
             return json.load(response)["state"] == "open"

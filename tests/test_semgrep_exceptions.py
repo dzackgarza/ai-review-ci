@@ -1,9 +1,14 @@
 """An owner-granted semgrep exception drops exactly its rule, path and repository while its issue
-is open (#450). The issue states are read from the public GitHub API."""
+is open (#450). A local server answers `GET /repos/{owner}/{repo}/issues/{issue_number}` with the
+example of GitHub's OpenAPI description (https://github.com/github/rest-api-description), so the
+request limit of the public API for callers without a token cannot decide a test."""
 
 import json
 import subprocess
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Thread
 
 import pytest
 
@@ -13,6 +18,30 @@ RULE = "yaml.github-actions.security.pull-request-target-code-checkout.pull-requ
 PATH = ".github/workflows/custodian-review.yml"
 OPEN_ISSUE = 450
 CLOSED_ISSUE = 447
+UNKNOWN_ISSUE = 999
+ISSUE = json.loads((ROOT / "tests" / "fixtures" / "github-api" / "issue.json").read_text())
+ISSUES = {
+    f"/repos/dzackgarza/ai-review-ci/issues/{number}": ISSUE | {"number": number, "state": state}
+    for number, state in ((OPEN_ISSUE, "open"), (CLOSED_ISSUE, "closed"))
+}
+
+
+class _GitHubApi(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        issue = ISSUES.get(self.path)
+        self.send_response(200 if issue else 404)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(json.dumps(issue or {"message": "Not Found", "documentation_url": "https://docs.github.com/rest"}).encode())
+
+
+@pytest.fixture(autouse=True)
+def _github_api(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    with ThreadingHTTPServer(("127.0.0.1", 0), _GitHubApi) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        monkeypatch.setenv("GITHUB_API_URL", f"http://127.0.0.1:{server.server_port}")
+        yield
+        server.shutdown()
 
 
 def _gate(tmp_path: Path, origin: str, issue: int, path: str) -> tuple[int, list[dict[str, str]]]:
@@ -45,6 +74,12 @@ def test_the_finding_stays_otherwise(tmp_path: Path, origin: str, issue: int, pa
     rc, results = _gate(tmp_path, origin, issue, path)
     assert rc == 1
     assert [r["path"] for r in results] == [path]
+
+
+def test_an_unreadable_issue_state_fails_the_gate(tmp_path: Path) -> None:
+    rc, results = _gate(tmp_path, "git@github.com:dzackgarza/lean-cas-dsl.git", UNKNOWN_ISSUE, PATH)
+    assert rc == 2
+    assert [r["path"] for r in results] == [PATH]
 
 
 @pytest.mark.parametrize("severity", ["WARNING", "INFO"])

@@ -273,12 +273,13 @@ def test_doctor_preflight_allows_rust_sweep_delegation_in_bun_test_ci(tmp_path: 
 
     sweep_recipe = subprocess.run(
         ["just", "-f", str(RUST_JUST), "-d", str(project), "_rust-sweep"],
+        env={key: value for key, value in os.environ.items() if key != "GITHUB_ACTIONS"},
         text=True,
         capture_output=True,
         check=False,
     )
     assert sweep_recipe.returncode == 0, sweep_recipe.stdout + sweep_recipe.stderr
-    assert "rust-sweep:" in sweep_recipe.stdout
+    assert "rust-sweep: targets=" in sweep_recipe.stdout
 
 
 def test_check_rust_build_cleanup_cli_skips_non_rust_repo(tmp_path: pathlib.Path) -> None:

@@ -147,6 +147,14 @@ jobs:
       - name: Install QC commands
         timeout-minutes: 5
         run: just -f "$HOME/ai-review-ci/ci/runner.just" setup-infra
+      # apt leaves a mirror that stops answering, but not one that is slow: at
+      # 30 kB/s one held a job for 30 minutes. This step reads 16 MB from the
+      # first mirror of the runner image, which takes a second, and drops the
+      # mirror from the image's list when it gives less than 2 MB/s; apt then
+      # uses the next one. It covers every apt call of the job.
+      - name: Leave a slow package mirror
+        if: job.container.id == ''
+        run: bash "$HOME/ai-review-ci/ci/leave-slow-apt-mirror.sh" /etc/apt/apt-mirrors.txt
       # The runner image has unzip, jq and gh.
       - name: Name the runner image
         id: runner-image
@@ -229,6 +237,10 @@ jobs:
         if: hashFiles('Cargo.lock') != ''
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          # An entry is never written twice. The v0 entries hold a target
+          # directory from which the size cap of rust-sweep had deleted most
+          # of the dependencies.
+          prefix-key: v1-rust
           key: ${{ steps.rust-cache-key.outputs.key }}
           cache-on-failure: true
       - name: Install project dependencies

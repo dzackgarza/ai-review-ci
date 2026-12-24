@@ -9,7 +9,8 @@ Inspect: just measure-lean-tiers tests/fixtures/mathlib-project prints both medi
 Acceptance: just _accept-005-v1-1a
 
 ### Unit 1: T003
-Paths: scripts/measure_lean_tiers.py, justfile, justfiles/lean.just, src/ai_review_ci/local_feedback.py, src/ai_review_ci/local_lean.py, tests/fixtures/mathlib-project/**, tests/test_measure_lean_tiers.py, tests/test_local_lean.py, tests/test_local_feedback.py, records/tier-timing.tsv, README.md, specs/005-lean-tiers-and-suite-guard/tasks.md
+Paths: scripts/measure_lean_tiers.py, justfile, justfiles/lean.just, src/ai_review_ci/local_feedback.py, tests/fixtures/mathlib-project/**, tests/test_measure_lean_tiers.py, tests/test_local_feedback.py, records/tier-timing.tsv, README.md, specs/005-lean-tiers-and-suite-guard/tasks.md
+Focused preparation: just _prepare-test
 Budget: 3h
 - [ ] T003 id = "T003"
     order = 0
@@ -21,16 +22,17 @@ Budget: 3h
     acceptance = "```console\n$ just test-file tests/test_measure_lean_tiers.py\n...\n$ just measure-lean-tiers tests/fixtures/mathlib-project; echo $?\ncommit tier: 3 runs, median <s> s; push tier: 3 runs, median <s> s; push budget by the rule: <n> s\n0\n$ grep mathlib-project records/tier-timing.tsv | cut -f7 | sort -u\nresult\n```\nThe numbers are those of the measured host. `git status --short tests/fixtures/mathlib-project` prints nothing after the measurement."
 
 ### Unit 2: T009
-Paths: src/ai_review_ci/local_lean.py, justfiles/lean.just, tests/test_local_lean.py, tests/test_declaration_lint.py, records/tier-timing.tsv, README.md, specs/005-lean-tiers-and-suite-guard/tasks.md
+Paths: src/ai_review_ci/local_lean.py, justfile, justfiles/lean.just, pyproject.toml, tests/test_local_lean.py, tests/test_declaration_lint.py, records/tier-timing.tsv, README.md, specs/005-lean-tiers-and-suite-guard/tasks.md
+Focused preparation: just _prepare-mathlib-fixture
 Budget: 2h
 - [ ] T009 id = "T009"
     order = 1
     prerequisites = ["T003"]
-    requirements = ["FR-010", "SC-005"]
+    requirements = ["FR-003", "FR-010", "SC-005"]
     evidence = {"pending": "Output of the acceptance commands at the commit of this task."}
     goals = []
     description = "Run the declaration linters on the changed modules. Role: integration. Agent: frontier. Proves: a declaration with a known fault does not reach a later task. Full text: [records/v1.1.md](records/v1.1.md), section T009."
-    acceptance = "```console\n$ just test-file tests/test_declaration_lint.py; echo $?\n...\n0\n$ just test-file tests/test_local_lean.py; echo $?\n...\n0\n$ just measure-lean-tiers tests/fixtures/mathlib-project; echo $?\ncommit tier: 3 runs, median <s> s; push tier: 3 runs, median <s> s; push budget by the rule: <n> s\n0\n```\nThe median of the commit tier is below 60 seconds."
+    acceptance = "```console\n$ just test-file tests/test_declaration_lint.py; echo $?\n...\n0\n$ just test-marked \"lean_boundary or mathlib_boundary\" tests/test_local_lean.py tests/test_declaration_lint.py; echo $?\n...\n0\n$ just measure-lean-tiers tests/fixtures/mathlib-project; echo $?\ncommit tier: 3 runs, median <s> s; push tier: 3 runs, median <s> s; push budget by the rule: <n> s\n0\n```\nThe median of the commit tier is below 60 seconds."
 
 ## Milestone v1.1b: Changes of a sealed suite and of its guards are reported
 Deliverable: A reusable workflow that fails when a sealed test changes, and an hourly watch that reports a changed guard, ruleset, suite tag or role violation in the four repositories.
@@ -42,7 +44,7 @@ Paths: scripts/append_only.py, .github/workflows/suite-guard.yml, src/ai_review_
 Budget: 3h
 - [ ] T004 id = "T004"
     order = 2
-    prerequisites = ["T003", "dzackgarza/ai#201:T005"]
+    prerequisites = ["dzackgarza/ai#201:T005"]
     requirements = ["FR-004", "FR-005", "FR-006", "SC-002"]
     evidence = {"pending": "Output of the acceptance commands at the commit of this task."}
     goals = []

@@ -20,9 +20,11 @@ The checks are central and the consumers stay thin (R2). No consumer can silence
 
 ### Timing (T003)
 
-`scripts/measure_lean_tiers.py DIR` copies the project without `.lake/packages`, links the packages directory, and commits the copy as the base in a scratch repository with a local bare `origin`. For each run it appends a new theorem to the leaf file, so that the compiled output differs, and times `just test-commit` with the change staged. For the push tier it commits the change and times `just test-push` with the largest budget, 600 seconds, so that the work is measured and not the present limit. The original directory is only read.
+`scripts/measure_lean_tiers.py DIR` copies the project without `.lake/packages`, links the packages directory, and commits the copy as the base in a scratch repository with a local bare `origin`. For each run it appends a new `public` theorem to the leaf file. An exported declaration changes what importers see, so Lake builds the importers again, as for an ordinary change of a statement; a private theorem or a changed proof in a file with `module` would rebuild only the leaf. It then times, with `just -f <this checkout>/justfiles/lean.just -d <copy>`, the candidate's own `just test-commit` with the change staged. For the push tier it commits the change and times `just test-push` with the largest budget, 600 seconds, so that the work is measured and not the present limit. The original directory is only read.
 
 The budget is a constant in `justfiles/lean.just`, set by the same task from the recorded medians. The recipe exports `AI_REVIEW_CI_LOCAL_BUDGET` for the push tier when the caller has not set it. `src/ai_review_ci/local_feedback.py` reads that variable already.
+
+A `No result` line from an ended budget ends with `(<elapsed> s of <limit> s)`. `<elapsed>` is the time of the step that stopped, counted from that step's own start (`run()` in `local_feedback.py`, the Lean step's `started` in `local_lean.py`); `<limit>` is the budget in seconds. The checks of one tier share one deadline, so a step that starts after earlier checks shows how much of the limit they used.
 
 ### Declaration linters (T009)
 
@@ -49,4 +51,4 @@ The job has the permissions `contents: write` (the pin of a new suite tag) and `
 
 ## Order
 
-T003, T009; T004, T005; T006 after the workflow files of cas-dsl exist; T007 after cas-dsl v1.13; T008 after cas-dsl v1.16.
+T003, T009, T004, T005, T006, T007, T008; the prerequisites of each task are in `tasks.md`.
