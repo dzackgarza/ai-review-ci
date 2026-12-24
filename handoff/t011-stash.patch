@@ -1,0 +1,1851 @@
+diff --git a/README.md b/README.md
+index 6270c49..e296599 100644
+--- a/README.md
++++ b/README.md
+@@ -244,6 +244,16 @@ Playwright projects prove coverage through the app-boot end-to-end run instead o
+ Source discovery distinguishes ripgrep's empty selection (exit 1) from actual errors.
+ The slop-scan recipe places the central configuration at the scan root and evaluates its JSON output, since the scan command itself has no fail-on flag; scanner errors remain visible.
+ 
++### Native process observation
++
++CI checks run through `scripts/ci-triage.py`, and focused runs whose native owner selects it (`run_logged(..., observe_native=True)`), are observed by strace 6.8 in a private reader process outside the native command group.
++Each native process and exec becomes a span in the shared timing record, with its observed interval, arguments, directory changes, exit status or signal, and failed exec errno; the native command keeps its own output, status, descriptors, timeout and cleanup.
++Nested entries inside an observed tree reuse the outer observer instead of starting a second tracer.
++The observer is admitted only when strace 6.8 is installed and this process is not already traced; otherwise the command runs unobserved and the record says why.
++
++- `AI_REVIEW_CI_TIMING_OBSERVATION=off` runs the command without the observer.
++- `AI_REVIEW_CI_TIMING_INPUTS` lists the environment variables that matter to the native work (names or `PREFIX*`, separated by commas or whitespace). Each exec records only their presence and a SHA-256 of `NAME=VALUE`; no environment value is stored.
++
+ ### Pytest timing history
+ 
+ Keep timing history out of Git: timings are observations of executions, not source files.
+diff --git a/scripts/ci-triage.py b/scripts/ci-triage.py
+index 169e573..fde1380 100644
+--- a/scripts/ci-triage.py
++++ b/scripts/ci-triage.py
+@@ -6,22 +6,27 @@ a test result or hide a later debt finding. Development repositories enforce
+ correctness while retaining debt as nonblocking evidence. Stabilized repositories
+ enforce every finding.
+ """
++
+ from __future__ import annotations
+ 
+ import argparse
+ import hashlib
+-import re
+-from dataclasses import dataclass
+-from datetime import datetime, timezone
+ import json
+ import os
+-from pathlib import Path
++import re
+ import subprocess
+ import sys
+-
++import time
++from dataclasses import dataclass
++from datetime import UTC, datetime, timezone
++from pathlib import Path
++from typing import IO
+ 
+ INFRA = Path(__file__).resolve().parents[1]
+ JUSTFILES = INFRA / "justfiles"
++# The observer's reader records into the shared timing history with the QC checkout's
++# prepared environment (``uv sync --locked``); this script itself stays stdlib-only.
++PREPARED_PYTHON = INFRA / ".venv" / "bin" / "python"
+ 
+ 
+ @dataclass(frozen=True)
+@@ -166,7 +171,6 @@ def compare_results(current: dict, previous: dict | None) -> dict:
+     }
+ 
+ 
+-
+ LOCATED = re.compile(
+     r"^(?P<path>[^\s:]+\.(?:py|pyi|sage|lean|rs|ts|tsx|js|jsx|toml|json|ya?ml|md))"
+     r":(?P<line>[0-9]+)(?::[0-9]+)?:\s*(?P<message>.+)$"
+@@ -200,15 +204,24 @@ def extract_findings(spec: Check, logfile: Path, exit_code: int) -> list[dict]:
+             signature = "\x00".join((spec.id, location, rule, normalized))
+             key = hashlib.sha256(signature.encode()).hexdigest()[:20]
+             findings[key] = {
+-                "id": key, "check": spec.id, "category": spec.category,
+-                "location": location, "line": number, "rule": rule,
+-                "message": normalized, "log": logfile.name,
++                "id": key,
++                "check": spec.id,
++                "category": spec.category,
++                "location": location,
++                "line": number,
++                "rule": rule,
++                "message": normalized,
++                "log": logfile.name,
+             }
+     if not findings:
+         key = hashlib.sha256((spec.id + "\x00unparsed-failure").encode()).hexdigest()[:20]
+         findings[key] = {
+-            "id": key, "check": spec.id, "category": spec.category,
+-            "location": None, "line": None, "rule": "CHECK_FAILED",
++            "id": key,
++            "check": spec.id,
++            "category": spec.category,
++            "location": None,
++            "line": None,
++            "rule": "CHECK_FAILED",
+             "message": f"Check returned {exit_code}; inspect {logfile.name}",
+             "log": logfile.name,
+         }
+@@ -218,17 +231,59 @@ def extract_findings(spec: Check, logfile: Path, exit_code: int) -> list[dict]:
+ def compare_findings(current: dict, previous: dict | None) -> dict:
+     """Findings-level debt movement; an older check-only report is not a baseline."""
+     active = {item["id"] for item in current["findings"]}
+-    if (
+-        previous is None or "findings" not in previous
+-        or previous.get("profile") != current["profile"]
+-        or previous.get("tier") != current["tier"]
+-    ):
+-        return {"baseline": "unavailable", "open": sorted(active),
+-                "new": [], "persistent": [], "resolved": []}
++    if previous is None or "findings" not in previous or previous.get("profile") != current["profile"] or previous.get("tier") != current["tier"]:
++        return {"baseline": "unavailable", "open": sorted(active), "new": [], "persistent": [], "resolved": []}
+     prior = {item["id"] for item in previous["findings"]}
+-    return {"baseline": previous.get("generated_at", "available"),
+-            "open": sorted(active), "new": sorted(active - prior),
+-            "persistent": sorted(active & prior), "resolved": sorted(prior - active)}
++    return {
++        "baseline": previous.get("generated_at", "available"),
++        "open": sorted(active),
++        "new": sorted(active - prior),
++        "persistent": sorted(active & prior),
++        "resolved": sorted(prior - active),
++    }
++
++
++def launch(command: list[str], env: dict[str, str], stream: IO[str]) -> tuple[int, str]:
++    """Run one check exactly as before, under the shared process observer when it is admitted.
++
++    The native command keeps this owner's policy: inherited cwd, stdin and process group,
++    stdout and stderr merged into the check's log, no timeout and the raw return code. A
++    target that cannot be executed raises its original OSError here, after the wait.
++    """
++    sys.path.insert(0, str(INFRA / "src"))
++    from ai_review_ci.focused_test import observe  # noqa: PLC0415 - stdlib-only module of this checkout
++
++    def direct() -> int:
++        return subprocess.run(command, env=env, stdout=stream, stderr=subprocess.STDOUT, check=False).returncode
++
++    observed, reason = observe(command, Path.cwd(), env, str(PREPARED_PYTHON), command_span=True)
++    if observed is None:
++        return direct(), f"unavailable: {reason}"
++    try:
++        completed = subprocess.run(
++            observed.argv,
++            env=observed.env,
++            stdout=stream,
++            stderr=observed.diag_w,
++            pass_fds=observed.pass_fds,
++            check=False,
++        )
++    except OSError as error:
++        observed.finish(time.monotonic_ns(), {"observer_failure": f"the observer could not be launched: {error}"})
++        observed.close()
++        return direct(), f"unavailable: the observer could not be launched: {error}"
++    finally:
++        observed.launched()
++    reaped = time.monotonic_ns()
++    failure = observed.launch_error()
++    if isinstance(failure, OSError):
++        observed.finish(reaped, {"launch_error": {"class": type(failure).__name__, "errno": failure.errno, "filename": failure.filename}})
++        raise failure
++    if failure is True:
++        observed.finish(reaped, {"observer_failure": "the observer bootstrap failed before the target exec"})
++        return direct(), "unavailable: the observer bootstrap failed before the target exec"
++    observed.finish(reaped, {"returncode": completed.returncode})
++    return completed.returncode, "observed"
+ 
+ 
+ def run(
+@@ -251,13 +306,11 @@ def run(
+         logfile = report_dir / f"{spec.id}.log"
+         command = spec.command()
+         print(f"[{spec.category}] {spec.id}", flush=True)
++        observation = "unavailable: not launched"
+         with logfile.open("w", encoding="utf-8") as stream:
+             try:
+                 env = {**os.environ, "AI_REVIEW_CI_FAILURE_MODE": "triage"}
+-                exit_code = subprocess.run(
+-                    command, env=env, stdout=stream,
+-                    stderr=subprocess.STDOUT, check=False,
+-                ).returncode
++                exit_code, observation = launch(command, env, stream)
+             except OSError as error:
+                 stream.write(f"Unable to launch check: {error}\n")
+                 exit_code = 127
+@@ -272,6 +325,7 @@ def run(
+                 "exit_code": exit_code,
+                 "command": command,
+                 "log": logfile.name,
++                "observation": observation,
+             }
+         )
+ 
+@@ -282,7 +336,7 @@ def run(
+         "profile": profile,
+         "tier": tier,
+         "enforcement": enforcement,
+-        "generated_at": datetime.now(timezone.utc).isoformat(),
++        "generated_at": datetime.now(UTC).isoformat(),
+         "checks": results,
+         "findings": findings,
+         "failed_checks": len(failures),
+@@ -291,9 +345,12 @@ def run(
+     baseline_path = report_dir / "previous-results.json"
+     previous = None
+     if baseline_path.is_file():
++        # A named tuple keeps this valid for the Python < 3.14 that also runs this script;
++        # the formatter's 3.14 target would otherwise drop the parentheses.
++        unreadable = (ValueError, OSError)
+         try:
+             previous = json.loads(baseline_path.read_text())
+-        except (ValueError, OSError):
++        except unreadable:
+             pass
+     burndown = compare_results(payload, previous)
+     burndown["finding_burndown"] = compare_findings(payload, previous)
+@@ -309,17 +366,26 @@ def run(
+     for result in results:
+         summary.append(f"| {result['id']} | {result['category']} | {result['status']} | {result['log']} |")
+     summary += [
+-        "", "### Burndown", "",
+-        "Previous matching CI snapshot unavailable." if burndown["baseline"] == "unavailable" else
+-        f"{len(burndown['new'])} newly failing; {len(burndown['persistent'])} persistent; {len(burndown['resolved'])} resolved.",
++        "",
++        "### Burndown",
++        "",
++        "Previous matching CI snapshot unavailable."
++        if burndown["baseline"] == "unavailable"
++        else f"{len(burndown['new'])} newly failing; {len(burndown['persistent'])} persistent; {len(burndown['resolved'])} resolved.",
+         "Open checks: " + (", ".join(burndown["open"]) if burndown["open"] else "none"),
+         "",
+         f"{len(findings)} individual findings retained.",
+-        ("Previous finding snapshot unavailable." if burndown["finding_burndown"]["baseline"] == "unavailable"
+-         else (f"{len(burndown['finding_burndown']['new'])} new; "
+-               f"{len(burndown['finding_burndown']['persistent'])} persistent; "
+-               f"{len(burndown['finding_burndown']['resolved'])} resolved findings.")),
+-        "", "Logs, results.json and burndown.json are retained as CI artifacts.",
++        (
++            "Previous finding snapshot unavailable."
++            if burndown["finding_burndown"]["baseline"] == "unavailable"
++            else (
++                f"{len(burndown['finding_burndown']['new'])} new; "
++                f"{len(burndown['finding_burndown']['persistent'])} persistent; "
++                f"{len(burndown['finding_burndown']['resolved'])} resolved findings."
++            )
++        ),
++        "",
++        "Logs, results.json and burndown.json are retained as CI artifacts.",
+         {
+             "none": "Findings are recorded without blocking publication.",
+             "correctness": "Correctness failures block publication; debt remains diagnostic.",
+@@ -332,11 +398,7 @@ def run(
+         with open(path, "a", encoding="utf-8") as output:
+             output.write(markdown)
+     print(f"Recorded {len(results)} checks ({len(failures)} failures) in {report_dir}", flush=True)
+-    blocking_failures = [
+-        result
+-        for result in failures
+-        if enforcement == "all" or (enforcement == "correctness" and result["category"] == "correctness")
+-    ]
++    blocking_failures = [result for result in failures if enforcement == "all" or (enforcement == "correctness" and result["category"] == "correctness")]
+     return 1 if blocking_failures else 0
+ 
+ 
+@@ -352,7 +414,11 @@ def main() -> int:
+         help="Failure classes that make the command fail",
+     )
+     parser.add_argument(
+-        "--caller-check", nargs=2, action="append", default=[], metavar=("ID", "RECIPE"),
++        "--caller-check",
++        nargs=2,
++        action="append",
++        default=[],
++        metavar=("ID", "RECIPE"),
+         help="Include a consuming repository's own Just recipe as an independent debt check",
+     )
+     args = parser.parse_args()
+@@ -364,7 +430,9 @@ def main() -> int:
+                 raise ValueError(f"Invalid caller recipe name: {recipe!r}")
+         extras = tuple(check(item_id, "debt", "caller", recipe) for item_id, recipe in args.caller_check)
+         return run(
+-            args.profile, args.tier, args.report_dir,
++            args.profile,
++            args.tier,
++            args.report_dir,
+             enforcement=args.enforcement,
+             caller_checks=extras,
+         )
+diff --git a/src/ai_review_ci/focused_test.py b/src/ai_review_ci/focused_test.py
+index 5ed06e5..7aaff06 100644
+--- a/src/ai_review_ci/focused_test.py
++++ b/src/ai_review_ci/focused_test.py
+@@ -1,12 +1,15 @@
+ """One-file native test execution with bounded processes and retained evidence."""
+ 
+ import argparse
++import errno
+ import fcntl
++import hashlib
+ import importlib.util
+ import json
+ import math
+ import os
+ import re
++import select
+ import shlex
+ import shutil
+ import signal
+@@ -14,9 +17,13 @@ import subprocess
+ import sys
+ import time
+ import xml.etree.ElementTree as ET
++from collections.abc import Callable, Sequence
+ from contextlib import suppress
++from dataclasses import dataclass
++from datetime import UTC, datetime
+ from pathlib import Path
+ from tempfile import mkdtemp
++from typing import Any
+ 
+ 
+ def junit_counts(report: Path) -> tuple[int, int, bool]:
+@@ -26,11 +33,7 @@ def junit_counts(report: Path) -> tuple[int, int, bool]:
+         raise ValueError(f"{report}: expected a native JUnit testsuite report")
+     cases = [case for case in root.iter("testcase") if case.find("skipped") is None]
+     failures = sum(case.find("failure") is not None for case in cases)
+-    errors = any(True for _ in root.iter("error")) or any(
+-        int(suite.get("errors", "0")) > 0
+-        for suite in root.iter()
+-        if suite.tag in {"testsuite", "testsuites"}
+-    )
++    errors = any(True for _ in root.iter("error")) or any(int(suite.get("errors", "0")) > 0 for suite in root.iter() if suite.tag in {"testsuite", "testsuites"})
+     if root.get("name") == "vitest tests":
+         native = json.loads(Path(f"{report}.json").read_text())
+         try:
+@@ -49,7 +52,675 @@ def junit_counts(report: Path) -> tuple[int, int, bool]:
+     return len(cases), failures, errors
+ 
+ 
+-def run_logged(command: list[str], cwd: Path, timeout: float, log: Path, env: dict[str, str] | None = None) -> int:
++# --- Native process observation (T011) -------------------------------------------------
++# One outer strace 6.8 follows the native command tree; its single ordered trace and its
++# separate diagnostics go through private pipes to the run-owned reader process, which
++# normalizes them into the shared timing record. The command owner keeps its own launch,
++# wait, cancellation and status policy; only the argv, private descriptors and the
++# post-reap launch-error decoding are shared.
++
++STRACE_VERSION = "6.8"
++STRACE_OPTIONS = ("-DD", "-f", "--relative-timestamps=ns", "-e", "trace=%process,chdir,fchdir", "-y", "-s1048576", "-v", "-xx")
++INPUTS_ENV = "AI_REVIEW_CI_TIMING_INPUTS"
++OBSERVATION_ENV = "AI_REVIEW_CI_TIMING_OBSERVATION"
++# Exec-only bootstrap: runs as the traced root under ``python -I -S -c`` and replaces itself
++# with the original command. It restores the initial environment and Popen's native signal
++# defaults, merges stderr into stdout as the original owners do, and reports only an actual
++# target exec OSError (``E<errno>``) or its own setup failure (``B``) on the close-on-exec
++# launch-error pipe.
++BOOTSTRAP = r"""
++import os, signal, sys
++trace, error = int(sys.argv[1]), int(sys.argv[2])
++argv = sys.argv[3:]
++backup = -1
++try:
++    os.close(trace)
++    os.set_inheritable(error, False)
++    with open("/proc/self/environ", "rb") as handle:
++        initial = handle.read()
++    env = dict(entry.split(b"=", 1) for entry in initial.split(b"\0") if b"=" in entry)
++    for name in ("SIGPIPE", "SIGXFZ", "SIGXFSZ"):
++        if hasattr(signal, name):
++            signal.signal(getattr(signal, name), signal.SIG_DFL)
++    backup = os.dup(2)
++    os.set_inheritable(backup, False)
++    os.dup2(1, 2)
++except BaseException:
++    if backup >= 0:
++        os.dup2(backup, 2)
++    os.write(error, b"B\n")
++    raise
++try:
++    os.execvpe(argv[0], argv, env)
++except OSError as caught:
++    os.write(error, b"E%d\n" % caught.errno)
++    os._exit(255)
++except BaseException:
++    os.dup2(backup, 2)
++    os.write(error, b"B\n")
++    raise
++"""
++READER = "import sys; sys.path.insert(0, sys.argv[1]); from ai_review_ci.focused_test import observe_reader; observe_reader(sys.argv[2:])"
++_ADMISSION: dict[str, str | None] = {}
++# Reader processes outlive their command by design; keep them referenced and reap them
++# opportunistically instead of leaving an unreferenced running child to the collector.
++_READERS: list[subprocess.Popen[bytes]] = []
++
++
++def _reap_readers() -> None:
++    _READERS[:] = [reader for reader in _READERS if reader.poll() is None]
++
++
++def _traced() -> bool:
++    try:
++        status = Path("/proc/self/status").read_text()
++    except OSError:
++        return False
++    return any(line.startswith("TracerPid:") and line.split()[1] != "0" for line in status.splitlines())
++
++
++def observer_admission(python: str, env: dict[str, str] | None = None) -> str | None:
++    """None when this host's strace and prepared Python can observe a command; otherwise why not."""
++    env = dict(os.environ) if env is None else env
++    if env.get(OBSERVATION_ENV) == "off":
++        return f"disabled by {OBSERVATION_ENV}=off"
++    if _traced():
++        return "already inside an observed native tree; the enclosing observer follows this command"
++    strace = shutil.which("strace", path=env.get("PATH"))
++    key = f"{python}\0{strace}"
++    if key not in _ADMISSION:
++        reason: str | None = None
++        if strace is None:
++            reason = "strace is not installed"
++        elif not Path(python).is_file():
++            reason = f"prepared Python {python} is absent"
++        else:
++            version = subprocess.run([strace, "-V"], capture_output=True, text=True, check=False).stdout.split("\n", 1)[0]
++            if f"version {STRACE_VERSION}" not in version:
++                reason = f"unsupported observer {version.strip() or strace}; the qualified tool is strace {STRACE_VERSION}"
++            else:
++                probe = subprocess.run([strace, *STRACE_OPTIONS, "-o", "/dev/null", "--", python, "-I", "-S", "-c", "pass"], capture_output=True, text=True, check=False)
++                if probe.returncode != 0:
++                    reason = f"strace cannot follow an own child here: {probe.stderr.strip()[:500]}"
++        _ADMISSION[key] = reason
++    return _ADMISSION[key]
++
++
++class ObservedLaunch:
++    """Private descriptors and argv for one observed native launch.
++
++    The reader process is started first, outside the native command's group and session,
++    and owns only the trace and diagnostic read ends. ``argv``/``pass_fds``/``stderr`` go to
++    the owner's own Popen; the owner closes the launch copies with ``launched`` and, after
++    its own wait, decodes the launch-error record with ``launch_error``.
++    """
++
++    def __init__(self, command: list[str], cwd: Path, env: dict[str, str], python: str, *, command_span: bool = False) -> None:
++        self.command = command
++        trace_r, self.trace_w = os.pipe()
++        # A larger trace pipe lets a briefly delayed reader fall behind without stalling the
++        # tracer (and so the traced native work) on a full pipe.
++        with suppress(OSError, ValueError):
++            fcntl.fcntl(trace_r, fcntl.F_SETPIPE_SZ, int(Path("/proc/sys/fs/pipe-max-size").read_text()))
++        diag_r, self.diag_w = os.pipe()
++        self.error_r, self.error_w = os.pipe()
++        ready_r, ready_w = os.pipe()
++        self.result_w: int | None = None
++        reader_fds = [trace_r, diag_r, ready_w]
++        result_r = -1
++        if command_span:
++            result_r, self.result_w = os.pipe()
++            reader_fds.append(result_r)
++        src = str(Path(__file__).resolve().parents[1])
++        operation = json.dumps({"argv": command, "cwd": str(cwd)}) if command_span else ""
++        _reap_readers()
++        try:
++            self.reader = subprocess.Popen(
++                [python, "-c", READER, src, str(trace_r), str(diag_r), str(ready_w), str(result_r), str(cwd), operation],
++                cwd=cwd,
++                env=env,
++                stdin=subprocess.DEVNULL,
++                stdout=subprocess.DEVNULL,
++                stderr=subprocess.DEVNULL,
++                pass_fds=tuple(reader_fds),
++                start_new_session=True,
++            )
++        except OSError:
++            for descriptor in (trace_r, diag_r, ready_r, ready_w, result_r):
++                if descriptor >= 0:
++                    os.close(descriptor)
++            self.close()
++            raise
++        for descriptor in reader_fds:
++            os.close(descriptor)
++        _READERS.append(self.reader)
++        ready = b""
++        deadline = time.monotonic() + 60
++        with suppress(OSError):
++            while not ready.endswith(b"\n") and select.select([ready_r], [], [], max(0.0, deadline - time.monotonic()))[0]:
++                chunk = os.read(ready_r, 4096)
++                if not chunk:
++                    break
++                ready += chunk
++        os.close(ready_r)
++        if not ready.startswith(b"R"):
++            self.close()
++            raise RuntimeError("the observation reader did not start")
++        # The reader names the run and, for a CI command, the command span it opened.
++        self.context = dict(json.loads(ready[1:])) if len(ready) > 2 else {}
++        self.env = {**env, **self.context}
++        self.argv = [
++            shutil.which("strace", path=env.get("PATH")) or "strace",
++            *STRACE_OPTIONS,
++            "-o",
++            f"/dev/fd/{self.trace_w}",
++            "--",
++            python,
++            "-I",
++            "-S",
++            "-c",
++            BOOTSTRAP,
++            str(self.trace_w),
++            str(self.error_w),
++            *command,
++        ]
++        self.pass_fds = (self.trace_w, self.error_w)
++
++    def launched(self) -> None:
++        """Close the parent's copies of every private writer; the tracer holds its own."""
++        for name in ("trace_w", "diag_w", "error_w"):
++            descriptor = getattr(self, name)
++            if descriptor >= 0:
++                os.close(descriptor)
++                setattr(self, name, -1)
++
++    def launch_error(self) -> OSError | bool | None:
++        """After the root is reaped: the target's OSError, True for a bootstrap failure, or None.
++
++        Reads the bounded record without waiting for EOF; the tracer may still hold a writer.
++        """
++        os.set_blocking(self.error_r, False)
++        try:
++            record = os.read(self.error_r, 64)
++        except BlockingIOError:
++            record = b""
++        os.close(self.error_r)
++        self.error_r = -1
++        if record.startswith(b"E") and record.endswith(b"\n"):
++            number = int(record[1:-1])
++            return OSError(number, os.strerror(number), self.command[0])
++        return True if record == b"B\n" else None
++
++    def finish(self, monotonic_ns: int, outcome: dict[str, Any]) -> None:
++        """Give a CI command span's reader the owner's reap time and raw outcome; never waits.
++
++        ``outcome`` is ``{"returncode": n}``, ``{"launch_error": {...}}`` or
++        ``{"observer_failure": reason}``.
++        """
++        if self.result_w is None:
++            return
++        with suppress(OSError):
++            os.write(self.result_w, (json.dumps({"monotonic_ns": monotonic_ns, **outcome}) + "\n").encode())
++        os.close(self.result_w)
++        self.result_w = None
++
++    def close(self) -> None:
++        self.launched()
++        for name in ("error_r", "result_w"):
++            descriptor = getattr(self, name)
++            if descriptor is not None and descriptor >= 0:
++                os.close(descriptor)
++                setattr(self, name, -1 if name == "error_r" else None)
++
++
++_LINE = re.compile(r"(\d+)\s+(\d+)\.(\d{1,9}) (.*)")
++_TERMINAL = re.compile(r"\+\+\+ (?:exited with (\d+)|killed by (SIG\w+)(?: \(core dumped\))?|superseded by execve in pid (\d+)) \+\+\+")
++_RESUMED = re.compile(r"<\.\.\. (\w+) resumed>(.*)")
++_STRING = re.compile(r'"((?:\\x[0-9a-f]{2})*)"(\.\.\.)?')
++_CREATE = {"clone", "clone3", "fork", "vfork"}
++_EXEC = {"execve", "execveat"}
++
++
++def _split(text: str, separator: str | None = None) -> tuple[list[str], int]:
++    """Top-level comma split of an argument list, honouring quotes and brackets; returns the end index."""
++    parts, depth, start, index, quoted = [], 0, 0, 0, False
++    while index < len(text):
++        char = text[index]
++        if quoted:
++            if char == "\\":
++                index += 1
++            elif char == '"':
++                quoted = False
++        elif char == '"':
++            quoted = True
++        elif char in "([{":
++            depth += 1
++        elif char in ")]}":
++            if depth == 0:
++                break
++            depth -= 1
++        elif char == "," and depth == 0:
++            parts.append(text[start:index].strip())
++            start = index + 1
++        index += 1
++    tail = text[start:index].strip()
++    if tail or parts:
++        parts.append(tail)
++    return parts, index
++
++
++def _string(text: str) -> tuple[bytes, bool] | None:
++    match = _STRING.fullmatch(text.strip())
++    if match is None:
++        return None
++    return bytes.fromhex(match.group(1).replace("\\x", "")), bool(match.group(2))
++
++
++def _strings(text: str) -> tuple[list[bytes], bool] | None:
++    text = text.strip()
++    if not (text.startswith("[") and text.endswith("]")):
++        return None
++    elements, _ = _split(text[1:-1])
++    values, truncated = [], False
++    for element in elements:
++        if element == "...":
++            truncated = True
++            continue
++        decoded = _string(element)
++        if decoded is None:
++            return None
++        values.append(decoded[0])
++        truncated |= decoded[1]
++    return values, truncated
++
++
++def _text(value: bytes) -> str:
++    return value.decode(errors="surrogateescape")
++
++
++def selected_inputs(environ: Sequence[bytes]) -> dict[str, dict[str, Any]]:
++    """Presence and SHA256 of each relevant name=value pair; values themselves are dropped here."""
++    pairs: dict[str, bytes] = {}
++    for entry in environ:
++        name, separator, _ = entry.partition(b"=")
++        if separator:
++            pairs.setdefault(_text(name), entry)
++    declared = [name for name in re.split(r"[\s,]+", _text(pairs.get(INPUTS_ENV, b"=").partition(b"=")[2])) if name]
++    from ai_review_ci.timing import SELECTED_ENVIRONMENT  # noqa: PLC0415 - reader process only
++
++    names = set(SELECTED_ENVIRONMENT) | {name for name in declared if not name.endswith("*")}
++    names |= {name for prefix in declared if prefix.endswith("*") for name in pairs if name.startswith(prefix[:-1])}
++    return {name: {"present": True, "sha256": hashlib.sha256(pairs[name]).hexdigest()} if name in pairs else {"present": False} for name in sorted(names)}
++
++
++@dataclass
++class _Process:
++    span: str
++    parent: str | None
++    cwd: str | None
++    start_ns: int
++    exec_span: str | None = None
++    exec_start_ns: int = 0
++    root: bool = False
++    bootstrapped: bool = False
++
++
++class TraceNormalizer:
++    """Bounded normalizer for the selected strace stream into shared timing events.
++
++    Every relative-clock prefix is accumulated in stream order before unfinished/resumed
++    records are joined, so each observation keeps strace's own CLOCK_MONOTONIC time; the
++    reader's receipt time never becomes a start or end. Each process creation, exec and
++    terminal is kept with its observed endpoint meaning; failed execs stay attempts.
++    """
++
++    CLOCK = "strace --relative-timestamps=ns, accumulated from the first trace line (CLOCK_MONOTONIC)"
++
++    def __init__(self, emit: Callable[..., None], parent: str | None, cwd: str) -> None:
++        self.emit = emit
++        self.parent = parent
++        self.cwd = cwd
++        self.clock = 0
++        self.processes: dict[int, _Process] = {}
++        self.threads: dict[int, int] = {}
++        self.unfinished: dict[int, tuple[str, int]] = {}
++        self.orphans: dict[int, list[tuple[int, str]]] = {}
++        self.failures: list[str] = []
++        self.root: int | None = None
++        self.target_executed = False
++        self.sequence = 0
++
++    @staticmethod
++    def _id() -> str:
++        return os.urandom(8).hex()
++
++    def _note(self, kind: str, span: str, **fields: Any) -> None:
++        self.sequence += 1
++        self.emit(kind, f"{span}:{kind}:{self.sequence}", span=span, **fields)
++
++    def feed(self, raw: bytes) -> None:
++        line = raw.decode("ascii", errors="replace").rstrip("\n")
++        match = _LINE.fullmatch(line)
++        if match is None:
++            self.failures.append(f"unrecognized trace line: {line[:200]!r}")
++            return
++        pid, seconds, fraction, body = int(match.group(1)), int(match.group(2)), match.group(3), match.group(4)
++        self.clock += seconds * 1_000_000_000 + int(fraction.ljust(9, "0"))
++        if self.root is None:
++            self.root = pid
++            self.processes[pid] = _Process(self._id(), self.parent, self.cwd, self.clock, root=True)
++            self._start(pid, "root: first trace line (the observer bootstrap's exec)", via="root")
++        leader = self.threads.get(pid, pid)
++        if leader not in self.processes:
++            self.orphans.setdefault(pid, []).append((self.clock, body))
++            return
++        self._body(pid, self.clock, body)
++
++    def _start(self, pid: int, endpoint: str, via: str, call: str | None = None) -> None:
++        process = self.processes[pid]
++        self.emit(
++            "start",
++            f"{process.span}:start",
++            span=process.span,
++            parent=process.parent,
++            name="process",
++            observed_ns=process.start_ns,
++            clock=self.CLOCK,
++            endpoint=endpoint,
++            operation={"kind": "process", "pid": pid, "via": via, "cwd": process.cwd},
++            **({"evidence": call} if call else {}),
++        )
++
++    def _body(self, pid: int, now: int, body: str) -> None:
++        leader = self.threads.get(pid, pid)
++        terminal = _TERMINAL.fullmatch(body)
++        if terminal is not None:
++            self.unfinished.pop(pid, None)
++            if terminal.group(3) is not None:
++                # A non-leader thread's exec continues as the leader: the process lives on.
++                self.threads.pop(int(terminal.group(3)), None)
++                return
++            if leader != pid:
++                self.threads.pop(pid, None)
++                return
++            result = (
++                {"exit": int(terminal.group(1))} if terminal.group(1) is not None else {"signal": int(getattr(signal, terminal.group(2), 0)), "signal_name": terminal.group(2)}
++            )
++            self._terminal(pid, now, result, body)
++            return
++        if body.startswith("--- ") and body.endswith(" ---"):
++            return
++        resumed = _RESUMED.fullmatch(body)
++        if resumed is not None:
++            pending = self.unfinished.pop(pid, None)
++            if pending is None or not pending[0].startswith(resumed.group(1) + "("):
++                self.failures.append(f"resumed record without its unfinished start for {pid}: {body[:200]!r}")
++                return
++            self._call(pid, pending[0] + resumed.group(2), pending[1], now)
++            return
++        if body.endswith(" <unfinished ...>"):
++            self.unfinished[pid] = (body.removesuffix(" <unfinished ...>"), now)
++            return
++        self._call(pid, body, now, now)
++
++    def _call(self, pid: int, text: str, started: int, now: int) -> None:
++        name, paren, rest = text.partition("(")
++        arguments, end = _split(rest)
++        result = re.fullmatch(r"\)\s*=\s*(.*)", rest[end:])
++        if not paren or not name.isidentifier() or result is None:
++            self.failures.append(f"unrecognized trace record for {pid}: {text[:200]!r}")
++            return
++        value = result.group(1)
++        leader = self.threads.get(pid, pid)
++        process = self.processes[leader]
++        if name in _EXEC:
++            self._exec(leader, name, arguments, value, started, text)
++        elif name in _CREATE:
++            child = re.match(r"\d+", value)
++            if child is None:
++                return
++            if "CLONE_THREAD" in text:
++                self.threads[int(child.group())] = leader
++                self._adopt(int(child.group()))
++                return
++            parent = process.exec_span or process.span
++            child_pid = int(child.group())
++            self.processes[child_pid] = _Process(self._id(), parent, process.cwd, started)
++            self._start(child_pid, f"entry of the parent's {name} call that created it", via=name, call=text)
++            self._adopt(child_pid)
++        elif name in {"chdir", "fchdir"} and value.split()[0] == "0":
++            target = None
++            if name == "chdir" and arguments:
++                decoded = _string(arguments[0])
++                if decoded is not None and process.cwd is not None:
++                    target = os.path.normpath(os.path.join(process.cwd, _text(decoded[0])))
++            elif name == "fchdir" and arguments:
++                path = re.fullmatch(r"\d+<((?:\\x[0-9a-f]{2})*)>", arguments[0])
++                target = _text(bytes.fromhex(path.group(1).replace("\\x", ""))) if path else None
++            if target is None:
++                self.failures.append(f"undecodable directory change for {pid}: {text[:200]!r}")
++            process.cwd = target
++            self._note("chdir", process.exec_span or process.span, pid=pid, observed_ns=started, cwd=target, evidence=text)
++
++    def _adopt(self, pid: int) -> None:
++        for at, body in self.orphans.pop(pid, []):
++            self._body(pid, at, body)
++
++    def _exec(self, pid: int, name: str, arguments: list[str], value: str, started: int, text: str) -> None:
++        process = self.processes[pid]
++        offset = 1 if name == "execveat" else 0
++        path = _string(arguments[offset]) if len(arguments) > offset else None
++        argv = _strings(arguments[offset + 1]) if len(arguments) > offset + 1 else None
++        environ = _strings(arguments[offset + 2]) if len(arguments) > offset + 2 else None
++        if path is None or argv is None or environ is None:
++            self.failures.append(f"undecodable {name} for {pid}")
++            return
++        removed = [*arguments[: offset + 2], f"[/* {len(environ[0])} environment entries removed */]", *arguments[offset + 3 :]]
++        evidence = f"{name}({', '.join(removed)}) = {value}"
++        truncated = path[1] or argv[1] or environ[1]
++        if truncated:
++            self.failures.append(f"abbreviated {name} arguments for {pid}")
++        operation = {
++            "kind": "exec",
++            "pid": pid,
++            "path": _text(path[0]),
++            "argv": [_text(item) for item in argv[0]],
++            "cwd": process.cwd,
++            "environment": selected_inputs(environ[0]),
++            **({"truncated": True} if truncated else {}),
++        }
++        failed = re.fullmatch(r"-1 (E\w+).*", value)
++        if failed is not None:
++            number = getattr(errno, failed.group(1), None)
++            self._note("exec_failed", process.span, pid=pid, observed_ns=started, errno=number, error=failed.group(1), operation=operation, evidence=evidence)
++            return
++        if not value.startswith("0"):
++            self.failures.append(f"unrecognized {name} result for {pid}: {value[:80]!r}")
++            return
++        if process.root and not process.bootstrapped:
++            process.bootstrapped = True
++            return
++        if process.exec_span is not None:
++            self._end(
++                process.exec_span, process.exec_start_ns, started, {"replaced_by_exec": True}, "start: exec entry; end: entry of the next successful exec of this process"
++            )
++        process.exec_span, process.exec_start_ns = self._id(), started
++        if process.root:
++            self.target_executed = True
++            operation["target"] = True
++        self.emit(
++            "start",
++            f"{process.exec_span}:start",
++            span=process.exec_span,
++            parent=process.span,
++            name="exec",
++            observed_ns=started,
++            clock=self.CLOCK,
++            endpoint="entry of the successful exec call",
++            operation=operation,
++            evidence=evidence,
++        )
++
++    def _end(self, span: str, start: int, end: int, result: dict[str, Any], endpoints: str, evidence: str | None = None) -> None:
++        self.emit(
++            "end",
++            f"{span}:end",
++            span=span,
++            observed_ns=end,
++            duration_ns=end - start,
++            clock=self.CLOCK,
++            result=result,
++            endpoints=endpoints,
++            **({"evidence": evidence} if evidence else {}),
++        )
++
++    def _terminal(self, pid: int, now: int, result: dict[str, Any], evidence: str) -> None:
++        process = self.processes.pop(pid)
++        if process.exec_span is not None:
++            self._end(process.exec_span, process.exec_start_ns, now, result, "start: exec entry; end: the process's terminal record", evidence)
++        endpoints = "start: creating call entry (root: first trace line); end: the process's terminal record"
++        self._end(process.span, process.start_ns, now, {**result, **({"target_executed": self.target_executed} if process.root else {})}, endpoints, evidence)
++
++    def close(self) -> list[str]:
++        """Completeness at trace EOF: every started process ended, nothing left unassociated."""
++        failures = list(self.failures)
++        if self.root is None:
++            failures.append("no trace observation was delivered")
++        failures.extend(f"process {pid} has no observed terminal" for pid in self.processes)
++        failures.extend(f"process {pid} was never associated with a traced parent" for pid in self.orphans)
++        return failures
++
++
++def _wall() -> str:
++    return datetime.now(UTC).isoformat()
++
++
++def _scrubbed(text: str, values: Sequence[str]) -> str:
++    for value in values:
++        text = text.replace(value, "<environment value removed>")
++    return text
++
++
++def observe_reader(argv: list[str]) -> None:
++    """The run-owned reader process: drain the trace and diagnostics into the shared record."""
++    import selectors  # noqa: PLC0415
++
++    from opentelemetry import trace  # noqa: PLC0415
++
++    from ai_review_ci import timing  # noqa: PLC0415
++
++    trace_r, diag_r, ready_w, result_r = (int(value) for value in argv[:4])
++    cwd, operation = Path(argv[4]), argv[5]
++    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
++    signal.signal(signal.SIGINT, signal.SIG_IGN)
++    run = timing.Run(cwd, os.environ)
++    values = sorted({value for value in os.environ.values() if len(value) >= 4}, key=len, reverse=True)
++    context: dict[str, str] = {}
++    command_span: str | None = None
++    command_start = 0
++    parent = trace.get_current_span(run.parent_context).get_span_context()
++    parent_span = format(parent.span_id, "016x") if parent.is_valid else None
++    if operation:
++        from opentelemetry.trace import NonRecordingSpan, SpanContext, TraceFlags  # noqa: PLC0415
++        from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator  # noqa: PLC0415
++
++        command = json.loads(operation)
++        trace_id = parent.trace_id if parent.is_valid else int.from_bytes(os.urandom(16))
++        span_id = int.from_bytes(os.urandom(8)) or 1
++        command_span, command_start = format(span_id, "016x"), time.monotonic_ns()
++        run.recorder.write(
++            "start",
++            f"{command_span}:start",
++            span=command_span,
++            parent=parent_span,
++            name="command",
++            at=_wall(),
++            monotonic_ns=command_start,
++            operation=timing.command_operation(command["argv"], Path(command["cwd"]), os.environ),
++        )
++        carrier: dict[str, str] = {}
++        TraceContextTextMapPropagator().inject(carrier, context=trace.set_span_in_context(NonRecordingSpan(SpanContext(trace_id, span_id, False, TraceFlags(1)))))
++        context = {timing.RUN_ENV: str(run.recorder.path), **{key.upper(): value for key, value in carrier.items()}}
++        parent_span = command_span
++
++    def emit(kind: str, event: str, **fields: Any) -> None:
++        run.recorder.write(kind, event, at=_wall(), **fields)
++
++    normalizer = TraceNormalizer(emit, parent_span, str(cwd))
++    diagnostics: list[str] = []
++    failures: list[str] = []
++    try:
++        os.write(ready_w, b"R" + json.dumps(context).encode() + b"\n")
++        os.close(ready_w)
++        selector = selectors.DefaultSelector()
++        buffers = {trace_r: b"", diag_r: b""}
++        for descriptor in buffers:
++            selector.register(descriptor, selectors.EVENT_READ)
++        if result_r >= 0:
++            buffers[result_r] = b""
++            selector.register(result_r, selectors.EVENT_READ)
++        while buffers:
++            for key, _ in selector.select():
++                descriptor = key.fd
++                chunk = os.read(descriptor, 1 << 16)
++                data = buffers[descriptor] + chunk
++                *lines, rest = data.split(b"\n")
++                if not chunk:
++                    lines, rest = [*lines, rest] if rest else lines, b""
++                for line in lines:
++                    if descriptor == trace_r:
++                        normalizer.feed(line)
++                    elif descriptor == diag_r:
++                        text = _scrubbed(line.decode(errors="replace"), values)[:2000]
++                        diagnostics.append(text)
++                        run.recorder.write("observer_diagnostic", f"{run.process}:diagnostic:{len(diagnostics)}", at=_wall(), text=text)
++                    elif command_span is not None:
++                        result = json.loads(line)
++                        returncode = result.pop("returncode", None)
++                        stamp = result.pop("monotonic_ns")
++                        outcome = {**timing.wait_result(returncode), "reported": returncode} if returncode is not None else result
++                        run.recorder.write(
++                            "end",
++                            f"{command_span}:end",
++                            span=command_span,
++                            at=_wall(),
++                            monotonic_ns=stamp,
++                            duration_ns=stamp - command_start,
++                            result=outcome,
++                            endpoints="start: before process creation; end: after the owner reaped the native process",
++                        )
++                        command_span = None
++                buffers[descriptor] = rest
++                if not chunk:
++                    selector.unregister(descriptor)
++                    os.close(descriptor)
++                    del buffers[descriptor]
++        failures = normalizer.close()
++        if diagnostics:
++            failures.append(f"observer diagnostics: {len(diagnostics)} line(s)")
++        if command_span is not None:
++            failures.append("the command owner never reported the native result")
++    except BaseException as error:
++        failures = [*normalizer.close(), f"reader interrupted: {type(error).__name__}"]
++        raise
++    finally:
++        run.recorder.failures.extend(failures)
++        run.close()
++
++
++def observe(command: list[str], cwd: Path, env: dict[str, str], python: str, *, command_span: bool = False) -> tuple[ObservedLaunch | None, str | None]:
++    """Admit and prepare the observer for one launch, or say why this launch runs unobserved."""
++    reason = observer_admission(python, env)
++    if reason is not None:
++        return None, reason
++    try:
++        return ObservedLaunch(command, cwd, env, python, command_span=command_span), None
++    except (OSError, RuntimeError, ValueError) as error:
++        return None, f"the observation reader could not start: {error}"
++
++
++def run_logged(command: list[str], cwd: Path, timeout: float, log: Path, env: dict[str, str] | None = None, *, observe_native: bool = False) -> int:
++    """Run command as this focused owner does; observe_native is the native owner's selection of the T011 process observer."""
+     print(f"Command: {shlex.join(command)}\nFull log: {log}", flush=True)
+     started = time.monotonic()
+     from ai_review_ci import timing  # noqa: PLC0415 - needs the prepared SDK; main() hands over first
+@@ -62,36 +733,66 @@ def run_logged(command: list[str], cwd: Path, timeout: float, log: Path, env: di
+         try:
+             with run.span("command", timing.command_operation(command, cwd, native_env)) as span:
+                 span.set_attribute("ai_review_ci.endpoints", "start: before process creation; end: after the native process is reaped")
+-                try:
+-                    process = subprocess.Popen(
+-                        command, cwd=cwd, env=run.child_environment(span, native_env),
+-                        stdout=output, stderr=subprocess.STDOUT, start_new_session=True,
+-                    )
+-                except OSError as error:
+-                    launch = {"class": type(error).__name__, "errno": error.errno, "filename": error.filename}
+-                    span.set_attribute("ai_review_ci.result", json.dumps({"launch_error": launch}))
+-                    raise
+-                run.note(span, "spawned", pid=process.pid)
+-                status: int | None = None
+-                try:
+-                    status = process.wait(timeout=timeout)
+-                except subprocess.TimeoutExpired:
+-                    status = 124
+-                    run.note(span, "interrupt", reason="process bound exceeded", bound_seconds=timeout)
+-                    print(f"Test process exceeded {timeout:g}s; terminating its process group.", file=sys.stderr)
+-                except KeyboardInterrupt:
+-                    status = 130
+-                    run.note(span, "interrupt", reason="keyboard interrupt")
+-                finally:
+-                    with suppress(ProcessLookupError):
+-                        os.killpg(process.pid, signal.SIGKILL)
+-                    reaped = process.wait()
+-                    reported = None if status is None else status if status >= 0 else 128 - status
+-                    span.set_attribute("ai_review_ci.result", json.dumps({**timing.wait_result(reaped), "reported": reported}))
++                child_env = run.child_environment(span, native_env)
++                observed, reason = observe(command, cwd, child_env, sys.executable) if observe_native else (None, None)
++                while True:
++                    if observed is not None:
++                        run.note(span, "observation", available=True, tracer=f"strace {STRACE_VERSION}", reader=observed.reader.pid)
++                    elif observe_native:
++                        run.note(span, "observation", available=False, reason=reason)
++                    try:
++                        process = subprocess.Popen(
++                            observed.argv if observed else command,
++                            cwd=cwd,
++                            env=child_env,
++                            stdout=output,
++                            stderr=observed.diag_w if observed else subprocess.STDOUT,
++                            pass_fds=observed.pass_fds if observed else (),
++                            start_new_session=True,
++                        )
++                    except OSError as error:
++                        if observed is not None:
++                            observed.close()
++                            observed, reason = None, f"the observer could not be launched: {error}"
++                            continue
++                        launch = {"class": type(error).__name__, "errno": error.errno, "filename": error.filename}
++                        span.set_attribute("ai_review_ci.result", json.dumps({"launch_error": launch}))
++                        raise
++                    if observed is not None:
++                        observed.launched()
++                    run.note(span, "spawned", pid=process.pid)
++                    status: int | None = None
++                    try:
++                        status = process.wait(timeout=timeout)
++                    except subprocess.TimeoutExpired:
++                        status = 124
++                        run.note(span, "interrupt", reason="process bound exceeded", bound_seconds=timeout)
++                        print(f"Test process exceeded {timeout:g}s; terminating its process group.", file=sys.stderr)
++                    except KeyboardInterrupt:
++                        status = 130
++                        run.note(span, "interrupt", reason="keyboard interrupt")
++                    finally:
++                        with suppress(ProcessLookupError):
++                            os.killpg(process.pid, signal.SIGKILL)
++                        reaped = process.wait()
++                        failure = observed.launch_error() if observed is not None else None
++                        if isinstance(failure, OSError):
++                            launch = {"class": type(failure).__name__, "errno": failure.errno, "filename": failure.filename}
++                            span.set_attribute("ai_review_ci.result", json.dumps({"launch_error": launch}))
++                    if isinstance(failure, OSError):
++                        raise failure
++                    if failure is True and status not in {124, 130}:
++                        # The bootstrap failed before the target was executed: no native result
++                        # exists, so the original command runs unobserved under the same policy.
++                        observed, reason = None, "the observer bootstrap failed before the target exec"
++                        continue
++                    break
++                reported = None if status is None else status if status >= 0 else 128 - status
++                span.set_attribute("ai_review_ci.result", json.dumps({**timing.wait_result(reaped), "reported": reported}))
+         finally:
+             run.close()
+-            for failure in run.recorder.failures:
+-                message = f"Timing record incomplete: {failure}\n"
++            for failure_text in run.recorder.failures:
++                message = f"Timing record incomplete: {failure_text}\n"
+                 output.write(message.encode())
+                 sys.stderr.write(message)
+         assert status is not None
+@@ -184,7 +885,19 @@ def main() -> int:
+                 command.extend(["--test-name-pattern", "^" + re.escape(args.case) + "$"])
+         elif args.runner == "mocha":
+             launcher = args.launcher.resolve() if args.launcher is not None else cwd / "node_modules/.bin/mocha"
+-            command = [str(launcher), "--no-config", "--no-package", "--fail-zero", "--forbid-only", "--timeout", "30000", "--reporter", "xunit", "--reporter-option", f"output={report}"]
++            command = [
++                str(launcher),
++                "--no-config",
++                "--no-package",
++                "--fail-zero",
++                "--forbid-only",
++                "--timeout",
++                "30000",
++                "--reporter",
++                "xunit",
++                "--reporter-option",
++                f"output={report}",
++            ]
+             for module in args.node_import:
+                 command.extend(["--node-option", f"import={module}"])
+             for module in args.require:
+@@ -194,11 +907,38 @@ def main() -> int:
+                 command.extend(["--grep", "^" + re.escape(args.case) + "$"])
+         elif args.runner == "vitest":
+             Path(f"{report}.json").unlink(missing_ok=True)
+-            command = ["bun", "run", "--no-install", "vitest", "run", str(source), "--no-file-parallelism", "--maxWorkers=1", "--reporter=default", "--reporter=junit", "--reporter=json", f"--outputFile.junit={report}", f"--outputFile.json={report}.json"]
++            command = [
++                "bun",
++                "run",
++                "--no-install",
++                "vitest",
++                "run",
++                str(source),
++                "--no-file-parallelism",
++                "--maxWorkers=1",
++                "--reporter=default",
++                "--reporter=junit",
++                "--reporter=json",
++                f"--outputFile.junit={report}",
++                f"--outputFile.json={report}.json",
++            ]
+             if args.case is not None:
+                 command.extend(["--testNamePattern", "^" + re.escape(args.case) + "$"])
+         elif args.runner == "playwright":
+-            command = ["bun", "run", "--no-install", "playwright", "test", "^" + re.escape(str(source)) + "$", "--workers=1", "--retries=0", "--repeat-each=1", "--reporter=line,junit", "--trace=on", f"--output={run / 'artifacts'}"]
++            command = [
++                "bun",
++                "run",
++                "--no-install",
++                "playwright",
++                "test",
++                "^" + re.escape(str(source)) + "$",
++                "--workers=1",
++                "--retries=0",
++                "--repeat-each=1",
++                "--reporter=line,junit",
++                "--trace=on",
++                f"--output={run / 'artifacts'}",
++            ]
+             if args.case is not None:
+                 command.extend(["--grep", "^" + re.escape(args.case) + "$"])
+         else:
+diff --git a/tests/test_focused_test.py b/tests/test_focused_test.py
+index 8c4c3e5..c36ba66 100644
+--- a/tests/test_focused_test.py
++++ b/tests/test_focused_test.py
+@@ -1,10 +1,22 @@
+ """Exercise selected-file execution, native evidence and process ownership."""
+ 
++import ctypes
+ import fcntl
++import functools
++import hashlib
++import json
++import os
++import platform
++import select
++import shlex
++import shutil
++import signal
+ import subprocess
+ import sys
++import threading
+ import time
+ import xml.etree.ElementTree as ET
++from collections.abc import Callable
+ from pathlib import Path
+ 
+ import pytest
+@@ -38,9 +50,17 @@ def focus(project: Path, *args: str) -> subprocess.CompletedProcess[str]:
+ def test_pytest_selects_one_literal_case_and_retains_native_output(project: Path) -> None:
+     report = project / "selected.xml"
+     result = focus(
+-        project, "--runner", "pytest", "--python", sys.executable,
+-        "--file", "tests/test_selected.py", "--case", "test_selected[a|b.*]",
+-        "--junit-report", str(report),
++        project,
++        "--runner",
++        "pytest",
++        "--python",
++        sys.executable,
++        "--file",
++        "tests/test_selected.py",
++        "--case",
++        "test_selected[a|b.*]",
++        "--junit-report",
++        str(report),
+     )
+     assert result.returncode == 0, result.stdout + result.stderr
+     assert (project / "executed").read_text() == "selected"
+@@ -142,6 +162,579 @@ def test_shared_command_context_native_failure(tmp_path: Path) -> None:
+         timeout=30,
+     )
+     assert history.returncode == 0, "the native command left no shared timing record: " + history.stderr
+-    (row,) = [line for line in history.stdout.splitlines() if line.startswith("  ")]
++    sections: dict[str, list[str]] = {}
++    key = ""
++    for line in history.stdout.splitlines():
++        if line.startswith("  "):
++            sections[key].append(line)
++        else:
++            key = line
++            sections[key] = []
++    (row,) = sections[shlex.join([sys.executable, "-c", "raise SystemExit(7)"])]
+     assert revision[:12] in row and "+dirty" not in row
+     assert "exit 7" in row
++
++
++# --- Native process observation (QC 000 T011) ------------------------------------------
++# Every control runs already prepared native commands (sh, sleep, make, python) under the
++# real strace observer and the run-owned reader; nothing is built or installed.
++
++OFF = {"AI_REVIEW_CI_TIMING_OBSERVATION": "off"}
++# Linux clone(2) number per architecture; the flags make the child a plain fork-like child.
++CLONE = {"x86_64": 56, "aarch64": 220}
++CLONE_UNTRACED = 0x00800000
++
++
++def traced() -> bool:
++    return any(line.split()[1:] != ["0"] for line in Path("/proc/self/status").read_text().splitlines() if line.startswith("TracerPid:"))
++
++
++def untraced_run(argv: list[str], cwd: Path, env: dict[str, str], timeout: float) -> tuple[int, str]:
++    """Run argv as an independent caller outside an enclosing observer.
++
++    An enclosing CI or focused observer follows every descendant and nested entries never start a
++    second tracer, so an independent top-level caller is created with clone(CLONE_UNTRACED), which
++    the kernel never auto-attaches. PyDLL keeps the GIL across the call, so the child holds it.
++    """
++    read_end, write_end = os.pipe()
++    pid = ctypes.PyDLL(None, use_errno=True).syscall(CLONE[platform.machine()], CLONE_UNTRACED | signal.SIGCHLD, 0, 0, 0, 0)
++    if pid == 0:
++        try:
++            os.dup2(write_end, 1)
++            os.dup2(write_end, 2)
++            os.chdir(cwd)
++            os.execve(argv[0], argv, env)
++        finally:
++            os._exit(127)
++    assert pid > 0, os.strerror(ctypes.get_errno())
++    os.close(write_end)
++    output = b""
++    deadline = time.monotonic() + timeout
++    with os.fdopen(read_end, "rb") as stream:
++        while chunk := (stream.read1(65536) if select.select([stream], [], [], max(0.0, deadline - time.monotonic()))[0] else None):
++            output += chunk
++    if time.monotonic() >= deadline:
++        os.kill(pid, signal.SIGKILL)
++    return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), output.decode(errors="replace")
++
++
++def independent_caller(test: Callable[..., None]) -> Callable[..., None]:
++    """Run an observer control as an independent caller even when this pytest is itself observed."""
++
++    @functools.wraps(test)
++    def control(*args: object, **kwargs: object) -> None:
++        if not traced():
++            test(*args, **kwargs)
++            return
++        env = {name: value for name, value in os.environ.items() if name != "PYTEST_CURRENT_TEST"}
++        argv = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", f"{Path(__file__).resolve()}::{test.__name__}"]
++        status, output = untraced_run(argv, ROOT, env, 600)
++        print(output)
++        assert status == 0, output
++
++    return control
++
++
++def caller_repo(tmp_path: Path, name: str = "caller") -> Path:
++    repo = tmp_path / name
++    subprocess.run(["git", "init", "-q", str(repo)], check=True)
++    git = ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "core.hooksPath=/dev/null"]
++    (repo / "input.txt").write_text("fixed caller input\n")
++    subprocess.run([*git, "add", "input.txt"], cwd=repo, check=True)
++    subprocess.run([*git, "commit", "-q", "-m", "Fix the caller input"], cwd=repo, check=True)
++    return repo
++
++
++def pending_events(repo: Path) -> list[dict]:
++    events = []
++    for path in sorted((repo / ".git/ai-review-ci/timing/pending").glob("*.jsonl")):
++        events.extend(json.loads(line) for line in path.read_text().splitlines() if line.strip())
++    return events
++
++
++def captured(repo: Path, timeout: float = 20) -> list[dict]:
++    """The independent harness's own wait: until every recording process closed its capture."""
++    deadline = time.monotonic() + timeout
++    while True:
++        events = pending_events(repo)
++        opened = {event["process"] for event in events if event["type"] in {"run", "join"}}
++        closed = {event["process"] for event in events if event["type"] == "close"}
++        if opened and opened <= closed:
++            return events
++        assert time.monotonic() < deadline, f"capture did not close: {sorted(opened - closed)}"
++        time.sleep(0.05)
++
++
++def starts(events: list[dict], name: str) -> list[dict]:
++    return [event for event in events if event["type"] == "start" and event.get("name") == name]
++
++
++def end_of(events: list[dict], span: str) -> dict | None:
++    return next((event for event in events if event["type"] == "end" and event["span"] == span), None)
++
++
++def execs_with(events: list[dict], marker: str) -> list[dict]:
++    return [event for event in starts(events, "exec") if marker in event["operation"]["argv"]]
++
++
++def program_execs(events: list[dict], marker: str, program: str = "sh") -> list[dict]:
++    """Execs carrying marker whose program is program (a setsid wrapper execs the shell)."""
++    return [event for event in execs_with(events, marker) if Path(event["operation"]["argv"][0]).name == program]
++
++
++def reader_close(events: list[dict]) -> dict:
++    (join,) = [event for event in events if event["type"] == "join"]
++    return next(event for event in events if event["type"] == "close" and event["process"] == join["process"])
++
++
++def native_part(log: Path) -> str:
++    text = log.read_text()
++    body = text.split("\n\n", 1)[1]
++    return body.rsplit("\nExit status:", 1)[0]
++
++
++def run_focused(repo: Path, command: list[str], *, timeout: float = 30, env: dict[str, str] | None = None, log: Path | None = None) -> tuple[int, Path]:
++    from ai_review_ci.focused_test import run_logged
++
++    log = log or repo.parent / f"{repo.name}-{time.monotonic_ns()}.log"
++    return run_logged(command, repo, timeout, log, None if env is None else {**os.environ, **env}, observe_native=True), log
++
++
++@independent_caller
++def test_native_process_observer_lifetimes(tmp_path: Path) -> None:
++    repo = caller_repo(tmp_path)
++    script = "sh -c 'sleep 0.6; exit 0' lifetime-success & sh -c 'sleep 0.4; exit 7' lifetime-seven & sh -c 'sleep 0.2; kill -TERM $$' lifetime-signal & wait; echo all-ended"
++    direct_status, direct_log = run_focused(repo, ["sh", "-c", script], env=OFF)
++    pending = tmp_path / "pending-before"
++    (repo / ".git/ai-review-ci/timing/pending").rename(pending)
++
++    status, log = run_focused(repo, ["sh", "-c", script])
++    events = captured(repo)
++
++    assert (status, native_part(log)) == (direct_status, native_part(direct_log)) == (0, "all-ended\n")
++    assert reader_close(events)["capture"] == "complete"
++    expected = {"lifetime-success": ({"exit": 0}, 0.6), "lifetime-seven": ({"exit": 7}, 0.4), "lifetime-signal": ({"signal": 15, "signal_name": "SIGTERM"}, 0.2)}
++    intervals = {}
++    for marker, (result, seconds) in expected.items():
++        (start,) = execs_with(events, marker)
++        end = end_of(events, start["span"])
++        assert end is not None and end["result"] == result
++        assert end["duration_ns"] == end["observed_ns"] - start["observed_ns"]
++        assert seconds * 1e9 <= end["duration_ns"] < (seconds + 1.5) * 1e9
++        intervals[marker] = (start["observed_ns"], end["observed_ns"])
++    # The three children overlap: each one started before any of them ended.
++    assert max(start for start, _ in intervals.values()) < min(end for _, end in intervals.values())
++    (command,) = starts(events, "command")
++    assert end_of(events, command["span"])["result"] == {"exit": 0, "reported": 0}
++
++
++@independent_caller
++def test_native_process_observer_descendant_identity(tmp_path: Path) -> None:
++    repo = caller_repo(tmp_path)
++    (repo / "work").mkdir()
++    secret = f"selected-value-{os.urandom(6).hex()}"
++    unselected = f"unselected-value-{os.urandom(6).hex()}"
++    sibling = subprocess.Popen(["sleep", "5", "identity-unrelated"])
++    script = (
++        "QC_BUILD_INPUT=$VALUE_A sh -c 'echo $$ A >> pids' identity-same & "
++        "QC_BUILD_INPUT=$VALUE_B sh -c 'echo $$ B >> pids' identity-same & "
++        "QC_BUILD_INPUT= sh -c 'echo $$ empty >> pids' identity-same & "
++        "(unset QC_BUILD_INPUT; sh -c 'echo $$ unset >> pids' identity-same) & wait; "
++        "sh -c 'sh -c \"exit 0\" identity-inner -O2 --target=x86_64' identity-outer src/one.c; "
++        "cd work && sh -c 'exit 0' identity-in-work"
++    )
++    try:
++        status, log = run_focused(
++            repo, ["sh", "-c", script], env={"AI_REVIEW_CI_TIMING_INPUTS": "QC_BUILD_INPUT", "VALUE_A": f"{secret}-A", "VALUE_B": f"{secret}-B", "QC_UNSELECTED": unselected}
++        )
++        events = captured(repo)
++    finally:
++        sibling.kill()
++        sibling.wait()
++    assert status == 0, log.read_text()
++    assert reader_close(events)["capture"] == "complete"
++    by_pid = {exec_["operation"]["pid"]: exec_ for exec_ in execs_with(events, "identity-same")}
++    pids = dict(line.split() for line in (repo / "pids").read_text().splitlines())
++    assert {int(pid) for pid in pids} == set(by_pid)
++    for pid, label in pids.items():
++        selected = by_pid[int(pid)]["operation"]["environment"]["QC_BUILD_INPUT"]
++        if label == "unset":
++            assert selected == {"present": False}
++        else:
++            value = {"A": f"{secret}-A", "B": f"{secret}-B", "empty": ""}[label]
++            assert selected == {"present": True, "sha256": hashlib.sha256(f"QC_BUILD_INPUT={value}".encode()).hexdigest()}
++    # Nested ancestry: the inner command's process was created by the outer command.
++    spans = {event["span"]: event for event in events if event["type"] == "start"}
++    (outer,) = execs_with(events, "identity-outer")
++    (inner,) = execs_with(events, "identity-inner")
++    assert outer["operation"]["argv"] == ["sh", "-c", 'sh -c "exit 0" identity-inner -O2 --target=x86_64', "identity-outer", "src/one.c"]
++    assert inner["operation"]["argv"] == ["sh", "-c", "exit 0", "identity-inner", "-O2", "--target=x86_64"]
++    assert spans[spans[inner["parent"]]["parent"]]["span"] == outer["span"]
++    # The root's directory change reaches the child it creates afterwards.
++    (in_work,) = execs_with(events, "identity-in-work")
++    assert in_work["operation"]["cwd"] == str(repo / "work")
++    assert any(event["type"] == "chdir" and event["cwd"] == str(repo / "work") for event in events)
++    assert not [event for event in starts(events, "exec") if "identity-unrelated" in event["operation"]["argv"]]
++    stored = b"".join(path.read_bytes() for path in (repo / ".git/ai-review-ci/timing/pending").glob("*"))
++    for raw in (secret.encode(), unselected.encode()):
++        assert raw not in stored and raw not in log.read_bytes()
++        assert raw.hex().encode() not in stored
++
++
++@independent_caller
++def test_native_process_observer_reader_delay(tmp_path: Path) -> None:
++    repo = caller_repo(tmp_path)
++    fifo = repo / "go"
++    os.mkfifo(fifo)
++    env = {"PATH": "/usr/bin:/bin"}
++    script = "read line < go; (exit 0); sh -c 'exit 0' delay-immediate; sh -c 'sleep 0.3' delay-sleep; exit 0"
++    from ai_review_ci.focused_test import run_logged
++
++    result: dict[str, object] = {}
++    thread = threading.Thread(target=lambda: result.update(status=run_logged(["sh", "-c", script], repo, 30, tmp_path / "delay.log", env, observe_native=True)))
++    thread.start()
++    deadline = time.monotonic() + 20
++    while not (notes := [event for event in pending_events(repo) if event["type"] == "observation"]):
++        assert time.monotonic() < deadline
++        time.sleep(0.02)
++    reader = notes[0]["reader"]
++    os.kill(reader, signal.SIGSTOP)
++    try:
++        fifo.write_text("go\n")
++        thread.join(20)
++        assert result.get("status") == 0
++        returned = time.monotonic()
++        delivered_before = {event["event"] for event in pending_events(repo)}
++        time.sleep(1.0)
++    finally:
++        os.kill(reader, signal.SIGCONT)
++    events = captured(repo)
++    assert reader_close(events)["capture"] == "complete"
++    (immediate,) = execs_with(events, "delay-immediate")
++    (sleeping,) = execs_with(events, "delay-sleep")
++    assert immediate["event"] not in delivered_before and returned > 0
++    assert end_of(events, immediate["span"])["duration_ns"] < 0.25e9
++    assert 0.3e9 <= end_of(events, sleeping["span"])["duration_ns"] < 0.8e9
++    # A vfork-created child is recorded from its parent's unfinished call entry, which
++    # precedes the child's own exec even though the call's resumed record came later.
++    children = {event["span"]: event for event in starts(events, "process") if event["operation"]["via"] in {"vfork", "clone", "fork", "clone3"}}
++    assert children[immediate["parent"]]["observed_ns"] <= immediate["observed_ns"]
++    observed = [event["observed_ns"] for event in events if "observed_ns" in event]
++    assert max(observed) < 1.0e9
++
++
++@independent_caller
++def test_native_process_observer_finite_cut(tmp_path: Path) -> None:
++    from ai_review_ci import timing
++
++    repo = caller_repo(tmp_path)
++    # The survivor outlives the caller until the test opens its gate, independent of load.
++    # The root ends only once the survivor has left its process group, which the caller kills.
++    script = """setsid sh -c ': > "$GATE.out"; read line < "$GATE"; exit 7' cut-survivor & until [ -e "$GATE.out" ]; do sleep 0.01; done; echo root-done"""
++    gates = {mode: tmp_path / f"gate-{mode}" for mode in ("direct", "observed")}
++    for gate in gates.values():
++        os.mkfifo(gate)
++    began = time.monotonic()
++    direct_status, direct_log = run_focused(repo, ["sh", "-c", script], timeout=5, env={**OFF, "GATE": str(gates["direct"])})
++    direct_elapsed = time.monotonic() - began
++    gates["direct"].write_text("go\n")
++    (repo / ".git/ai-review-ci/timing/pending").rename(tmp_path / "pending-direct")
++
++    began = time.monotonic()
++    status, log = run_focused(repo, ["sh", "-c", script], timeout=5, env={"GATE": str(gates["observed"])})
++    returned = time.monotonic()
++    assert (status, native_part(log)) == (direct_status, native_part(direct_log)) == (0, "root-done\n")
++    assert direct_elapsed < 3 and returned - began < 3, "a caller waited for its survivor"
++    deadline = time.monotonic() + 20
++    while not program_execs(early := pending_events(repo), "cut-survivor"):
++        assert time.monotonic() < deadline, "the survivor's start was never delivered"
++        time.sleep(0.02)
++    (survivor,) = program_execs(early, "cut-survivor")
++    assert end_of(early, survivor["span"]) is None
++    cut = timing.publish(repo)
++    assert cut.pending and not cut.published, "the capture was published before its survivor ended"
++    gates["observed"].write_text("go\n")
++    held = time.monotonic() - returned
++
++    events = captured(repo, timeout=20)
++    assert end_of(events, survivor["span"])["result"] == {"exit": 7}
++    assert end_of(events, survivor["span"])["duration_ns"] >= held * 1e9
++    assert reader_close(events)["capture"] == "complete"
++    (root,) = [event for event in starts(events, "process") if event["operation"]["via"] == "root"]
++    assert end_of(events, root["span"])["result"] == {"exit": 0, "target_executed": True}
++
++    # A pre-target failure never becomes an executed target.
++    with pytest.raises(FileNotFoundError):
++        run_focused(repo, [str(tmp_path / "absent-program")])
++    failed = captured(repo)
++    roots = [event for event in starts(failed, "process") if event["operation"]["via"] == "root"]
++    assert end_of(failed, roots[-1]["span"])["result"]["target_executed"] is False
++
++
++def driver(repo: Path, command: list[str], timeout: float) -> subprocess.Popen[str]:
++    code = (
++        "import sys, json\n"
++        "from pathlib import Path\n"
++        "from ai_review_ci.focused_test import run_logged\n"
++        "status = run_logged(json.loads(sys.argv[1]), Path.cwd(), float(sys.argv[2]), Path(sys.argv[3]), observe_native=True)\n"
++        "print(f'DRIVER {status}', flush=True)\n"
++    )
++    return subprocess.Popen(
++        [sys.executable, "-c", code, json.dumps(command), str(timeout), str(repo.parent / f"{repo.name}.log")],
++        cwd=repo,
++        text=True,
++        stdout=subprocess.PIPE,
++        stderr=subprocess.PIPE,
++    )
++
++
++def wait_for(path: Path, timeout: float = 10) -> str:
++    deadline = time.monotonic() + timeout
++    while not path.exists() or not path.read_text().strip():
++        assert time.monotonic() < deadline, f"{path} never appeared"
++        time.sleep(0.02)
++    return path.read_text().strip()
++
++
++@independent_caller
++def test_native_process_observer_loss_and_interruption(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
++    import ai_review_ci.focused_test as focused
++
++    survivor = "setsid sh -c 'echo $$ > survivor; sleep 2; exit 7' loss-survivor & "
++    # Timeout 124: only the original group is cancelled; the caller returns without joining capture.
++    timed = caller_repo(tmp_path, "timed")
++    began = time.monotonic()
++    status, _ = run_focused(timed, ["sh", "-c", survivor + "sleep 30"], timeout=1)
++    assert status == 124 and time.monotonic() - began < 2
++    events = captured(timed, timeout=10)
++    (kept,) = program_execs(events, "loss-survivor")
++    assert end_of(events, kept["span"])["result"] == {"exit": 7}
++    (root,) = [event for event in starts(events, "process") if event["operation"]["via"] == "root"]
++    assert end_of(events, root["span"])["result"]["signal_name"] == "SIGKILL"
++    assert reader_close(events)["capture"] == "complete"
++
++    # Interruption 130 of the caller itself, with the same surviving child.
++    interrupted = caller_repo(tmp_path, "interrupted")
++    process = driver(interrupted, ["sh", "-c", survivor + "sleep 30"], 30)
++    wait_for(interrupted / "survivor")
++    process.send_signal(signal.SIGINT)
++    out, err = process.communicate(timeout=10)
++    assert "DRIVER 130" in out, err
++    events = captured(interrupted, timeout=10)
++    (kept,) = program_execs(events, "loss-survivor")
++    assert end_of(events, kept["span"])["result"] == {"exit": 7}
++    assert any(event["type"] == "interrupt" and event["reason"] == "keyboard interrupt" for event in events)
++
++    # Observer termination: the native result stands; the capture is explicitly incomplete.
++    observer = caller_repo(tmp_path, "observer")
++    process = driver(observer, ["sh", "-c", "echo $$ > root; sleep 1; sh -c 'exit 0' after-observer; exit 5"], 30)
++    root_pid = wait_for(observer / "root")
++    tracers = [
++        pid
++        for pid in os.listdir("/proc")
++        if pid.isdigit() and (cmdline := Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0"))[0].endswith(b"strace") and b"echo $$ > root" in b" ".join(cmdline)
++    ]
++    assert len(tracers) == 1 and root_pid
++    os.kill(int(tracers[0]), signal.SIGKILL)
++    out, err = process.communicate(timeout=10)
++    assert "DRIVER 5" in out, err
++    close = reader_close(captured(observer))
++    assert close["capture"] == "incomplete" and any("no observed terminal" in failure for failure in close["failures"])
++
++    # Truncated relevant output (a real strace run with a smaller string bound).
++    truncated = caller_repo(tmp_path, "truncated")
++    monkeypatch.setattr(focused, "STRACE_OPTIONS", tuple("-s8" if option.startswith("-s") else option for option in focused.STRACE_OPTIONS))
++    focused._ADMISSION.clear()
++    status, _ = run_focused(truncated, ["sh", "-c", "exit 3", "a-long-enough-argument"])
++    assert status == 3
++    close = reader_close(captured(truncated))
++    assert close["capture"] == "incomplete" and any("abbreviated" in failure for failure in close["failures"])
++    monkeypatch.undo()
++    focused._ADMISSION.clear()
++
++    # Shared-sink failure after the durable starts: the native result stands, history is rejected.
++    sink = caller_repo(tmp_path, "sink")
++    fifo = sink / "go"
++    os.mkfifo(fifo)
++    process = driver(sink, ["sh", "-c", "read line < go; sh -c 'exit 0' after-sink; exit 6"], 30)
++    deadline = time.monotonic() + 20
++    while not [event for event in pending_events(sink) if event["type"] == "spawned"]:
++        assert time.monotonic() < deadline
++        time.sleep(0.02)
++    (path,) = (sink / ".git/ai-review-ci/timing/pending").glob("*.jsonl")
++    moved = path.with_name("delivered")
++    path.rename(moved)
++    path.mkdir()
++    fifo.write_text("go\n")
++    out, err = process.communicate(timeout=20)
++    assert "DRIVER 6" in out and "Timing record incomplete" in err
++    delivered = [json.loads(line) for line in moved.read_text().splitlines()]
++    assert {event["type"] for event in delivered} >= {"run", "join", "start", "observation", "spawned"}
++    assert not [event for event in delivered if event["type"] == "close"]
++
++
++@independent_caller
++def test_native_process_observer_admission(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
++    import ai_review_ci.focused_test as focused
++
++    repo = caller_repo(tmp_path)
++    # Original launch failures keep the native OSError subclass, errno and filename.
++    (repo / "no-exec").write_text("#!/bin/sh\nexit 0\n")
++    (repo / "bad-format").write_bytes(b"\x7fELF\x00garbage")
++    (repo / "bad-format").chmod(0o755)
++    (repo / "no-interpreter").write_text("#!/nonexistent/interpreter\n")
++    (repo / "no-interpreter").chmod(0o755)
++    for command in ([str(tmp_path / "absent")], ["absent-program-on-path"], [str(repo / "no-exec")], [str(repo / "bad-format")], [str(repo / "no-interpreter")]):
++        with pytest.raises(OSError) as direct:
++            subprocess.Popen(command, cwd=repo).wait()
++        with pytest.raises(OSError) as observed:
++            run_focused(repo, command)
++        assert (type(observed.value), observed.value.errno, observed.value.filename) == (type(direct.value), direct.value.errno, direct.value.filename)
++    # A genuine target exit 1 is not a launch failure.
++    assert run_focused(repo, ["sh", "-c", "exit 1"])[0] == 1
++
++    # Environment, descriptors, PID/parent, signals and merged output across the exec-only bootstrap.
++    outside_r, outside_w = os.pipe()
++    os.set_inheritable(outside_w, True)
++    probe = (
++        "echo out; echo err >&2; for fd in /proc/$$/fd/*; do echo fd ${fd##*/}; done; "
++        "grep -E '^(SigIgn|SigBlk|PPid):' /proc/$$/status; env | grep -v -E '^(AI_REVIEW_CI_TIMING_RUN|AI_REVIEW_CI_TIMING_OBSERVATION|TRACEPARENT|TRACESTATE|_)=' | sort; "
++        "(echo piped; exit 0) | cat; sh -c 'kill -PIPE $$' pipe-signal; echo pipe-status $?"
++    )
++    try:
++        direct_status, direct_log = run_focused(repo, ["sh", "-c", probe], env=OFF)
++        status, log = run_focused(repo, ["sh", "-c", probe])
++    finally:
++        os.close(outside_r)
++        os.close(outside_w)
++    assert (status, native_part(log)) == (direct_status, native_part(direct_log))
++    assert f"PPid:\t{os.getpid()}" in native_part(log) and "pipe-status 141" in native_part(log)
++    assert f"fd {outside_w}\n" not in native_part(log) and "piped\n" in native_part(log)
++
++    # GNU Make jobserver participation under the single outer observer.
++    repo = caller_repo(tmp_path, "make")
++    (repo / "Makefile").write_text("all:\n\t+$(MAKE) -s -f sub.mk -j2\n")
++    (repo / "sub.mk").write_text("all: one two\none two:\n\t@case ' $(MAKEFLAGS) ' in *jobserver*) echo $@ token;; *) echo $@ none; exit 9;; esac\n")
++    make = ["make", "-s", "-j2", "all"]
++    direct_status, direct_log = run_focused(repo, make, env=OFF)
++    status, log = run_focused(repo, make)
++    assert (status, sorted(native_part(log).splitlines())) == (direct_status, sorted(native_part(direct_log).splitlines()))
++    # The sub-make's own -j2 warning is make's output either way; both jobs still hold tokens.
++    assert status == 0 and [line for line in native_part(log).splitlines() if not line.startswith("make[")] in (["one token", "two token"], ["two token", "one token"])
++    assert reader_close(captured(repo))["capture"] == "complete"
++
++    # Concurrent callers each keep their own observed run.
++    first, second = caller_repo(tmp_path, "first"), caller_repo(tmp_path, "second")
++    processes = [driver(first, ["sh", "-c", "sleep 0.3; exit 2"], 30), driver(second, ["sh", "-c", "sleep 0.3; exit 3"], 30)]
++    assert ["DRIVER 2" in processes[0].communicate(timeout=20)[0], "DRIVER 3" in processes[1].communicate(timeout=20)[0]] == [True, True]
++    for caller in (first, second):
++        assert reader_close(captured(caller))["capture"] == "complete"
++
++    # Missing and unsupported observers and a failing bootstrap run the command unobserved.
++    repo = caller_repo(tmp_path, "admission")
++    bin_dir = tmp_path / "bin"
++    bin_dir.mkdir()
++    for tool in ("sh", "cat", "sleep"):
++        (bin_dir / tool).symlink_to(shutil.which(tool))
++    focused._ADMISSION.clear()
++    status, log = run_focused(repo, ["sh", "-c", "echo unobserved; exit 4"], env={"PATH": str(bin_dir)})
++    assert (status, native_part(log)) == (4, "unobserved\n")
++    notes = [event for event in pending_events(repo) if event["type"] == "observation"]
++    assert notes[-1]["available"] is False and "not installed" in notes[-1]["reason"]
++    (bin_dir / "strace").write_text("#!/bin/sh\necho 'strace -- version 5.0'\n")
++    (bin_dir / "strace").chmod(0o755)
++    status, log = run_focused(repo, ["sh", "-c", "exit 4"], env={"PATH": str(bin_dir)})
++    notes = [event for event in pending_events(repo) if event["type"] == "observation"]
++    assert status == 4 and "unsupported observer" in notes[-1]["reason"]
++    focused._ADMISSION.clear()
++    monkeypatch.setattr(focused, "BOOTSTRAP", focused.BOOTSTRAP.replace("/proc/self/environ", "/nonexistent/environ"))
++    status, log = run_focused(repo, ["sh", "-c", "echo after-bootstrap; exit 4"])
++    assert (status, native_part(log)) == (4, "after-bootstrap\n")
++    events = captured(repo)
++    notes = [event for event in events if event["type"] == "observation"]
++    assert notes[-2]["available"] is True and "bootstrap failed" in notes[-1]["reason"]
++    diagnostics = [event["text"] for event in events if event["type"] == "observer_diagnostic"]
++    assert any("FileNotFoundError" in text for text in diagnostics) and "Traceback" not in log.read_text()
++    monkeypatch.undo()
++
++    # The CI entry keeps its own policy: merged log, inherited stdin and group, raw -15, exit 7, 127.
++    fake_bin = tmp_path / "ci-bin"
++    fake_bin.mkdir()
++    (fake_bin / "just").write_text(
++        "#!/bin/sh\n"
++        'case " $* " in\n'
++        "  *' ci-stdin '*) read line; echo \"stdin $line\"; echo \"pgid $(cut -d' ' -f5 /proc/$$/stat)\"; echo err >&2; exit 0;;\n"
++        "  *' ci-term '*) kill -TERM $$;;\n"
++        "  *' ci-seven '*) exit 7;;\n"
++        "  *) exit 0;;\n"
++        "esac\n"
++    )
++    (fake_bin / "just").chmod(0o755)
++    triage = ROOT / "scripts" / "ci-triage.py"
++    outputs = {}
++    for mode, extra in (("observed", {}), ("direct", OFF)):
++        report = tmp_path / f"report-{mode}"
++        command = [sys.executable, triage, "docs-and-configs", "--report-dir", str(report)]
++        for check_id in ("ci-stdin", "ci-term", "ci-seven"):
++            command += ["--caller-check", check_id, check_id]
++        result = subprocess.run(
++            command, cwd=repo, env={**os.environ, "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}", **extra}, input="token\n", text=True, capture_output=True, timeout=60
++        )
++        assert result.returncode == 0, result.stdout + result.stderr
++        payload = json.loads((report / "results.json").read_text())
++        codes = {item["id"]: item["exit_code"] for item in payload["checks"]}
++        outputs[mode] = (codes, (report / "ci-stdin.log").read_text(), {item["id"]: item["observation"] for item in payload["checks"]})
++    assert outputs["observed"][:2] == outputs["direct"][:2]
++    assert outputs["observed"][0]["ci-term"] == -15 and outputs["observed"][0]["ci-seven"] == 7
++    assert outputs["observed"][1] == f"stdin token\npgid {os.getpgrp()}\nerr\n"
++    assert set(outputs["observed"][2].values()) == {"observed"}
++    missing = subprocess.run(
++        [sys.executable, triage, "docs-and-configs", "--report-dir", str(tmp_path / "report-missing")],
++        cwd=repo,
++        env={**os.environ, "PATH": str(bin_dir)},
++        text=True,
++        capture_output=True,
++        timeout=60,
++    )
++    payload = json.loads((tmp_path / "report-missing/results.json").read_text())
++    assert [item["exit_code"] for item in payload["checks"]] == [127], missing.stdout + missing.stderr
++    assert "Unable to launch check: [Errno 2] No such file or directory: 'just'" in (tmp_path / "report-missing/document-links.log").read_text()
++
++
++@independent_caller
++def test_native_process_observer_cmake_fixture(tmp_path: Path) -> None:
++    """A tiny prepared CMake/Make/compiler fixture: real compiles, a failed compile and reused targets."""
++    repo = caller_repo(tmp_path)
++    (repo / "CMakeLists.txt").write_text(
++        "cmake_minimum_required(VERSION 3.10)\nproject(fixture C)\nadd_library(util STATIC util.c)\nadd_executable(app main.c)\ntarget_link_libraries(app util)\n"
++    )
++    (repo / "util.c").write_text("int util(void) { return 7; }\n")
++    (repo / "main.c").write_text("int util(void);\nint main(void) { return util() - 7; }\n")
++    pending = repo / ".git/ai-review-ci/timing/pending"
++
++    def build(*command: str) -> tuple[int, list[dict]]:
++        status, _ = run_focused(repo, list(command), timeout=120)
++        events = captured(repo)
++        assert reader_close(events)["capture"] == "complete"
++        pending.rename(tmp_path / f"pending-{time.monotonic_ns()}")
++        return status, events
++
++    def compiles(events: list[dict], source: str) -> list[dict]:
++        return [
++            event for event in starts(events, "exec") if any(argument.endswith(source) for argument in event["operation"]["argv"][1:]) and "-c" in event["operation"]["argv"]
++        ]
++
++    assert build("cmake", "-S", ".", "-B", "build")[0] == 0
++    status, events = build("cmake", "--build", "build", "--", "-j2")
++    assert status == 0 and compiles(events, "main.c") and compiles(events, "util.c")
++    assert all(end_of(events, event["span"])["result"]["exit"] == 0 for event in compiles(events, "main.c"))
++
++    (repo / "main.c").write_text("int main(void) { return }\n")
++    status, events = build("cmake", "--build", "build", "--", "-j2")
++    assert status != 0 and not compiles(events, "util.c"), "the unchanged library was not reused"
++    failed = [end_of(events, event["span"])["result"] for event in compiles(events, "main.c")]
++    assert failed and any(result.get("exit", 0) != 0 for result in failed)
++
++    (repo / "main.c").write_text("int util(void);\nint main(void) { return util() - 7; }\n")
++    status, events = build("cmake", "--build", "build", "--", "-j2")
++    assert status == 0 and compiles(events, "main.c") and not compiles(events, "util.c")
+diff --git a/tool-artifacts/scripts/pytest_history.py b/tool-artifacts/scripts/pytest_history.py
+index 683fc4f..ee0231e 100644
+--- a/tool-artifacts/scripts/pytest_history.py
++++ b/tool-artifacts/scripts/pytest_history.py
+@@ -113,6 +113,10 @@ def result_label(result: dict[str, Any] | None) -> str:
+         text = f"launch error {error.get('class')} errno {error.get('errno')}"
+     elif "outcome" in result:
+         text = str(result["outcome"])
++    elif result.get("replaced_by_exec"):
++        text = "exec'd"
++    elif "observer_failure" in result:
++        text = "observer failed"
+     else:
+         return "unrecorded"
+     reported = result.get("reported")
+@@ -121,12 +125,19 @@ def result_label(result: dict[str, Any] | None) -> str:
+     return text
+ 
+ 
+-def item(start: dict[str, Any]) -> str:
++def item(start: dict[str, Any], spans: dict[Any, dict[str, Any]] | None = None) -> str:
++    """The operation's identity; observed native processes and execs are marked as such.
++
++    A process without an exec of its own is named after the command that created it.
++    """
+     operation = start.get("operation") or {}
+     if operation.get("nodeid"):
+         return str(operation["nodeid"])
++    if operation.get("kind") == "process":
++        parent = (spans or {}).get(start.get("parent"))
++        return "[process] " + (item(parent, spans).removeprefix("[exec] ") if parent else f"pid {operation.get('pid')}")
+     if operation.get("argv"):
+-        return shlex.join(operation["argv"])
++        return ("[exec] " if operation.get("kind") == "exec" else "") + shlex.join(operation["argv"])
+     return str(start.get("name"))
+ 
+ 
+@@ -152,7 +163,8 @@ def shared_rows(runs: dict[str, dict[str, dict[str, Any]]]) -> list[tuple[str, s
+         interrupts = {event.get("span"): event for event in events.values() if event.get("type") == "interrupt"}
+         ends = {event.get("span"): event for event in events.values() if event.get("type") == "end"}
+         label = run.split("-", 1)[0]
+-        for start in (event for event in events.values() if event.get("type") == "start"):
++        spans = {event.get("span"): event for event in events.values() if event.get("type") == "start"}
++        for start in spans.values():
+             end = ends.get(start.get("span"))
+             if end is not None:
+                 cell = f"{result_label(end.get('result')):<10}  {end['duration_ns'] / 1e9:.3f}s"
+@@ -160,7 +172,7 @@ def shared_rows(runs: dict[str, dict[str, dict[str, Any]]]) -> list[tuple[str, s
+                 cell = f"{'unfinished':<10}  -"
+             interrupt = interrupts.get(start.get("span"))
+             note = f"  (interrupted: {interrupt.get('reason')})" if interrupt else ""
+-            rows.append((item(start), str(start.get("at", "")), f"  {label}  {revision:<18}  {fingerprint:<8}  {cell}{note}{state}"))
++            rows.append((item(start, spans), str(start.get("at", "")), f"  {label}  {revision:<18}  {fingerprint:<8}  {cell}{note}{state}"))
+     return rows
+ 
+ 

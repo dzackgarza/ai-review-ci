@@ -1,0 +1,60 @@
+diff --git a/src/ai_review_ci/local_lean.py b/src/ai_review_ci/local_lean.py
+index 1ee6981..cd20c6c 100644
+--- a/src/ai_review_ci/local_lean.py
++++ b/src/ai_review_ci/local_lean.py
+@@ -142,8 +142,7 @@ def importing(paths: list[str], graph: dict[str, set[str]], transitive: bool, tr
+ def excluded_directory(path: str) -> str:
+     """The first directory of the path that the shared exclusions name."""
+     parents = PurePosixPath(path).parents
+-    found = (directory.as_posix() for directory in reversed(parents) if directory.parts and excluded(f"{directory.as_posix()}/_"))
+-    return next(found, PurePosixPath(path).parent.as_posix())
++    return next(directory.as_posix() for directory in reversed(parents) if directory.parts and excluded(f"{directory.as_posix()}/_"))
+ 
+ 
+ def unseen(provider: str | None, user: str | None, tree: Path) -> str:
+@@ -161,16 +160,15 @@ def unseen(provider: str | None, user: str | None, tree: Path) -> str:
+             return ""
+         return f"{user} does not depend on the package of the changed module"
+     entries = packages_directory(package)[1]
+-    for entry in entries:
+-        if entry.get("type") == "path" and same_directory(user, entry.get("dir", ""), provider):
+-            return ""
++    if any(entry["type"] == "path" and same_directory(user, entry["dir"], provider) for entry in entries):
++        return ""
+     name = comparable(package_name(tree / provider))
+-    entry = next((entry for entry in entries if comparable(entry.get("name", "")) == name), None)
+-    if entry is None:
+-        return f"{user} does not depend on the package of the changed module"
+-    if entry.get("type") == "git":
+-        return f"{user} takes {entry['name']} from git at {entry.get('rev', '')[:12]}"
+-    return f"{user} takes {entry['name']} from {entry.get('dir', '')}"
++    for entry in entries:
++        if comparable(entry["name"]) == name:
++            if entry["type"] == "git":
++                return f"{user} takes {entry['name']} from git at {entry['rev'][:12]}"
++            return f"{user} takes {entry['name']} from {entry['dir']}"
++    return f"{user} does not depend on the package of the changed module"
+ 
+ 
+ def same_directory(user: str, relative: str, provider: str) -> bool:
+@@ -188,13 +186,14 @@ def requires(package: Path) -> bool:
+ def package_name(package: Path) -> str:
+     """The name of a Lake package, from its manifest or else from its Lake file."""
+     manifest = package / "lake-manifest.json"
+-    if manifest.is_file() and (name := json.loads(manifest.read_text()).get("name")):
+-        return name
++    if manifest.is_file():
++        return str(json.loads(manifest.read_text())["name"])
+     if (package / "lakefile.toml").is_file():
+-        return str(tomllib.loads((package / "lakefile.toml").read_text()).get("name", ""))
+-    if (package / "lakefile.lean").is_file() and (match := PACKAGE.search((package / "lakefile.lean").read_text())):
+-        return match[1]
+-    return ""
++        return str(tomllib.loads((package / "lakefile.toml").read_text())["name"])
++    match = PACKAGE.search((package / "lakefile.lean").read_text())
++    if match is None:
++        raise Unavailable(f"{package / 'lakefile.lean'} declares no package")
++    return match[1]
+ 
+ 
+ def package_of(path: str, tree: Path) -> str | None:

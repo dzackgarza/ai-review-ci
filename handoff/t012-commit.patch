@@ -1,0 +1,188 @@
+From 352c2d35d190600d3624d0bee22d1438c525e82f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 12:11:46 +0000
+Subject: [PATCH] Show Git's own message when a timing script call fails (T012)
+
+The two Git calls that T011 wrote capture only standard output now.
+The debt rows that T011 moved to T009, and the six fixture rows
+recorded under a revision without the fixture, are owned by #593,
+which holds their work.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+Spec-Kit-Run: ce6d7e7f
+Spec-Kit-Step: git-commit-execute
+Spec-Kit-Tasks: T012
+---
+ scripts/measure_lean_tiers.py                 |  4 +--
+ specs/005-lean-tiers-and-suite-guard/debt.md  | 11 ++++----
+ .../records/v1.1.md                           | 19 +++++++++++++
+ specs/005-lean-tiers-and-suite-guard/tasks.md | 27 ++++++++++++++-----
+ 4 files changed, 47 insertions(+), 14 deletions(-)
+
+diff --git a/scripts/measure_lean_tiers.py b/scripts/measure_lean_tiers.py
+index 9d9d5e9..55e50df 100644
+--- a/scripts/measure_lean_tiers.py
++++ b/scripts/measure_lean_tiers.py
+@@ -48,7 +48,7 @@ def row(date: str, project: str, revision: str, tier: str, run: int, seconds: fl
+ 
+ def most_imported(copy: Path) -> Path:
+     """The tracked Lean file that the most project files import, directly or not."""
+-    listed = subprocess.run(["git", "ls-files", "-z", "--", "*.lean"], cwd=copy, capture_output=True, text=True, check=True).stdout
++    listed = subprocess.run(["git", "ls-files", "-z", "--", "*.lean"], cwd=copy, stdout=subprocess.PIPE, text=True, check=True).stdout
+     files = [path for path in listed.split("\0") if path]
+     graph = import_graph(copy, "HEAD")
+     return copy / max(files, key=lambda path: (len(importing([path], graph, transitive=True)), path))
+@@ -100,7 +100,7 @@ def timed(copy: Path, tier: str, environment: dict[str, str]) -> tuple[float, st
+ 
+ def revision(project: Path) -> str:
+     """The last commit that changed the measured project directory."""
+-    found = subprocess.run(["git", "log", "-1", "--format=%h", "--", "."], cwd=project, capture_output=True, text=True, check=True).stdout.strip()
++    found = subprocess.run(["git", "log", "-1", "--format=%h", "--", "."], cwd=project, stdout=subprocess.PIPE, text=True, check=True).stdout.strip()
+     if not found:
+         raise SystemExit(f"{project}: no commit holds this project; commit it before measuring")
+     return found
+diff --git a/specs/005-lean-tiers-and-suite-guard/debt.md b/specs/005-lean-tiers-and-suite-guard/debt.md
+index 4f28bdb..5a13d48 100644
+--- a/specs/005-lean-tiers-and-suite-guard/debt.md
++++ b/specs/005-lean-tiers-and-suite-guard/debt.md
+@@ -4,15 +4,16 @@ Debt findings of reviews of this feature. A row closes when its owner's change l
+ 
+ | Source | Finding ID | Debt | Owner |
+ | --- | --- | --- | --- |
+-| Run ce6d7e7f | design review 2, D2 | The measurement summary line prints `3 runs` twice and `by the rule`, which the budget decision does not need; with `--runs 1` pieces it reads `1 runs`. | Owner: T009 step 7, which runs the script again; change the summary line there. |
+-| Run ce6d7e7f | design review 2, D3 | `records/tier-timing.tsv` column `run` is 1 on every row when a project is measured in `--runs 1` pieces. | Owner: T009 step 7; a starting run number for pieces goes in with that measurement. |
+-| Run ce6d7e7f | spec review 1, D1 | No test proves `test-push` exports the derived budget when `AI_REVIEW_CI_LOCAL_BUDGET` is unset. | Owner: T009 step 6 tests; add one fixture-caller case. |
+-| Run ce6d7e7f | spec review 1, D3 / design review 1, D4 | Measuring in `--runs 1` pieces prints no three-run median; the budget then comes from the recorded rows of the project and revision. A leaf-contracts push piece can run 600 s plus the commit run and the build, over 10 minutes: run that piece in the background and read its row (plan review 1, D2). | Owner: T009 step 7. T003 measured leaf-contracts in three `--runs 1` pieces; its rows are run 1 each and the budget comes from the three push rows (FR-002). |
++| Run ce6d7e7f | design review 2, D2 | The measurement summary line prints `3 runs` twice and `by the rule`, which the budget decision does not need; with `--runs 1` pieces it reads `1 runs`. | Owner: [#593](https://github.com/dzackgarza/ai-review-ci/issues/593). |
++| Run ce6d7e7f | design review 2, D3 | `records/tier-timing.tsv` column `run` is 1 on every row when a project is measured in `--runs 1` pieces. | Owner: [#593](https://github.com/dzackgarza/ai-review-ci/issues/593). |
++| Run ce6d7e7f | spec review 1, D1 | No test proves `test-push` exports the derived budget when `AI_REVIEW_CI_LOCAL_BUDGET` is unset. | Owner: [#593](https://github.com/dzackgarza/ai-review-ci/issues/593). |
++| Run ce6d7e7f | spec review 1, D3 / design review 1, D4 | Measuring in `--runs 1` pieces prints no three-run median; the budget then comes from the recorded rows of the project and revision. A leaf-contracts push piece can run 600 s plus the commit run and the build, over 10 minutes: run that piece in the background and read its row (plan review 1, D2). | Owner: [#593](https://github.com/dzackgarza/ai-review-ci/issues/593). T003 measured leaf-contracts in three `--runs 1` pieces; its rows are run 1 each and the budget comes from the three push rows (FR-002). |
+ | Run ce6d7e7f | plan review 3, D7 | A test recipe that ends with its own timeout (exit 124) prints `No result: <path>: exit 124`; T003 step 6 does not say whether it takes the `(<elapsed> s of <limit> s)` form, and its limit is the consumer's. | Owner: T003 step 6; it keeps its form, since local_feedback does not know the consumer's limit. |
+ | Run ce6d7e7f | plan review 3, D8 | The declaration-linter `No result` line counts from the Lean step's `started`, which includes compilation. | Owner: T009 step 5; the Lean step, compilation and linters together, is the step that stopped. |
+ | Run ce6d7e7f | plan review 3, D9 | After T009, the leaf-contracts rows recorded by T003 were measured without the declaration linters. | Owner: T009 step 7; measure leaf-contracts again or state that its T003 rows stand. |
+ | Run ce6d7e7f | analysis 1, D3 | No test asserts the `No result: Lean: the time budget ended before the declaration linters finished …` line. | Owner: T009 step 6. |
+-| Run ce6d7e7f | analysis 1, D6 | Constitution E2 names specs/000 as the one specification of the feedback loop and its timing; 005 sets the Lean push budget, the `No result` line form and `records/tier-timing.tsv` without a pointer from 000. | Owner: T009, whose README Lean QC change adds the one-line pointer to specs/000. |
++| Run ce6d7e7f | analysis 1, D6 | Constitution E2 names specs/000 as the one specification of the feedback loop and its timing; 005 sets the Lean push budget, the `No result` line form and `records/tier-timing.tsv` without a pointer from 000. | Owner: [#593](https://github.com/dzackgarza/ai-review-ci/issues/593). |
+ | Run ce6d7e7f | analysis 1, D1 | README "Hook timing" says a `No result` refuses the change; the Lean step's `No result` exits 0. | Owner: [#592](https://github.com/dzackgarza/ai-review-ci/issues/592), with its consumers in cas-dsl kernel-conventions.md and lean-categories 010 T042. |
+ | Run ce6d7e7f | contribution review 1, D2 | The public recipe `measure-lean-tiers` runs `lake build` and takes minutes, which the justfile skill reserves for private recipes; T003 step 4 and T009 step 7 require it to be public for the agent to run. | Owner: the next revision of records/v1.1.md (T009 step 7): run the measurement as a workflow step, then mark the recipe `[private]`. |
+ | Run ce6d7e7f | contribution review 1, D6 | Remote main came in through speckit-flow merge commits, not by rebase as the coordinator's assignment says. | Owner: the ai repository's speckit-flow git-push step; pushed history stays as it is. |
++| Run ce6d7e7f | contribution review 2, D1 | The first six `mathlib-project` rows of `records/tier-timing.tsv` carry revision 07fe60d, which does not contain the fixture. | Owner: [#593](https://github.com/dzackgarza/ai-review-ci/issues/593). |
+diff --git a/specs/005-lean-tiers-and-suite-guard/records/v1.1.md b/specs/005-lean-tiers-and-suite-guard/records/v1.1.md
+index d93350d..f9c600d 100644
+--- a/specs/005-lean-tiers-and-suite-guard/records/v1.1.md
++++ b/specs/005-lean-tiers-and-suite-guard/records/v1.1.md
+@@ -66,6 +66,25 @@ commit tier: 3 runs, median <s> s; push tier: 3 runs, median <s> s; push budget
+ 0
+ ```
+ 
++## T012: Correct T011 after the follow-up contribution review
++
++The follow-up review of run ce6d7e7f (contribution review 2) found that the two Git calls that T011 wrote, in `revision()` and in the choice of the default leaf, capture standard error, so a failure would show only an exit status.
++
++### Write
++
++1. Both calls take standard output only; Git's own message reaches standard error.
++2. The debt rows that T011 gave to T009, and the six fixture rows recorded with revision 07fe60d, are owned by [#593](https://github.com/dzackgarza/ai-review-ci/issues/593), whose text holds their work.
++
++### Accept
++
++```console
++$ just test-file tests/test_measure_lean_tiers.py
++...
++$ just measure-lean-tiers tests/fixtures/mathlib-project; echo $?
++commit tier: 3 runs, median <s> s; push tier: 3 runs, median <s> s; push budget by the rule: <n> s
++0
++```
++
+ ## T009: Run the declaration linters on the changed modules
+ Role: integration
+ Agent: frontier
+diff --git a/specs/005-lean-tiers-and-suite-guard/tasks.md b/specs/005-lean-tiers-and-suite-guard/tasks.md
+index 5edf156..0b6ec86 100644
+--- a/specs/005-lean-tiers-and-suite-guard/tasks.md
++++ b/specs/005-lean-tiers-and-suite-guard/tasks.md
+@@ -34,12 +34,25 @@ Budget: 1h
+     description = "Correct T003 after its contribution review. Role: integration. Agent: frontier. Proves: the timing script uses the repository's import graph and reports its own failures, and the elapsed time of a No result line is that of the test file that stopped. Full text: [records/v1.1.md](records/v1.1.md), section T011."
+     acceptance = "```console\n$ just test-file tests/test_measure_lean_tiers.py\n...\n$ just test-file tests/test_local_feedback.py\n...\n$ just measure-lean-tiers tests/fixtures/mathlib-project; echo $?\ncommit tier: 3 runs, median <s> s; push tier: 3 runs, median <s> s; push budget by the rule: <n> s\n0\n```\nThe numbers are those of the measured host."
+ 
++### Unit 1b: T012
++Paths: scripts/measure_lean_tiers.py, specs/005-lean-tiers-and-suite-guard/debt.md, specs/005-lean-tiers-and-suite-guard/records/v1.1.md, specs/005-lean-tiers-and-suite-guard/tasks.md
++Focused preparation: just _prepare-mathlib-fixture
++Budget: 1h
++- [x] T012 id = "T012"
++    order = 2
++    prerequisites = ["T011"]
++    requirements = ["FR-001"]
++    evidence = {"pending": "Output of the acceptance commands at the commit of this task."}
++    goals = []
++    description = "Correct T011 after the follow-up contribution review. Role: integration. Agent: frontier. Proves: a failing Git call of the timing script shows Git's own message. Full text: [records/v1.1.md](records/v1.1.md), section T012."
++    acceptance = "```console\n$ just test-file tests/test_measure_lean_tiers.py\n...\n$ just measure-lean-tiers tests/fixtures/mathlib-project; echo $?\ncommit tier: 3 runs, median <s> s; push tier: 3 runs, median <s> s; push budget by the rule: <n> s\n0\n```\nThe numbers are those of the measured host."
++
+ ### Unit 2: T009
+ Paths: src/ai_review_ci/local_lean.py, justfile, justfiles/lean.just, pyproject.toml, tests/test_local_lean.py, tests/test_declaration_lint.py, records/tier-timing.tsv, README.md, specs/005-lean-tiers-and-suite-guard/tasks.md
+ Focused preparation: just _prepare-mathlib-fixture
+ Budget: 2h
+ - [ ] T009 id = "T009"
+-    order = 2
++    order = 3
+     prerequisites = ["T003"]
+     requirements = ["FR-003", "FR-010", "SC-005"]
+     evidence = {"pending": "Output of the acceptance commands at the commit of this task."}
+@@ -56,7 +69,7 @@ Acceptance: just _accept-005-v1-1b
+ Paths: scripts/append_only.py, .github/workflows/suite-guard.yml, src/ai_review_ci/doctor.py, pyproject.toml, tests/test_append_only.py, tests/test_doctor.py, README.md, specs/005-lean-tiers-and-suite-guard/tasks.md
+ Budget: 3h
+ - [ ] T004 id = "T004"
+-    order = 3
++    order = 4
+     prerequisites = ["dzackgarza/ai#201:T005"]
+     requirements = ["FR-004", "FR-005", "FR-006", "SC-002"]
+     evidence = {"pending": "Output of the acceptance commands at the commit of this task."}
+@@ -68,7 +81,7 @@ Budget: 3h
+ Paths: scripts/watch.py, .github/workflows/watch.yml, pins/*, tests/test_watch.py, justfile, README.md, specs/005-lean-tiers-and-suite-guard/tasks.md
+ Budget: 4h
+ - [ ] T005 id = "T005"
+-    order = 4
++    order = 5
+     prerequisites = ["T004", "dzackgarza/ai#201:T006"]
+     requirements = ["FR-007", "FR-008", "FR-009", "SC-003", "SC-004"]
+     evidence = {"pending": "Output of the acceptance commands at the commit of this task."}
+@@ -86,7 +99,7 @@ Paths: src/ai_review_ci/local_lean.py, justfile, tests/test_local_lean.py, READM
+ Focused preparation: just _prepare-test
+ Budget: 2h
+ - [ ] T010 id = "T010"
+-    order = 5
++    order = 6
+     prerequisites = []
+     requirements = ["FR-011", "SC-006"]
+     evidence = {"pending": "Output of the acceptance commands at the commit of this task."}
+@@ -103,7 +116,7 @@ Acceptance: just _watch-dry-run
+ Paths: pins/workflows.tsv, pins/suites.tsv, README.md, specs/005-lean-tiers-and-suite-guard/tasks.md
+ Budget: 1h
+ - [ ] T006 id = "T006"
+-    order = 6
++    order = 7
+     prerequisites = ["T005", "dzackgarza/cas-dsl#2:T201"]
+     requirements = ["FR-007", "FR-009", "SC-004"]
+     evidence = {"pending": "Output of the acceptance commands at the commit of this task."}
+@@ -120,7 +133,7 @@ Acceptance: just _watch-dry-run
+ Paths: pins/workflows.tsv, scripts/watch.py, tests/test_watch.py, README.md, specs/005-lean-tiers-and-suite-guard/tasks.md
+ Budget: 1h
+ - [ ] T007 id = "T007"
+-    order = 7
++    order = 8
+     prerequisites = ["T006", "dzackgarza/cas-dsl#2:T333"]
+     requirements = ["FR-007", "FR-009", "SC-003", "SC-004"]
+     evidence = {"pending": "Output of the acceptance commands at the commit of this task."}
+@@ -137,7 +150,7 @@ Acceptance: just _watch-dry-run
+ Paths: pins/workflows.tsv, specs/005-lean-tiers-and-suite-guard/tasks.md
+ Budget: 0.5h
+ - [ ] T008 id = "T008"
+-    order = 8
++    order = 9
+     prerequisites = ["T007", "dzackgarza/cas-dsl#2:T220"]
+     requirements = ["FR-007", "FR-009", "SC-004"]
+     evidence = {"pending": "Output of the acceptance commands at the commit of this task."}
+-- 
+2.43.0
+
