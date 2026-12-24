@@ -2,10 +2,15 @@ import json
 import os
 import pathlib
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
+import threading
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
 import yaml
@@ -419,6 +424,80 @@ def test_doctor_resolves_historical_workflow_at_pinned_ref(tmp_path: pathlib.Pat
     status, payload = status_for(project)
     assert status == "misconfigured"
     assert "cannot verify reusable workflow inputs" in payload["findings"][0]["evidence"]
+
+
+PINNED_COMMIT = "5c1f0e9a7b3d4c2e8f6a1b0d9c8e7f6a5b4c3d2e"
+CONTENTS = "/api/v3/repos/dzackgarza/ai-review-ci/contents/"
+
+
+class RepositoryContent(BaseHTTPRequestHandler):
+    """GitHub's REST operation repos/get-content with the raw media type: this checkout's workflow files at PINNED_COMMIT, 404 for all else."""
+
+    def log_message(self, format: str, *args: object) -> None:
+        return
+
+    def do_GET(self) -> None:
+        url = urlsplit(self.path)
+        workflow = ROOT / unquote(url.path.removeprefix(CONTENTS))
+        served = (
+            url.path.startswith(CONTENTS + ".github/workflows/")
+            and parse_qs(url.query).get("ref") == [PINNED_COMMIT]
+            and self.headers["Accept"] == "application/vnd.github.raw+json"
+            and workflow.is_file()
+        )
+        not_found = {"message": "Not Found", "documentation_url": "https://docs.github.com/rest/repos/contents#get-repository-content", "status": "404"}
+        body = workflow.read_bytes() if served else json.dumps(not_found).encode()
+        self.send_response(200 if served else 404)
+        self.send_header("Content-Type", "application/vnd.github.raw+json; charset=utf-8" if served else "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+@pytest.fixture
+def github_contents(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Point gh at a local GitHub host that answers repos/get-content from fixed data, over TLS as gh requires."""
+    key, certificate = tmp_path / "key.pem", tmp_path / "cert.pem"
+    subprocess.run(
+        ["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "1",
+         "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost", "-keyout", str(key), "-out", str(certificate)],
+        check=True, capture_output=True,
+    )
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(certificate, key)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), RepositoryContent)
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    monkeypatch.setenv("GH_HOST", f"localhost:{server.server_port}")
+    monkeypatch.setenv("GH_ENTERPRISE_TOKEN", "fixture")
+    monkeypatch.setenv("SSL_CERT_FILE", str(certificate))
+    yield
+    server.shutdown()
+    server.server_close()
+    thread.join()
+
+
+@pytest.mark.usefixtures("github_contents")
+def test_doctor_accepts_a_suite_guard_caller_pinned_to_a_commit(tmp_path: pathlib.Path) -> None:
+    project = create_target(tmp_path, "python")
+    caller = project / ".github" / "workflows" / "suite-guard.yml"
+    uses = f"dzackgarza/ai-review-ci/.github/workflows/suite-guard.yml@{PINNED_COMMIT}"
+    caller.write_text(
+        "name: Suite guard\non: {push: {}}\npermissions: {contents: read}\njobs:\n  suite-guard:\n"
+        f"    uses: {uses}\n"
+        f"    with: {{sealed: tests/sealed.sha256, expected: tests/expected.tsv, green: tests/green.txt, infra_ref: {PINNED_COMMIT}}}\n"
+    )
+
+    pinned_status, pinned = status_for(project)
+    caller.write_text(caller.read_text().replace("green: tests/green.txt, ", ""))
+    incomplete_status, incomplete = status_for(project)
+
+    assert pinned_status == "current", pinned["findings"]
+    assert incomplete_status == "misconfigured"
+    assert [finding["evidence"] for finding in incomplete["findings"]] == [
+        f"{caller} job suite-guard calls {uses}; missing required input(s): green"
+    ]
 
 
 def test_doctor_requires_the_acceptance_workflow_for_an_acceptance_suite(tmp_path: pathlib.Path) -> None:
