@@ -15,20 +15,17 @@ from pathlib import Path, PurePosixPath
 PYTHON = (".py", ".pyi")
 SCRIPT = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts")
 TESTED = (*PYTHON, *SCRIPT, ".sage", ".just", ".sh")
-# An import statement of Python or of a script, over several lines where it has a list in brackets.
 IMPORT = re.compile(
     r"""^[ \t]*(?:import\b[\w\s{},*$]*?from\s*["'][^"']*["']|import\s*["'][^"']*["']|from\s+[\w.]+\s+import[ \t]+(?:\([^)]*\)|.*)|import[ \t]+[\w., \t]+);?[ \t]*$""",
     re.MULTILINE,
 )
 SILENT = re.compile(r"(describe|suite|context)\b|//|/?\*|#|\W*$")
 NAME = re.compile(r"[^\W\d]\w{2,}")
-# A definition at the left margin of a test file, and a test or a group that a script names with a literal title.
 DEFINITION = re.compile(r"(?:export\s+)?(?:async\s+)?(?:def|class|function\*?|const|let|var|type|interface|enum)\s+(\w+)|(\w+)\s*(?::[^=]*)?=")
 TITLED = re.compile(r"""(?P<indent>[ \t]*)(?:(?P<group>describe|suite|context)|test|it)\(\s*(?P<quote>["'`])(?P<title>(?:(?!(?P=quote))[^\\\n]|(?!\$\{)\$)+)(?P=quote)\s*,""")
 TEST_PATHS = ("test_*.py", "*/test_*.py", "*_test.py", "*.test.*", "*.spec.*")
 TEST_NAME = re.compile(r"(^test_.*\.py|_test\.py|\.(test|spec)\.[cm]?[jt]sx?)$")
 
-# Text that states no name of the code: a string on one line, and a comment.
 PROSE = re.compile(r""""(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|(?:#|//).*|^[+-]?\s*/?\*.*""", re.MULTILINE)
 
 Claim = tuple[str, str]
@@ -66,7 +63,12 @@ def python_cases(source: str) -> Iterator[tuple[str, int, int]]:
         body = ast.parse(source).body
     except SyntaxError:
         return
-    classes = [(node.body, f"{node.name}::") for node in body if isinstance(node, ast.ClassDef) and node.name.startswith("Test")]
+    classes = [
+        (node.body, f"{node.name}::")
+        for node in body
+        if isinstance(node, ast.ClassDef)
+        and (node.name.startswith("Test") or any(ast.unparse(base).split(".")[-1] == "TestCase" for base in node.bases))
+    ]
     for nodes, prefix in [(body, ""), *classes]:
         for node in nodes:
             if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name.startswith("test"):
