@@ -6,7 +6,7 @@
 
 ## Purpose and design rationale
 
-Four Lean-related repositories use the shared commit and push tiers: `cas-dsl`, `lean-categories`, `lean-cas-dsl-leaf-contracts` and `lean-cas-dsl-leaves`. Two things are missing for them.
+Three Lean-related repositories use the shared commit and push tiers: `cas-dsl`, `lean-categories` and `lean-cas-dsl-leaf-contracts`; the watch of User Story 3 also covers `lean-cas-dsl-leaves`. Two things are missing for them.
 
 1. **Measured times.** The shared tiers stop at a budget and print `No result` when it ends. Nobody has measured whether a one-line change in a project that depends on Mathlib finishes within it. If the push tier regularly ends without a result, it gives no evidence at all.
 2. **A guard outside the guarded repository.** cas-dsl holds a test suite whose files, once sealed, may never change. Its own checks run from its own files, which a worker can edit. This repository adds a check that is run from here: once at each push of cas-dsl, and hourly from a schedule that no commit in the four repositories can switch off.
@@ -63,7 +63,7 @@ A commit removes the guard's caller from cas-dsl, an account setting removes a r
 
 - **FR-001**: `just measure-lean-tiers DIR` MUST time the commit tier and the push tier three times each on a copy of the prepared project `DIR` and MUST record each run in `records/tier-timing.tsv`.
 - **FR-002**: The Lean push tier MUST have its own budget, derived from the recorded measurements by the rule above. The commit tier MUST keep 60 seconds.
-- **FR-003**: A line that reports an ended budget MUST contain `No result`, the elapsed seconds of the step that stopped, counted from that step's own start, and the limit. It MUST NOT be worded or counted as a pass.
+- **FR-003**: A line that reports an ended budget MUST contain `No result`, the elapsed seconds of the step that stopped, counted from that step's own start, and the limit. It MUST NOT be worded or counted as a pass: the gate that prints it refuses the commit or push, in the Lean step as in a linter or test.
 - **FR-004**: `scripts/append_only.py` MUST fail when, between a base revision and `HEAD`, a line of the seal, of the expected results or of the list of passing tests was changed or removed, when a sealed file is missing, or when a sealed file does not have its recorded hash.
 - **FR-005**: The reusable workflow `suite-guard.yml` MUST run the append-only check against the state before the push and against the latest `suite-*` tag, and MUST run the role check of the `ai` repository on the pushed commits.
 - **FR-006**: The doctor MUST accept `suite-guard.yml` as a reusable workflow of this repository.

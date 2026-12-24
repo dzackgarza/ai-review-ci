@@ -90,7 +90,7 @@ Paths: pins/workflows.tsv, scripts/watch.py, tests/test_watch.py, README.md, spe
 Budget: 1h
 - [ ] T007 id = "T007"
     order = 5
-    prerequisites = ["T006", "dzackgarza/cas-dsl#2:T336"]
+    prerequisites = ["T006", "dzackgarza/cas-dsl#2:T333"]
     requirements = ["FR-007", "FR-009", "SC-003", "SC-004"]
     evidence = {"pending": "Output of the acceptance commands at the commit of this task."}
     goals = []
@@ -107,7 +107,7 @@ Paths: pins/workflows.tsv, specs/005-lean-tiers-and-suite-guard/tasks.md
 Budget: 0.5h
 - [ ] T008 id = "T008"
     order = 6
-    prerequisites = ["T007", "dzackgarza/cas-dsl#2:T222"]
+    prerequisites = ["T007", "dzackgarza/cas-dsl#2:T220"]
     requirements = ["FR-007", "FR-009", "SC-004"]
     evidence = {"pending": "Output of the acceptance commands at the commit of this task."}
     goals = []
