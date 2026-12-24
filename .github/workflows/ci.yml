@@ -14,6 +14,7 @@ jobs:
       tier: test-ci
       profile: python
       enforcement: correctness
+      parts: '["checks", "tests-1-of-5", "tests-2-of-5", "tests-3-of-5", "tests-4-of-5", "tests-5-of-5"]'
   opencode-boundary:
     runs-on: ubuntu-latest
     permissions:
@@ -52,7 +53,7 @@ jobs:
           bun test
   sage-syntax-boundary:
     runs-on: ubuntu-latest
-    container: ghcr.io/dzackgarza/sage:develop
+    container: ghcr.io/dzackgarza/sage:develop-ci
     permissions:
       contents: read
     steps:

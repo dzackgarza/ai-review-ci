@@ -508,7 +508,9 @@ def test_qc_workflow_installs_project_profile_before_running_acceptance() -> Non
 
 def test_sage_ci_runs_the_setup_recipe_in_the_published_runtime() -> None:
     job = _workflow_jobs("_qc.yml")["qc"]
-    assert job["container"] == "${{ inputs.profile == 'sage' && inputs.tier == 'test-ci' && 'ghcr.io/dzackgarza/sage:develop' || '' }}"
+    assert job["container"] == "${{ inputs.profile == 'sage' && inputs.tier == 'test-ci' && inputs.sage_image || '' }}"
+    inputs = yaml.safe_load((_WORKFLOWS_DIR / "_qc.yml").read_text())[True]["workflow_call"]["inputs"]
+    assert inputs["sage_image"]["default"] == "ghcr.io/dzackgarza/sage:develop"
     assert job["defaults"]["run"]["shell"] == "bash"
 
     names = [step.get("name") for step in job["steps"]]
@@ -647,7 +649,7 @@ def test_qc_scopes_gh_token_to_metadata_and_explicitly_opted_in_gh_boundary_step
     run = step.get("run", "")
     assert 'just -f "$HOME/ai-review-ci/justfiles/python.just" -d . test-gh-boundary' == run
     assert '"$QC_TIER"' not in run
-    assert step["if"] == "inputs.run_gh_boundary"
+    assert step["if"] == "inputs.run_gh_boundary && (matrix.part == 'all' || matrix.part == 'checks')"
 
 
 def test_qc_tier_provisions_the_scratch_directory_declared_by_the_consumer(tmp_path: pathlib.Path) -> None:
@@ -697,7 +699,8 @@ def test_qc_push_diff_uses_previous_commit_and_branch_scoped_debt(tmp_path: path
     assert "github.ref" in restore["with"]["restore-keys"]
     assert restore["with"]["key"] == save["with"]["key"]
     resolver = next(step for step in steps if step.get("name") == "Resolve diff base on first branch push")
-    script = resolver["run"].replace("${{ github.event.repository.default_branch }}", "main")
+    assert resolver["run"] == 'bash "$HOME/ai-review-ci/ci/resolve-diff-base.sh" "${{ github.event.repository.default_branch }}"'
+    script = f'bash "{ROOT}/ci/resolve-diff-base.sh" main'
 
     repo = tmp_path / "repository"
     repo.mkdir()
@@ -746,7 +749,7 @@ def test_qc_retains_pytest_history_after_all_test_steps(profile: str) -> None:
     assert upload["if"] == "always()"
     assert upload["uses"].startswith("actions/upload-artifact@")
     assert upload["with"] == {
-        "name": "${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.tier }}-${{ inputs.profile }}-" + profile + "-pytest-history",
+        "name": "${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.tier }}-${{ inputs.profile }}${{ env.QC_PART_SUFFIX }}-" + profile + "-pytest-history",
         "path": f".ai-review-ci/{profile}/pytest-history/*.jsonl",
         "include-hidden-files": True,
         "if-no-files-found": "ignore",

@@ -261,7 +261,7 @@ def test_ci_retains_test_runner_output_of_failed_tests() -> None:
     assert upload["if"] == "always()"
     assert upload["uses"].startswith("actions/upload-artifact@")
     assert upload["with"]["path"] == "test-results/"
-    assert upload["with"]["name"] == "test-results-${{ github.run_id }}-${{ github.run_attempt }}"
+    assert upload["with"]["name"] == "test-results-${{ github.run_id }}-${{ github.run_attempt }}${{ env.QC_PART_SUFFIX }}"
     assert upload["with"]["if-no-files-found"] == "ignore"
 
 

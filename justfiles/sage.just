@@ -566,6 +566,10 @@ _sage-pytest-coverage:
 	for test_file in "${sage_test_files[@]:-}" "${py_test_files[@]:-}"; do
 		[ -n "$test_file" ] && pytest_args+=("$test_file")
 	done
+	if [ -n "${QC_TEST_SHARD:-}" ]; then
+		uv pip install --python "$sage_python" pytest-split
+		pytest_args+=(--splits "${QC_TEST_SHARD#*/}" --group "${QC_TEST_SHARD%/*}" --splitting-algorithm least_duration)
+	fi
 	export PYTHONPATH="{{artifacts}}/pytest_plugins${PYTHONPATH:+:$PYTHONPATH}"
 	project_root="$(pwd -P)"
 	export PYTHONPATH="$project_root:$PYTHONPATH"
@@ -583,7 +587,7 @@ _sage-pytest-coverage:
 
 	sys.exit(pytest.main(sys.argv[1:]))
 	DRIVER
-	if "$sage_python" -m coverage run "$coverage_driver" "${pytest_args[@]}"; then
+	if env -u QC_PART -u QC_TEST_SHARD -u QC_COVERAGE_DIR "$sage_python" -m coverage run "$coverage_driver" "${pytest_args[@]}"; then
 		:
 	else
 		ec=$?
@@ -600,6 +604,7 @@ _sage-pytest-coverage:
 		exit $ec
 	fi
 	echo "Coverage XML report: $coverage_root/coverage.xml"
+	bash "{{artifacts}}/scripts/coverage-shards.sh" save sage "$coverage_root/coverage.xml"
 
 _sage-diff-cover:
 	#!/usr/bin/env bash
@@ -610,12 +615,14 @@ _sage-diff-cover:
 	project_root="$(pwd -P)"
 	project_slug="$(printf '%s' "$project_root" | sed 's#[^A-Za-z0-9._-]#_#g')"
 	coverage_xml="${XDG_CACHE_HOME:-$HOME/.cache}/quality-control/coverage/$project_slug/coverage.xml"
-	if [ ! -f "$coverage_xml" ]; then
+	reports_output="$(bash "{{artifacts}}/scripts/coverage-shards.sh" list sage "$coverage_xml")"
+	mapfile -t reports <<<"$reports_output"
+	if [ ! -f "${reports[0]}" ]; then
 		echo "ERROR: diff-cover: no coverage.xml at $coverage_xml — coverage step did not produce output."
 		"{{artifacts}}/scripts/emit-triage-directive.sh"
 		exit 1
 	fi
-	if uvx --from diff-cover diff-cover "$coverage_xml" --compare-branch ${DIFF_COVER_BASE:-main}; then
+	if uvx --from diff-cover diff-cover "${reports[@]}" --compare-branch ${DIFF_COVER_BASE:-main}; then
 		:
 	else
 		ec=$?

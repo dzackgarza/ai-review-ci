@@ -73,8 +73,18 @@ _coverage:
 		echo "Playwright project: coverage is proven by the app-boot e2e run; unit lcov is not applicable."
 		exec just --justfile {{justfile()}} -d . _bun-test
 	fi
+	save_shard() {
+		if [ -f lcov.info ]; then
+			bash "{{artifacts}}/scripts/coverage-shards.sh" save bun lcov.info
+		fi
+	}
+	shard=()
+	if [ -n "${QC_TEST_SHARD:-}" ]; then
+		shard=("--shard=$QC_TEST_SHARD")
+	fi
 	if jq -e '.scripts["test:ci"] // empty' package.json >/dev/null 2>&1; then
 		bun run test:ci
+		save_shard
 		exit 0
 	fi
 	if jq -e '.scripts.coverage // empty' package.json >/dev/null 2>&1; then
@@ -82,16 +92,19 @@ _coverage:
 		bun run coverage || status=$?
 		if [ -f coverage/lcov.info ]; then
 			cp coverage/lcov.info lcov.info
+			save_shard
 		fi
 		exit "$status"
 	fi
 	if jq -e '(.devDependencies.vitest // .dependencies.vitest // empty)' package.json >/dev/null 2>&1; then
-		bun run test -- --coverage --coverage.reporter=lcov
+		bun run test -- --coverage --coverage.reporter=lcov "${shard[@]}"
 		cp coverage/lcov.info lcov.info
+		save_shard
 		exit 0
 	fi
 	if jq -e '.scripts.test // empty' package.json >/dev/null 2>&1; then
 		bun run test
+		save_shard
 		exit 0
 	fi
 	if [ ! -d tests ] && [ ! -d __tests__ ]; then
@@ -99,7 +112,8 @@ _coverage:
 		"{{artifacts}}/scripts/emit-triage-directive.sh"
 		exit 1
 	fi
-	bun test --coverage --coverage-reporter=lcov --coverage-dir=.
+	bun test --coverage --coverage-reporter=lcov --coverage-dir=. "${shard[@]}"
+	save_shard
 
 _diff-cover:
 	#!/usr/bin/env bash
@@ -108,12 +122,14 @@ _diff-cover:
 		echo "Playwright project: diff-cover skipped; coverage is proven via the app-boot e2e run."
 		exit 0
 	fi
-	if [ ! -f lcov.info ]; then
+	reports_output="$(bash "{{artifacts}}/scripts/coverage-shards.sh" list bun lcov.info)"
+	mapfile -t reports <<<"$reports_output"
+	if [ ! -f "${reports[0]}" ]; then
 		echo "ERROR: diff-cover: lcov.info not produced — coverage step did not produce output."
 		"{{artifacts}}/scripts/emit-triage-directive.sh"
 		exit 1
 	fi
-	bun x diff-cover lcov.info --compare-branch ${DIFF_COVER_BASE:-main}
+	bun x diff-cover "${reports[@]}" --compare-branch ${DIFF_COVER_BASE:-main}
 
 _knip:
 	#!/usr/bin/env bash
