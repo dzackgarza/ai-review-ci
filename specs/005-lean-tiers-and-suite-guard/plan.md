@@ -4,7 +4,7 @@
 
 ## Summary
 
-Five pushes. `v1.1a` measures the Lean tiers, sets the push budget and adds the declaration linters to both tiers. `v1.1b` adds the append-only check, the reusable workflow and the hourly watch. `v1.2` writes the first pins, after cas-dsl has its workflow files. `v1.13` and `v1.16` pin the programs with which cas-dsl judges its own work, each after the last task that changes them.
+Seven pushes. `v1.1a` measures the Lean tiers and sets the push budget. `v1.1b` adds the append-only check, the reusable workflow and the hourly watch. `v1.2a` limits the Lean tiers to the importing files that see a change. The push of `lean-categories` 010 T042 waits for it, so it is done directly after `v1.1a`. `v1.2b` follows it and adds the declaration linters to both tiers. `v1.2c` writes the first pins, after cas-dsl has its workflow files. `v1.13` and `v1.16` pin the programs with which cas-dsl judges its own work, each after the last task that changes them.
 
 ## Technical context
 
@@ -17,6 +17,12 @@ Five pushes. `v1.1a` measures the Lean tiers, sets the push budget and adds the 
 The checks are central and the consumers stay thin (R2). No consumer can silence a finding (R3): the guard reads its script from this repository and its pins from here. The commit budget is unchanged (R5). Each check is proved on temporary repositories (R6). The hash format is that of `sha256sum`, and the comparison uses `git show` and `git ls-tree` (R9).
 
 ## Design
+
+### Importing files (T010)
+
+`examine()` in `src/ai_review_ci/local_lean.py` follows the import lines from the changed modules through all tracked Lean files and groups the files by the nearest Lake configuration. A nested package that imports the library therefore becomes a part of the check. The `lake-manifest.json` of such a package says where it takes the library from: an entry of `type` `path` is the candidate itself, an entry of `type` `git` is a locked published revision. Only in the first case does a compilation of the importing file test the change. The other files are left out and named on a `Not checked` line. The nested package is checked when its own files change.
+
+The same task corrects two effects of nested packages: a configuration file in an excluded directory no longer adds a package or ends the comparison with the base, and the files outside a library are found with one Lake call for each unknown name and not with one for each file.
 
 ### Timing (T003)
 
@@ -51,4 +57,4 @@ The job has the permissions `contents: write` (the pin of a new suite tag) and `
 
 ## Order
 
-T003, T009, T004, T005, T006, T007, T008; the prerequisites of each task are in `tasks.md`.
+T003, T011, T010, T009, T004, T005, T006, T007, T008; the prerequisites of each task are in `tasks.md`.

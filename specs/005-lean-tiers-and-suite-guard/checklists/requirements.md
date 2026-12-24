@@ -32,7 +32,7 @@
 ## Notes
 
 - Checked 2026-12-24 in run ce6d7e7f: no NEEDS CLARIFICATION marker; User Stories 1-3 each have acceptance scenarios;
-  FR-001 to FR-010 map to SC-001 to SC-005 and to the acceptance of T003 to T009 in tasks.md; Edge Cases, Already in
+  FR-001 to FR-011 map to SC-001 to SC-006 and to the acceptance of T003 to T010 in tasks.md; Edge Cases, Already in
   place and Assumptions sections are present.
 - The callers are worker agents and the owner. The recipe names, the `No result` line form, the TSV columns and the
   workflow names are the interface they use, so the specification states them.

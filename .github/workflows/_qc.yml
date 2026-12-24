@@ -50,6 +50,7 @@ on:
           JSON list of the parts to run in parallel jobs; one job runs everything by default.
           `checks` and `tests` split the central checks from the test suites.
           In the sage profile, `checks-static` holds the checks that need no Sage and runs outside the container; `checks-sage` holds the rest.
+          `with-sage` holds `checks-sage` and `tests` in one job, so that a run downloads the Sage image once; the download takes longer than the checks.
           `tests-1-of-N` ... `tests-N-of-N` split the suites themselves, and a last job then reads their joint coverage.
           The tier recipe receives the name in QC_PART, so a caller can add parts that its own recipe handles.
         required: false
@@ -290,7 +291,7 @@ jobs:
           path: .qc-triage/previous-results.json
           key: qc-triage${{ env.QC_PART_SUFFIX }}-${{ github.ref }}-${{ inputs.profile }}-${{ inputs.tier }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Retain development diagnostic triage
-        if: always() && (contains(fromJSON('["all", "checks", "checks-static", "checks-sage"]'), matrix.part) || startsWith(matrix.part, 'tests'))
+        if: always() && (contains(fromJSON('["all", "checks", "checks-static", "checks-sage", "with-sage"]'), matrix.part) || startsWith(matrix.part, 'tests'))
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: qc-triage-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.tier }}-${{ inputs.profile }}${{ env.QC_PART_SUFFIX }}

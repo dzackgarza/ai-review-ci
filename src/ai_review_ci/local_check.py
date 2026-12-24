@@ -1,7 +1,7 @@
 """Check the files that a commit stages or a push publishes, within the budget of the fast loop.
 
 Python, Sage, JSON and TOML files are parsed; local_feedback then finds the defects that
-the change introduces and, for a push, runs the tests of the change. local_lean compiles
+the change introduces and, for a push, runs the tests that can refute it. local_lean compiles
 the Lean files of the change and the files that import them.
 Use ai-review-ci local-check --scope staged|push. Read Git blobs, never the worktree.
 The pre-push hook sets AI_REVIEW_CI_PRE_PUSH_REMOTE and leaves the outgoing refs
@@ -271,7 +271,7 @@ def local_check(*, scope: Literal["staged", "push"]) -> None:
 	candidates = [change for change in changes if not is_highlight_input(change.path, change.version)]
 	defects = local_feedback.lint(candidates, candidate_blob, deadline)
 	if scope == "push" and not defects:
-		defects = local_feedback.verify(candidates, deadline)
+		defects = local_feedback.verify(candidates)
 	try:
 		defects += local_lean.check(ranges, scope, [change.path for change in changes], deadline)
 	except subprocess.CalledProcessError as error:

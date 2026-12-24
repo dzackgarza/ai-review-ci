@@ -2,7 +2,7 @@
 
 Each linter reads the changed files at the base and at the candidate. Only findings that
 the base does not have are reported, so older debt never blocks a change. The push gate
-also runs the tests of the changed files; local_lean compiles Lean files in both gates.
+also runs the fewest test cases that can refute the change; local_lean compiles Lean files in both gates.
 A check that exceeds the budget is named as a check without a result and refuses the change.
 """
 
@@ -19,11 +19,10 @@ from collections import Counter
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
-PYTHON = (".py", ".pyi")
-SCRIPT = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts")
-TESTED = (*PYTHON, *SCRIPT, ".sage", ".just", ".sh")
+from ai_review_ci.push_proof import PYTHON, SCRIPT, Case, Change, proof_of, supports_tests
+
 RUFF_RULES = "F,PLE,BLE001,B006,B023,S110,S112"
 RUFF_IGNORED = "F401,F403,F405,F541"
 BIOME_RULES = (
@@ -34,10 +33,10 @@ BIOME_RULES = (
     "suspicious/noDuplicateObjectKeys", "suspicious/noDuplicateParameters", "suspicious/noFunctionAssign",
 )
 ADVICE = ("BLE001", "no-")
+NO_TEST = 5
 TIMED_OUT = 124
-NO_RESULT = {5, 75, TIMED_OUT, 127}
+NO_RESULT = {NO_TEST, 75, TIMED_OUT, 127}
 GITHUB_ERROR = re.compile(r"^::error title=(?P<code>[^,]*),file=(?P<file>[^,]*),line=(?P<line>\d+),[^:]*::(?P<message>.*)$", re.MULTILINE)
-TEST_NAME = re.compile(r"(^test_.*\.py|_test\.py|\.(test|spec)\.[cm]?[jt]sx?)$")
 
 
 @dataclass(frozen=True)
@@ -46,14 +45,6 @@ class Finding:
     line: int
     code: str
     message: str
-
-
-@dataclass(frozen=True)
-class Change:
-    path: str
-    old_path: str
-    version: str
-    base: str | None
 
 
 @dataclass(frozen=True)
@@ -67,8 +58,17 @@ class NoResult(Exception):
     """A check that did not finish within the budget; its arguments are the output that it gave in time."""
 
 
+def limit() -> float:
+    return float(os.environ.get("AI_REVIEW_CI_LOCAL_BUDGET", "60"))
+
+
 def budget() -> float:
-    return time.monotonic() + float(os.environ.get("AI_REVIEW_CI_LOCAL_BUDGET", "60"))
+    return time.monotonic() + limit()
+
+
+def ended(started: float) -> str:
+    """The time of the step that stopped, from its own start, and the budget, for a `No result` line."""
+    return f"({time.monotonic() - started:.1f} s of {limit():g} s)"
 
 
 def run(command: list[str], cwd: Path, deadline: float) -> tuple[int, str, str]:
@@ -182,10 +182,11 @@ def lint(changes: list[Change], read: Callable[[str, str], bytes | None], deadli
 
         def examine(linter: Linter) -> tuple[list[Finding], str]:
             name = " ".join(linter.command[:5])
+            started = time.monotonic()
             try:
                 status, output, error = run(linter.command, tree, deadline)
             except NoResult:
-                return [], f"No result: {name}: the time budget ended"
+                return [], f"No result: {name}: the time budget ended {ended(started)}"
             except OSError as failure:
                 return [], f"{name}: {failure}"
             findings = linter.read(output)
@@ -205,59 +206,61 @@ def lint(changes: list[Change], read: Callable[[str, str], bytes | None], deadli
     return sum(not item.code.startswith(ADVICE) for item in findings) + len(failures)
 
 
-def is_test(path: str) -> bool:
-    return TEST_NAME.search(PurePosixPath(path).name) is not None and "fixtures" not in PurePosixPath(path).parts
+def recipe_parameters(name: str, root: Path) -> int:
+    """How many parameters a recipe of the repository has; none when the repository has no such recipe."""
+    dump = subprocess.run(["just", "--dump", "--dump-format", "json"], cwd=root, capture_output=True, text=True, check=False).stdout
+    return len(json.loads(dump or "{}").get("recipes", {}).get(name, {}).get("parameters", []))
 
 
-def supports_tests(path: str) -> bool:
-    return is_test(path) or bool({"test", "tests", "__tests__"} & set(PurePosixPath(path).parts)) or path.endswith(".md")
-
-
-def tests_of(paths: list[str], root: Path) -> list[str]:
-    """The changed test files, then the test files that import or name a changed source file."""
-    chosen = [path for path in paths if is_test(path)]
-    for path in paths:
-        source = PurePosixPath(path)
-        if supports_tests(path) or source.suffix not in TESTED:
-            continue
-        stem = source.parent.name if source.stem in {"__init__", "index"} else source.stem
-        if not stem:
-            continue
-        name = re.escape(stem)
-        pattern = rf"(import|from|require).*\b{name}\b|\b{re.escape(source.name)}\b"
-        found = subprocess.run(["git", "grep", "-lE", pattern, "HEAD"], cwd=root, capture_output=True, text=True, check=False).stdout
-        users = [line.removeprefix("HEAD:") for line in found.splitlines()]
-        chosen.extend(sorted((user for user in users if is_test(user)), key=lambda user: (stem not in user, user)))
-    return list(dict.fromkeys(chosen))
-
-
-def test_changes(paths: list[str], root: Path, deadline: float) -> int:
-    chosen = tests_of(paths, root)
+def test_changes(changes: list[Change], root: Path) -> int:
+    chosen, left_out = proof_of(changes, root)
     if not chosen:
         return 0
-    recipes = subprocess.run(["just", "--summary"], cwd=root, capture_output=True, text=True, check=False).stdout.split()
-    if "test-file" not in recipes:
-        print(f"No result: {len(chosen)} test file(s) of this change; the repository has no test-file recipe")
+    parameters = recipe_parameters("test-file", root)
+    if not parameters:
+        print(f"No result: {len(chosen)} test(s) of this change; the repository has no test-file recipe")
         return 0
-    proof_only = all(supports_tests(path) for path in paths)
+    if parameters == 1:
+        chosen = list(dict.fromkeys(Case(test.path, "") for test in chosen))
+    proof_only = all(supports_tests(change.path) for change in changes)
     failed = unfinished = 0
-    for path in chosen:
+    late: list[Case] = []
+    deadline = budget()
+    for test in chosen:
+        started = time.monotonic()
+        if late or (test != chosen[0] and started >= deadline):
+            late.append(test)
+            continue
         try:
-            status, output, error = run(["just", "test-file", path], root, budget())
+            ends = budget()
+            status, output, error = run(["just", "test-file", test.path, *([test.case] if test.case else [])], root, ends)
+            if status == NO_TEST and test.case:
+                # The runner gives this case another name than the source does.
+                test = Case(test.path, "")
+                status, output, error = run(["just", "test-file", test.path], root, ends)
         except NoResult:
-            print(f"No result: {path}: the time budget ended", file=sys.stderr)
+            print(f"No result: {test}: the time budget ended {ended(started)}", file=sys.stderr)
             unfinished += 1
             continue
         if status == 0:
-            print(f"Test passed: {path}")
+            print(f"Test passed: {test}")
         elif status == TIMED_OUT:
-            print(f"No result: {path}: exit {status}\n{error}", file=sys.stderr)
+            print(f"No result: {test}: exit {status}\n{error}", file=sys.stderr)
             unfinished += 1
         elif status in NO_RESULT:
-            print(f"No result: {path}: exit {status}\n{error}")
+            print(f"No result: {test}: exit {status}\n{error}")
         else:
-            print(f"Test failed: {path}\n{output}{error}", file=sys.stderr)
+            print(f"Test failed: {test}\n{output}{error}", file=sys.stderr)
             failed += 1
+    for test in late:
+        print(f"Not run: {test}: the time of this push's tests ended")
+    ran = {test.path for test in chosen}
+    whole = {test.path for test in chosen if not test.case}
+    for path, count in sorted(left_out.items()):
+        if path not in whole:
+            print(f"Not run: {path}{f': {count} other case(s)' if path in ran else ''}: the chosen tests cover its changed lines and names")
+    if late or left_out:
+        print(f"Tests: {len(chosen) - len(late)} test(s) ran, from {len(ran - {test.path for test in late})} of {len(ran | set(left_out))} related test files. CI runs the rest; this push says nothing about them.")
     if unfinished:
         print(f"{unfinished} check(s) without a result: a test that does not finish refuses the push.", file=sys.stderr)
     if failed and proof_only:
@@ -266,9 +269,9 @@ def test_changes(paths: list[str], root: Path, deadline: float) -> int:
     return failed + unfinished
 
 
-def verify(changes: list[Change], deadline: float) -> int:
+def verify(changes: list[Change]) -> int:
     """Run the tests of a push of the checked-out commit."""
     root = Path(subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=True).stdout.strip())
     head = subprocess.run(["git", "rev-parse", "--verify", "--quiet", "HEAD"], capture_output=True, text=True, check=False).stdout.strip()
-    paths = list(dict.fromkeys(change.path for change in changes if change.version == head and not excluded(change.path)))
-    return test_changes(paths, root, deadline) if paths else 0
+    outgoing = [change for change in dict.fromkeys(changes) if change.version == head and not excluded(change.path)]
+    return test_changes(outgoing, root) if outgoing else 0

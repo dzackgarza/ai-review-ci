@@ -1,15 +1,19 @@
 """The local gates tell the agent about defects that the change introduces, within their budget."""
 
+import re
 import subprocess
+import sys
 import time
 from pathlib import Path
 
 import pytest
 
+from ai_review_ci.push_proof import Contents
 from tests.test_development_tiers import LOCAL_COMMIT, LOCAL_PUSH, git
 
 IDENTITY = ("-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "core.hooksPath=/dev/null")
 TEST_FILE_RECIPE = "test-file file:\n    @python3 {{file}}\n"
+NAMED_CASE_RECIPE = f"test-file file case='':\n    @{sys.executable} -m pytest -q -p no:cacheprovider {{{{file}}}}{{{{if case == '' {{ '' }} else {{ '::' + case }}}}}}\n"
 
 
 def put(repo: Path, files: dict[str, str]) -> None:
@@ -131,7 +135,7 @@ def test_push_publishes_a_failing_test_that_comes_before_its_fix(tmp_path: Path)
     assert "the defect" in output
 
 
-def test_push_refuses_a_test_that_does_not_finish_and_still_runs_the_next_test(tmp_path: Path) -> None:
+def test_push_refuses_a_test_that_does_not_finish_and_names_the_test_that_it_did_not_start(tmp_path: Path) -> None:
     published(tmp_path, {"justfile": TEST_FILE_RECIPE, "slow.py": "VALUE = 1\n"})
     commit(tmp_path, {
         "slow.py": "VALUE = 2\n",
@@ -144,5 +148,91 @@ def test_push_refuses_a_test_that_does_not_finish_and_still_runs_the_next_test(t
     output = result.stdout + result.stderr
     assert result.returncode == 1, output
     assert "No result: tests/test_slow.py" in output
-    assert "Test passed: tests/test_unreached.py" in output
+    assert "Not run: tests/test_unreached.py: the time of this push's tests ended" in output
     assert "1 check(s) without a result" in output
+
+
+def test_a_budget_that_ends_names_the_elapsed_and_the_limit(tmp_path: Path) -> None:
+    git(tmp_path, "init", "-q")
+    put(tmp_path, {"total.py": "def total(items):\n    return sum(items)\n"})
+    result = subprocess.run(["env", "AI_REVIEW_CI_LOCAL_BUDGET=0", *LOCAL_COMMIT], cwd=tmp_path, capture_output=True, text=True)
+    output = result.stdout + result.stderr
+    assert result.returncode == 1, output
+    assert re.search(r"No result: .*: the time budget ended \(0\.0 s of 0 s\)", output), output
+
+
+def test_the_elapsed_time_of_a_push_is_that_of_the_test_file_that_stopped(tmp_path: Path) -> None:
+    published(tmp_path, {"justfile": TEST_FILE_RECIPE, "shared.py": "VALUE = 1\n"})
+    commit(tmp_path, {
+        "shared.py": "VALUE = 2\n",
+        "tests/test_a_quick.py": "import time\nVALUE = 1\ntime.sleep(1)\n",
+        "tests/test_b_slow.py": "import time\ntime.sleep(30)\n",
+    })
+    result = subprocess.run(["env", "AI_REVIEW_CI_LOCAL_BUDGET=2", *LOCAL_PUSH], cwd=tmp_path, capture_output=True, text=True)
+    output = result.stdout + result.stderr
+    assert result.returncode == 1, output
+    assert "Test passed: tests/test_a_quick.py" in result.stdout, output
+    found = re.search(r"No result: tests/test_b_slow\.py: the time budget ended \((\d+\.\d) s of 2 s\)", result.stderr)
+    assert found is not None, output
+    assert 2.0 <= float(found.group(1)) < 2.9, output
+
+
+IMPORT_SHAPES = "import sys\nsys.path.insert(0, '.')\nimport shapes\n"
+
+
+def test_push_runs_one_test_for_each_changed_name_and_names_the_rest(tmp_path: Path) -> None:
+    shapes = "def area(a, b):\n    return a * b\n\n\ndef length(a):\n    return a\n\n\ndef angle(a):\n    return a\n"
+    published(tmp_path, {
+        "justfile": TEST_FILE_RECIPE,
+        "shapes.py": shapes,
+        "tests/test_shapes.py": IMPORT_SHAPES + "assert shapes.area(2, 3) == 6\n",
+        "tests/test_other_area.py": IMPORT_SHAPES + "assert shapes.area(1, 3) == 3\n",
+        "tests/test_other_length.py": IMPORT_SHAPES + "assert shapes.length(3) == 3, 'length is wrong'\n",
+        "tests/test_angle.py": IMPORT_SHAPES + "assert shapes.angle(3) == 3\n",
+    })
+    commit(tmp_path, {"shapes.py": shapes.replace("return a * b", "return b * a").replace("def length(a):\n    return a", "def length(a):\n    return -a")})
+    status, output = gate(tmp_path, LOCAL_PUSH)
+    assert status == 1, output
+    assert "Test passed: tests/test_shapes.py" in output
+    assert "length is wrong" in output
+    assert "Not run: tests/test_other_area.py" in output
+    assert "Not run: tests/test_angle.py" in output
+    assert "2 test(s) ran, from 2 of 4 related test files" in output
+
+
+def test_push_runs_only_the_changed_cases_of_a_test_file(tmp_path: Path) -> None:
+    before = "LIMIT = 4\n\n\ndef helper():\n    return LIMIT\n\n\ndef test_slow():\n    raise SystemExit(1)\n\n\ndef test_reaches():\n    assert helper()\n\n\ndef test_edited():\n    assert 1\n"
+    published(tmp_path, {"justfile": NAMED_CASE_RECIPE, "tests/test_cases.py": before})
+    commit(tmp_path, {"tests/test_cases.py": before.replace("LIMIT = 4", "LIMIT = 5").replace("assert 1", "assert 2")})
+    status, output = gate(tmp_path, LOCAL_PUSH)
+    assert status == 0, output
+    assert "Test passed: tests/test_cases.py: test_reaches" in output
+    assert "Test passed: tests/test_cases.py: test_edited" in output
+    assert "Not run: tests/test_cases.py: 1 other case(s)" in output
+
+
+@pytest.mark.parametrize(("source", "cases"), [
+    (
+        'const port = 4;\nconst open = () => port;\ndescribe("a server", () => {\n  test("answers", async () => {\n    open();\n  });\n\n  describe("that stops", () => {\n'
+        '    it(\n      `closes`,\n      () => {},\n    );\n  });\n});\ntest.each([1, 2])("rows %s", (row) => {\n  port + row;\n});\n',
+        {"a server answers": "const port = 4;", "a server that stops closes": "`closes`,"},
+    ),
+    ("@fixture\ndef store():\n    return 1\n\nclass TestStore:\n    def test_opens(self, store):\n        assert store\n", {"TestStore::test_opens": "@fixture"}),
+])
+def test_a_case_has_its_native_name_and_the_lines_that_it_reaches(source: str, cases: dict[str, str]) -> None:
+    read = Contents.read("a.test.ts" if "const" in source else "test_a.py", source)
+    assert set(read.lines) == {"", *cases}
+    for case, line in cases.items():
+        assert line in read.lines[case]
+        assert not any("rows" in text for text in read.lines[case])
+
+
+def test_push_runs_a_moved_or_repeated_test_line_once(tmp_path: Path) -> None:
+    cases = [f"assert {number} + 1 == {number + 1}\n" for number in range(4)]
+    published(tmp_path, {"justfile": TEST_FILE_RECIPE, "tests/test_all.py": "".join(cases)})
+    commit(tmp_path, {f"tests/test_part_{number}.py": case + "LIMIT = 3\n" for number, case in enumerate(cases)} | {"tests/test_all.py": "NEW = 1\n"})
+    status, output = gate(tmp_path, LOCAL_PUSH)
+    assert status == 0, output
+    assert "Test passed: tests/test_all.py" in output
+    assert "Test passed: tests/test_part_0.py" in output
+    assert output.count("Not run: tests/test_part_") == 3, output

@@ -52,6 +52,8 @@ reporting:
   ci:
     fail_threshold: 30
     fail_on_critical: true
+advanced:
+  churn_commit_window: 1
 ignore:
 - '**/tests/fixtures/**'
 - '**/test/fixtures/**'

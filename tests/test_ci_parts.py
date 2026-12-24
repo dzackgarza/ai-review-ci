@@ -63,6 +63,10 @@ def test_the_checks_of_a_sage_run_split_by_their_need_of_sage(tmp_path: Path) ->
         shown = [subprocess.run([*command[:3], "--show", command[5]], capture_output=True, text=True, check=True) for command in commands]
         return ["_sage-python" in recipe.stdout for recipe in shown]
 
+    joined = checks_run(tmp_path, "sage", "with-sage")
+    assert sorted(joined) == sorted(with_sage + checks_run(tmp_path, "sage", "tests"))
+    assert sorted(static + joined) == sorted(checks_run(tmp_path, "sage", "all"))
+
     assert not any(needs_sage("checks-static"))
     assert all(needs_sage("checks-sage"))
 
@@ -73,7 +77,7 @@ def test_a_profile_without_sage_holds_every_check_in_its_static_part(tmp_path: P
 
 @pytest.mark.parametrize(
     ("profile", "part"),
-    [("python", "tests-3-of-2"), ("python", "test"), ("docs-and-configs", "tests"), ("python", "checks-sage")],
+    [("python", "tests-3-of-2"), ("python", "test"), ("docs-and-configs", "tests"), ("python", "checks-sage"), ("python", "with-sage")],
 )
 def test_a_part_that_would_run_nothing_is_refused(tmp_path: Path, profile: str, part: str) -> None:
     result = subprocess.run(

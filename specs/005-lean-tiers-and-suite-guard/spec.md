@@ -6,7 +6,7 @@
 
 ## Purpose and design rationale
 
-Four Lean-related repositories use the shared commit and push tiers: `cas-dsl`, `lean-categories`, `lean-cas-dsl-leaf-contracts` and `lean-cas-dsl-leaves`. Two things are missing for them.
+Three Lean-related repositories use the shared commit and push tiers: `cas-dsl`, `lean-categories` and `lean-cas-dsl-leaf-contracts`; the watch of User Story 3 also covers `lean-cas-dsl-leaves`. Two things are missing for them.
 
 1. **Measured times.** The shared tiers stop at a budget and print `No result` when it ends. Nobody has measured whether a one-line change in a project that depends on Mathlib finishes within it. If the push tier regularly ends without a result, it gives no evidence at all.
 2. **A guard outside the guarded repository.** cas-dsl holds a test suite whose files, once sealed, may never change. Its own checks run from its own files, which a worker can edit. This repository adds a check that is run from here: once at each push of cas-dsl, and hourly from a schedule that no commit in the four repositories can switch off.
@@ -18,6 +18,7 @@ Everything is public and owned by one account. The guard therefore detects; it d
 | Commit tier | Keeps its 60 seconds for all checks together. | A larger limit from the measurement: feedback at a commit must stay fast, and the push tier covers all importers. |
 | Push tier for Lean | Its own budget, set once from the measurement: twice the median, rounded up to 10 seconds, at least 60 and at most 600. | One variable for each consumer: every consumer would maintain a number. No limit: a push could hang behind a full rebuild. |
 | What a change must look like when it is timed | A new `public` theorem at the end of the file. An exported declaration changes what importers see, so Lake builds them again, as for an ordinary change of a statement. | A comment, a changed proof or a theorem without `public`: in a file with `module`, names are private by default outside a `public section`, and a change of non-exported information builds no importer again ([Lean reference, Source Files and Modules](https://lean-lang.org/doc/reference/latest/Source-Files-and-Modules/)). Measured on the fixture pair: a private theorem rebuilt only the leaf, a `public` one also its importers. `public` is accepted in a file without `module` as well, so one form serves every project. |
+| Importing files of a push | Those whose Lake package can see the changed module: files of the same package, and files of a package that takes it by path. A package that locks the repository by git compiles against a published revision, so its result says nothing about the change. Every file that is left out is named. | All files with a matching import line: a nested consumer package stops each push until it is prepared, and then checks another revision. A list of exempted directories in a consumer: it could switch a check off (constitution R3). |
 | Declaration linters, such as the one for the normal form of `simp` lemmas | On the changed modules at the commit, in the shared tier. Linting one module costs little more than importing it: the audit of the whole of lean-categories, 20130 declarations with thirteen linters, takes 17 to 39 seconds in the recorded builds. | Only at the push: pushes happen at the end of a milestone, so a fault would stay unseen for days. The whole library at the commit: it needs all importers of the changed module compiled. A copy in each consumer: the linters are the same for all. |
 | Where the append-only check lives | One script here, used by a reusable workflow and by the hourly watch. | A copy in cas-dsl: a commit could change the check and the suite together. |
 | What it compares with | The state before the push, and the latest `suite-*` tag. | The merge base with `main`: work happens on `main`, so the merge base is the pushed commit itself. |
@@ -38,6 +39,8 @@ A worker changes one line of a Lean file in a project that imports Mathlib and h
 2. **Given** a Lean change whose push check takes longer than 60 seconds and less than the push budget, **When** `just test-push` runs, **Then** it reports the compile result.
 3. **Given** a budget that ends, **When** a tier stops, **Then** its line contains `No result`, the elapsed seconds of the step that stopped and the limit.
 
+4. **Given** a nested package that locks the repository by git, **When** a module that it imports is pushed, **Then** the tier checks the importers of the repository's own package, names the files of the nested package on a line that begins with `Not checked`, and does not ask for its dependencies.
+
 ### User Story 2 - A change of a sealed test is reported at the push (Priority: P1)
 
 A commit in cas-dsl edits a sealed test, removes a row of the expected results or deletes a file. The guard workflow fails and names the file or row, also when the commit was made with `--no-verify`.
@@ -52,6 +55,8 @@ A commit removes the guard's caller from cas-dsl, an account setting removes a r
 
 ### Edge Cases
 
+- A changed file of a nested package is checked in that package, which must then be prepared. Only importing files are left out.
+- A Lake configuration file below an excluded directory, such as a test fixture or an archive, does not make that directory a package of the check and does not end the comparison with the base.
 - The first push after the caller is added has no earlier suite tag. The check then compares with the state before the push only.
 - `github.event.before` is all zeros for a new branch. The check then compares with the latest suite tag only.
 - A suite tag that the watch sees for the first time has no pin. The watch records it when it is on `main` and holds every line of the preceding tag, and reports it otherwise.
@@ -71,6 +76,7 @@ A commit removes the guard's caller from cas-dsl, an account setting removes a r
 - **FR-008**: Each finding of the watch MUST fail the job and MUST appear in one open issue of this repository; a finding that is already in an open issue MUST NOT open another.
 - **FR-009**: A pin MUST change only by a commit in this repository that names the task that changed the guarded object. The one exception is the first sight of a new suite tag that passes its checks, which the watch records itself.
 - **FR-010**: The commit tier and the push tier MUST run the declaration linters `simpNF`, `simpComm`, `checkType`, `synTaut`, `unusedHavesSuffices`, `impossibleInstance` and `nonClassInstance` on every changed module of a package that depends on Batteries, after the compilation and within the same time limit. An introduced finding MUST block. When the time ends before the linters have finished, the line MUST say `No result`.
+- **FR-011**: The Lean tiers MUST check an importing file only when its Lake package takes the changed module from the candidate, that is, when both are in one package or the lock file names the other package by path. They MUST name every importing file that they leave out, or its excluded directory with the number of files, on a line that begins with `Not checked` and gives the reason. A Lake configuration file in an excluded directory MUST NOT change what the tiers check.
 
 ## Success Criteria *(mandatory)*
 
@@ -79,6 +85,7 @@ A commit removes the guard's caller from cas-dsl, an account setting removes a r
 - **SC-003**: Each of the changes in User Story 3 is reported by the first watch run after it.
 - **SC-004**: On the unchanged repositories the watch reports nothing.
 - **SC-005**: A staged `simp` lemma that is not in normal form is refused by `just test-commit` on the fixture project within 60 seconds.
+- **SC-006**: A push of a library module that a nested package with a git lock imports passes without that package being prepared, and its output names the file that was not checked.
 
 ## Already in place
 
