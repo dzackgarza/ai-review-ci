@@ -147,6 +147,14 @@ jobs:
       - name: Install QC commands
         timeout-minutes: 5
         run: just -f "$HOME/ai-review-ci/ci/runner.just" setup-infra
+      # apt leaves a mirror that stops answering, but not one that is slow: at
+      # 30 kB/s one held a job for 30 minutes. This step reads 16 MB from the
+      # first mirror of the runner image, which takes a second, and drops the
+      # mirror from the image's list when it gives less than 2 MB/s; apt then
+      # uses the next one. It covers every apt call of the job.
+      - name: Leave a slow package mirror
+        if: job.container.id == ''
+        run: bash "$HOME/ai-review-ci/ci/leave-slow-apt-mirror.sh" /etc/apt/apt-mirrors.txt
       # The runner image has unzip, jq and gh.
       - name: Name the runner image
         id: runner-image
