@@ -63,16 +63,34 @@ Budget: 4h
     description = "Watch guards, rulesets, suite tags and roles from a schedule. Role: integration. Agent: frontier. Proves: removing a guard in one repository is reported from another. Full text: [records/v1.1.md](records/v1.1.md), section T005."
     acceptance = "```console\n$ just test-file tests/test_watch.py\n...\n14 passed in ...\n$ python3 scripts/watch.py all --dry-run; echo $?\ncallers: 4 repositories, 0 findings\nrulesets: 4 repositories, 0 findings\nsuites: 0 tags, 0 findings\nhistory: 4 repositories, 0 findings\n0\n```\nAfter the push, `gh workflow run watch.yml` starts a run that ends with success."
 
-## Milestone v1.2: The guard files of all four repositories and the first judging programs are pinned
+## Milestone v1.2a: A nested package does not stop the check of its repository
+Deliverable: Local Lean tiers that check the importing files that see a change, and print the name of every importing file that they leave out with the reason.
+Inspect: `just _accept-005-v1-2a` prints the output of a push in a repository with a nested package that locks it by git. It has one line that begins with `Not checked`. A person can judge from the line whether something was left out that should have been checked
+Acceptance: just _accept-005-v1-2a
+
+### Unit 5: T010
+Paths: src/ai_review_ci/local_lean.py, justfile, tests/test_local_lean.py, README.md, specs/005-lean-tiers-and-suite-guard/tasks.md
+Focused preparation: just _prepare-test
+Budget: 2h
+- [ ] T010 id = "T010"
+    order = 4
+    prerequisites = []
+    requirements = ["FR-011", "SC-006"]
+    evidence = {"pending": "Output of the acceptance commands at the commit of this task."}
+    goals = []
+    description = "Check an importing file only where it can see the change, and name the others. Role: integration. Agent: frontier. Proves: a nested package that reads a published revision of the repository does not stop the check of the repository, and nothing is left out silently. Full text: [records/v1.2.md](records/v1.2.md), section T010."
+    acceptance = "```console\n$ just _prepare-test\n...\n$ uv run --no-project --python 3.14 --with pytest==9.1.1 python -m pytest -q tests/test_local_lean.py -m lean_boundary; echo $?\n...\n0\n$ grep -c \"Not checked\" README.md\n1\n```\nThe effect on the real repository is an acceptance item of `lean-categories` 010 T042, whose push of milestone size needs the built library."
+
+## Milestone v1.2b: The guard files of all four repositories and the first judging programs are pinned
 Deliverable: A pin for every workflow file of the four repositories, the new continuous-integration and guard callers of cas-dsl included, and for the four programs with which cas-dsl judges its tests and its kernel.
 Inspect: cut -f1,2 pins/workflows.tsv lists cas-dsl .github/workflows/ci.yml and cas-dsl .github/workflows/suite-guard.yml, and further cas-dsl AxiomAudit.lean, scripts/check_corpus.py, scripts/check_kernel_generic.py and scripts/run_corpus.py; the latest run of the workflow watch is green. A person can compare the list with the directories .github/workflows of the four repositories and see that no workflow file is missing
 Acceptance: just _watch-dry-run
 
-### Unit 5: T006
+### Unit 6: T006
 Paths: pins/workflows.tsv, pins/suites.tsv, README.md, specs/005-lean-tiers-and-suite-guard/tasks.md
 Budget: 1h
 - [ ] T006 id = "T006"
-    order = 4
+    order = 5
     prerequisites = ["T005", "dzackgarza/cas-dsl#2:T201"]
     requirements = ["FR-007", "FR-009", "SC-004"]
     evidence = {"pending": "Output of the acceptance commands at the commit of this task."}
@@ -85,11 +103,11 @@ Deliverable: A pin for each program with which cas-dsl accepts its own work and 
 Inspect: cut -f1,2 pins/workflows.tsv lists cas-dsl scripts/accept.py, cas-dsl scripts/check_kernel_generic.py and ai spec-kit/workflows/roles.toml among other files; the latest run of the workflow watch is green. A person can compare the list with the programs that the recipe accept of cas-dsl runs and judge whether one is missing
 Acceptance: just _watch-dry-run
 
-### Unit 6: T007
+### Unit 7: T007
 Paths: pins/workflows.tsv, scripts/watch.py, tests/test_watch.py, README.md, specs/005-lean-tiers-and-suite-guard/tasks.md
 Budget: 1h
 - [ ] T007 id = "T007"
-    order = 5
+    order = 6
     prerequisites = ["T006", "dzackgarza/cas-dsl#2:T333"]
     requirements = ["FR-007", "FR-009", "SC-003", "SC-004"]
     evidence = {"pending": "Output of the acceptance commands at the commit of this task."}
@@ -102,11 +120,11 @@ Deliverable: A pin for the program with which cas-dsl shows that its kernel and 
 Inspect: grep check_frozen pins/workflows.tsv prints one row; the latest run of the workflow watch is green. A person can open scripts/check_frozen.py of cas-dsl at main and judge whether it compares every kernel file
 Acceptance: just _watch-dry-run
 
-### Unit 7: T008
+### Unit 8: T008
 Paths: pins/workflows.tsv, specs/005-lean-tiers-and-suite-guard/tasks.md
 Budget: 0.5h
 - [ ] T008 id = "T008"
-    order = 6
+    order = 7
     prerequisites = ["T007", "dzackgarza/cas-dsl#2:T220"]
     requirements = ["FR-007", "FR-009", "SC-004"]
     evidence = {"pending": "Output of the acceptance commands at the commit of this task."}
