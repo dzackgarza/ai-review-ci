@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Deterministic QC installation"
 requires-python = ">=3.14"
 dependencies = [
+    "ast-grep-cli>=0.51.4",
     "automated-reviews",
     "cyclopts",
     "itree",
@@ -14,6 +15,7 @@ dependencies = [
     "pygments>=2.21.0",
     "pytest>=9.2.0",
     "pyyaml>=6.0.3",
+    "ruff>=0.17.8",
     "unidiff>=0.7.5",
 ]
 
