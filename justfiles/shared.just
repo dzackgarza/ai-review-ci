@@ -587,6 +587,10 @@ _slop:
 	echo "============================="
 	echo "=== Running: ai-slop-detector ML-based quality check ==="
 	echo "# ML classifier for detecting AI-generated code patterns and low-quality implementations"
+	# slopconfig.yaml sets churn_commit_window to 1. The churn count only orders the
+	# hotspot list, which --ci-report does not print, and counting it over 200
+	# commits makes git fetch each commit's trees one at a time in CI's checkout,
+	# which leaves trees out: about a minute per run.
 	if uvx ai-slop-detector "$(pwd -P)" \
 		--project \
 		--js \
@@ -687,6 +691,7 @@ _aislop:
 	printf '%s\n' "$raw_output" > "$head_aislop_json"
 	base_args=()
 	if [ "${QC_TIER:-}" = "test-ci" ] && [ -n "${DIFF_COVER_BASE:-}" ] && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+		head_root=$(pwd -P)
 		base_worktree=$(mktemp -d)
 		rmdir "$base_worktree"
 		git worktree add --detach "$base_worktree" "$DIFF_COVER_BASE" >/dev/null
@@ -700,6 +705,11 @@ _aislop:
 				fi
 				base_exclude_patterns+=("**/$dir/**")
 			done < <(uv run {{artifacts}}/scripts/read_qc_excludes.py {{configs}}/qc-excludes.toml)
+			# aislop runs `cargo clippy` where it finds a Cargo.toml and drops its
+			# findings when clippy takes over two minutes. The base worktree has no
+			# build output, so it builds into the checkout's, which holds the
+			# compiled dependencies; Cargo keeps the two workspaces' own crates apart.
+			export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$head_root/target}"
 			base_exclude_csv="$(IFS=,; printf '%s' "${base_exclude_patterns[*]}")"
 			if raw_base_output=$(npx -y aislop@latest scan --json --exclude "$base_exclude_csv" .); then
 				base_ec=0

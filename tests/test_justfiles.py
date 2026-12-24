@@ -2473,9 +2473,11 @@ def test_aislop_pr_tier_allows_errors_unchanged_from_diff_base(tmp_path: pathlib
     fake_bin = tmp_path / "fake-bin"
     fake_bin.mkdir()
     npx = fake_bin / "npx"
+    target_dirs = tmp_path / "cargo-target-dirs"
     npx.write_text(
         "#!/usr/bin/env bash\n"
         "root=$(pwd)\n"
+        f'printf "%s\\n" "${{CARGO_TARGET_DIR-own}}" >> "{target_dirs}"\n'
         "cat <<JSON\n"
         "{"
         '"schemaVersion":"1",'
@@ -2491,7 +2493,7 @@ def test_aislop_pr_tier_allows_errors_unchanged_from_diff_base(tmp_path: pathlib
         "JSON\n",
     )
     npx.chmod(0o755)
-    env = os.environ | {
+    env = {name: value for name, value in os.environ.items() if name != "CARGO_TARGET_DIR"} | {
         "DIFF_COVER_BASE": base_ref,
         "PATH": f"{fake_bin}:{os.environ['PATH']}",
         "QC_TIER": "test-ci",
@@ -2502,6 +2504,8 @@ def test_aislop_pr_tier_allows_errors_unchanged_from_diff_base(tmp_path: pathlib
     output = result.stdout + result.stderr
     assert result.returncode == 0, output
     assert "aislop: error findings are unchanged relative to DIFF_COVER_BASE." in output
+    # The base scan's `cargo clippy` reuses the dependencies that the checkout compiled.
+    assert target_dirs.read_text().splitlines() == ["own", str(project / "target")]
 
 
 def _aislop_fixture_wheel(directory: pathlib.Path, name: str, module: str, dependency: str | None = None) -> pathlib.Path:
