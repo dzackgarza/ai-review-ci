@@ -62,7 +62,7 @@ def test_a_part_that_would_run_nothing_is_refused(tmp_path: Path, profile: str, 
 
 
 def shard_env(tmp_path: Path, shard: str) -> dict[str, str]:
-    return os.environ | {
+    return {key: value for key, value in os.environ.items() if key != "DIFF_COVER_BASE"} | {
         "XDG_CACHE_HOME": str(tmp_path / f"cache-{shard.replace('/', '-')}"),
         "QC_COVERAGE_DIR": str(tmp_path / "shards"),
         "QC_TEST_SHARD": shard,
