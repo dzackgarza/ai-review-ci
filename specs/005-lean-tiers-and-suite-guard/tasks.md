@@ -72,7 +72,7 @@ Inspect: cut -f1,2 pins/workflows.tsv lists cas-dsl scripts/accept.py, cas-dsl s
 Acceptance: just _watch-dry-run
 
 ### Unit 5: T007
-Paths: pins/workflows.tsv, README.md, specs/005-lean-tiers-and-suite-guard/tasks.md
+Paths: pins/workflows.tsv, scripts/watch.py, tests/test_watch.py, README.md, specs/005-lean-tiers-and-suite-guard/tasks.md
 Budget: 1h
 - [ ] T007 id = "T007"
     order = 4
@@ -81,7 +81,7 @@ Budget: 1h
     evidence = {"pending": "Output of the acceptance commands at the commit of this task."}
     goals = []
     description = "Pin the acceptance programs of cas-dsl and the role table. Role: integration. Agent: weaker. Proves: a weakened acceptance program is reported from another repository. Full text: [records/v1.13.md](records/v1.13.md), section T007."
-    acceptance = "```console\n$ grep -c '^cas-dsl\tscripts/' pins/workflows.tsv\n5\n$ python3 scripts/watch.py callers --dry-run; echo $?\ncallers: 5 repositories, 0 findings\n0\n```\nIn a clone of cas-dsl in which one line of `scripts/accept.py` is changed and committed, `python3 scripts/watch.py callers --dry-run --checkout cas-dsl=DIR` prints `pinned file changed: cas-dsl/scripts/accept.py` and exits with 1."
+    acceptance = "```console\n$ just test-file tests/test_watch.py\n...\n15 passed in ...\n$ grep -c '^cas-dsl\tscripts/' pins/workflows.tsv\n5\n$ python3 scripts/watch.py callers --dry-run; echo $?\ncallers: 5 repositories, 0 findings\n0\n```\nIn a clone of cas-dsl in which one line of `scripts/accept.py` is changed and committed, `python3 scripts/watch.py callers --dry-run --checkout cas-dsl=DIR` prints `pinned file changed: cas-dsl/scripts/accept.py` and exits with 1."
 
 ## Milestone v1.16b: The program that shows an unchanged kernel is pinned
 Deliverable: A pin for the program with which cas-dsl shows that its kernel and its contract library did not change.

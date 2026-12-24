@@ -32,7 +32,7 @@ The reusable workflow has the inputs `sealed`, `expected`, `green` and `infra_re
 
 ### Watch (T005)
 
-`scripts/watch.py` has the subcommands `callers`, `rulesets`, `suites`, `history` and `all`. It clones the four public repositories, or reads local checkouts given with `--checkout NAME=DIR`.
+`scripts/watch.py` has the subcommands `callers`, `rulesets`, `suites`, `history` and `all`. It clones the four public repositories, and `callers` from v1.13 on also `ai`, or reads local checkouts given with `--checkout NAME=DIR`.
 
 | File in `pins/` | Columns or content |
 | --- | --- |
