@@ -471,6 +471,10 @@ def test_qc_workflow_installs_flowmark_runtime_dependencies() -> None:
     assert install_index < run_index
     assert isinstance(install, dict)
     assert install["timeout-minutes"] == 5
+    assert install["if"] == "job.container.id != ''"
+    cached = next(step for step in job["steps"][:run_index] if step.get("uses", "").startswith("awalsh128/cache-apt-pkgs-action@"))
+    assert cached["if"] == "job.container.id == ''"
+    assert cached["with"]["packages"] == "pandoc ripgrep"
     commands = [line.strip() for line in install["run"].splitlines()]
     assert "set -euo pipefail" in commands
     assert commands[commands.index('if [ "$(id -u)" -eq 0 ]; then') + 1 : commands.index("fi")] == [

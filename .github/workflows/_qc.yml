@@ -145,7 +145,20 @@ jobs:
       - name: Install QC commands
         timeout-minutes: 5
         run: just -f "$HOME/ai-review-ci/ci/runner.just" setup-infra
+      # The runner image has unzip, jq and gh.
+      - name: Name the runner image
+        id: runner-image
+        if: job.container.id == ''
+        run: echo "name=$ImageOS" >> "$GITHUB_OUTPUT"
+      - name: Install QC system packages from the cache
+        if: job.container.id == ''
+        timeout-minutes: 5
+        uses: awalsh128/cache-apt-pkgs-action@e2386ded6683564b40299d8b8e2ecd74275cd899 # v2.1.0
+        with:
+          packages: pandoc ripgrep
+          version: ${{ steps.runner-image.outputs.name }}
       - name: Install QC system packages
+        if: job.container.id != ''
         timeout-minutes: 5
         run: |
           set -euo pipefail
