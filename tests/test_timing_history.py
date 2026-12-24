@@ -78,6 +78,7 @@ MATRIX: dict[tuple[str, str], str] = {
             "install-repo-hooks",
             "install-sage-launchers",
             "install-skills",
+            "measure-lean-tiers",
             "test-ci",
             "test-commit",
             "test-gh-boundary",
