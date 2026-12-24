@@ -10,6 +10,7 @@ Acceptance: just _accept-005-v1-1a
 
 ### Unit 1: T003
 Paths: scripts/measure_lean_tiers.py, justfile, justfiles/lean.just, src/ai_review_ci/local_feedback.py, tests/fixtures/mathlib-project/**, tests/test_measure_lean_tiers.py, tests/test_local_feedback.py, records/tier-timing.tsv, README.md, specs/005-lean-tiers-and-suite-guard/tasks.md
+Focused preparation: just _prepare-test
 Budget: 3h
 - [ ] T003 id = "T003"
     order = 0
@@ -22,6 +23,7 @@ Budget: 3h
 
 ### Unit 2: T009
 Paths: src/ai_review_ci/local_lean.py, justfile, justfiles/lean.just, pyproject.toml, tests/test_local_lean.py, tests/test_declaration_lint.py, records/tier-timing.tsv, README.md, specs/005-lean-tiers-and-suite-guard/tasks.md
+Focused preparation: just _prepare-mathlib-fixture
 Budget: 2h
 - [ ] T009 id = "T009"
     order = 1
