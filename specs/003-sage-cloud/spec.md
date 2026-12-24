@@ -38,7 +38,7 @@ Keep host access through `~/gitclones/sage` and the research links. Preserve the
 
 Keep the existing ~/research, ~/sage-julia-bridge and ~/sage-mypy-plugin links to their research checkouts. Trash only stale links into missing managed checkouts. Recreate the container if its mount, environment or port options change even when the digest is unchanged.
 
-Keep one canonical, attached develop checkout in the container. Fetch the fork's develop. Verify the image revision and current develop have identical Sage source, build inputs and Docker recipes. Permit differences confined to unrelated CI and project guidance. Reject stale products and unresolved divergence. Preserve local history.
+Keep one canonical, attached develop checkout in the container. Fetch the fork's develop. Verify the image revision and current develop have identical Sage source, build inputs and Docker recipes. These inputs are the push paths of .github/workflows/research-environment-image.yml at the fetched develop head, the list that starts an image build. Permit differences confined to paths outside that list. Reject stale products and unresolved divergence. Preserve local history.
 
 Expose the shared writable projects under /sage and /repos. The image supplies matching compiled products. Before activation verify that the migrated work matches the original, including ignored user data. Preserve the original until recovery from Dropbox is proven. On failure restore the previous runtime and revision.
 

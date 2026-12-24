@@ -145,3 +145,15 @@ def test_shared_command_context_native_failure(tmp_path: Path) -> None:
     (row,) = [line for line in history.stdout.splitlines() if line.startswith("  ")]
     assert revision[:12] in row and "+dirty" not in row
     assert "exit 7" in row
+
+
+def test_runner_started_without_the_timing_sdk_package_hands_over_to_the_prepared_interpreter(project: Path, tmp_path_factory: pytest.TempPathFactory) -> None:
+    bare = tmp_path_factory.mktemp("bare")
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(bare)], check=True)
+    result = subprocess.run(
+        [str(bare / "bin/python"), RUNNER, "--runner", "pytest", "--python", sys.executable,
+         "--file", "tests/test_selected.py", "--case", "test_selected[a|b.*]"],
+        cwd=project, text=True, capture_output=True, timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (project / "executed").read_text() == "selected"

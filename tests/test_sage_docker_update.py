@@ -87,3 +87,18 @@ def test_update_links_the_pandoc_data_directory_of_the_caller_into_the_container
     assert result.returncode == 0, result.stdout + result.stderr
     link = sage.home / ".local" / "state" / "sage-cloud" / "home" / ".pandoc"
     assert link.readlink() == sage.home / ".pandoc"
+
+
+def test_update_runs_the_release_resolver_on_the_interpreter_that_it_declares(tmp_path: Path) -> None:
+    sage = SageHome(tmp_path, {})
+    resolver = sage.launcher.resolve().parent / "sage-cloud.py"
+    resolver.write_text('# /// script\n# requires-python = ">=3.14"\n# ///\nfrom compression import zstd\n' + resolver.read_text())
+    python3 = sage.bin_dir / "python3"
+    python3.write_text("#!/bin/sh\nexit 1\n")
+    python3.chmod(0o755)
+
+    result = sage.update()
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.splitlines()[-1] == f"Active Sage release {IMAGE}"
+    assert sage.resolved.read_text() == ""
