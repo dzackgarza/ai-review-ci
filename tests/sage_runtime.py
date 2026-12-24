@@ -76,6 +76,10 @@ def _main(state: Path, args: list[str]) -> int:
     elif verb == "run" and "-d" in options:
         labels = dict(label.split("=", 1) for label in options["--label"])
         known[options["--name"][0]] = {"running": "true", **labels}
+    elif verb == "run" and "remote get-url" in " ".join(operands):
+        checkouts = state / "checkouts.txt"
+        if checkouts.exists():
+            print(checkouts.read_text(), end="")
     elif verb == "run" and "tar -cf" in " ".join(operands):
         with tarfile.open(fileobj=sys.stdout.buffer, mode="w|"):
             pass

@@ -89,6 +89,15 @@ if [[ "$mode" == sage-docker-update ]]; then
     bridge=/repos/sage-julia-bridge/src/sage_julia_bridge/julia_env
     if [[ "$old_image" != "$image" || ! -d "$metadata/lean" ]]; then
         "${runtime[@]}" pull --quiet "$image"
+        "${runtime[@]}" run --rm --net none --entrypoint /bin/sh "$image" -ec '
+            cd /repos
+            for checkout in */.git; do
+                name=${checkout%/.git}
+                printf "%s %s\n" "$name" "$(git -C "$name" remote get-url origin)"
+            done
+        ' | while read -r name url; do
+            [[ -d "$repos/$name/.git" ]] || git clone --quiet --recurse-submodules "$url" "$repos/$name"
+        done
         mkdir -p "$metadata"
         "${runtime[@]}" run --rm --net none "${identity[@]}" --entrypoint /bin/sh \
             -v "$repos:/workspace" -v "$metadata:/release" "$image" -ec '
