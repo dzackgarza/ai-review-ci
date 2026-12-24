@@ -44,6 +44,7 @@ document_tools=(
 )
 tools=(
     julia gap M2 Singular coxiter lean lake elan normaliz polymake
+    dot acyclic gvpr
     "${document_tools[@]}"
     R Rscript octave octave-cli cbc clp gurobi_cl ecl ecm lrcalc planarity primecount geng
 )
