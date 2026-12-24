@@ -102,6 +102,12 @@ separate complete diagnostics. Keep every required CI check and the selected enf
 Focused local feedback is not permission to suppress tests, weaken assertions,
 add skips, omit tools, hide failures or reduce final acceptance.
 
+A CI workflow that runs on push or pull request finishes in less than 10 minutes, in as
+little time as its checks allow. Hard computations and exhaustive combinatorial tests
+that need longer are ongoing regression tests: they run in their own workflow on a
+schedule (and by manual dispatch), never on push or pull request. A long scheduled
+workflow is not a defect; a long push workflow is.
+
 ## Commit a red proof
 
 A syntactically valid failing test can be committed normally with active hooks.
