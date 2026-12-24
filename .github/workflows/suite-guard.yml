@@ -1,0 +1,76 @@
+name: Suite guard (reusable)
+on:
+  workflow_call:
+    inputs:
+      sealed:
+        description: Path of the seal in the caller, one sha256sum line for each sealed file
+        required: true
+        type: string
+      expected:
+        description: Path of the caller's table of expected results
+        required: true
+        type: string
+      green:
+        description: Path of the caller's list of passing tests
+        required: true
+        type: string
+      infra_ref:
+        description: Commit of ai-review-ci whose append-only check runs; the same commit as in the caller's uses line
+        required: true
+        type: string
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  suite-guard:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      SEALED: ${{ inputs.sealed }}
+      EXPECTED: ${{ inputs.expected }}
+      GREEN: ${{ inputs.green }}
+      INFRA_REF: ${{ inputs.infra_ref }}
+      BEFORE: ${{ github.event.before }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+    steps:
+      - name: Check out the caller with the whole history of every branch and every tag
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check out the append-only check and the role check outside the caller's tree
+        id: programs
+        run: |
+          : "${BEFORE:?the suite guard runs at a push; this event has no state before it}"
+          git init -q "$RUNNER_TEMP/ai-review-ci"
+          git -C "$RUNNER_TEMP/ai-review-ci" fetch -q --depth 1 https://github.com/dzackgarza/ai-review-ci.git "$INFRA_REF"
+          git -C "$RUNNER_TEMP/ai-review-ci" checkout -q FETCH_HEAD
+          git clone -q --depth 1 --branch main https://github.com/dzackgarza/ai.git "$RUNNER_TEMP/ai"
+      - name: Append-only since the state before the push
+        if: ${{ !cancelled() && steps.programs.outcome == 'success' }}
+        run: |
+          if [[ "$BEFORE" =~ ^0+$ ]]; then
+            echo "new branch: there is no state before the push; the latest suite tag is the only base"
+            exit 0
+          fi
+          python3 "$RUNNER_TEMP/ai-review-ci/scripts/append_only.py" "$BEFORE" HEAD --sealed "$SEALED" --expected "$EXPECTED" --green "$GREEN"
+      - name: Append-only since the latest suite tag
+        if: ${{ !cancelled() && steps.programs.outcome == 'success' }}
+        run: |
+          tag=$(git for-each-ref --count=1 --sort=-version:refname --format='%(refname:short)' 'refs/tags/suite-*')
+          if [[ -z "$tag" ]]; then
+            echo "no suite tag yet: the state before the push is the only base"
+            exit 0
+          fi
+          python3 "$RUNNER_TEMP/ai-review-ci/scripts/append_only.py" "$tag" HEAD --sealed "$SEALED" --expected "$EXPECTED" --green "$GREEN"
+      - name: Roles of the pushed commits
+        if: ${{ !cancelled() && steps.programs.outcome == 'success' }}
+        run: |
+          if [[ "$BEFORE" =~ ^0+$ ]]; then
+            range="origin/$DEFAULT_BRANCH..$GITHUB_SHA"
+          else
+            range="$BEFORE..$GITHUB_SHA"
+          fi
+          python3 "$RUNNER_TEMP/ai/spec-kit/workflows/check_role_diff.py" --range "$range" --repository "${GITHUB_REPOSITORY#*/}"

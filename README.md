@@ -344,6 +344,30 @@ Mathlib's cache is fetched before the build and retained by its cache tool by fi
 The shared `lean-no-sorry` recipe checks this dependency before discovery, including when invoked through `lean-qc`. Missing ripgrep and discovery errors are operational failures, not clean scans.
 Keep this check at the scanner entry point, rather than adding a global installation requirement to local syntax-only gates that do not run the scanner.
 
+### Sealed test suites
+
+A repository whose test suite is sealed has a seal with one `sha256sum` line for each test file, a table of expected results and a list of passing tests. It adds the caller `.github/workflows/suite-guard.yml`:
+
+```yaml
+name: Suite guard
+on:
+  push: {}
+permissions:
+  contents: read
+jobs:
+  suite-guard:
+    uses: dzackgarza/ai-review-ci/.github/workflows/suite-guard.yml@<commit>
+    with:
+      sealed: tests/sealed.sha256
+      expected: tests/expected.tsv
+      green: tests/green.txt
+      infra_ref: <commit>
+```
+
+`<commit>` is a full commit of `main` of this repository, the same in `uses:` and in `infra_ref`: the first selects the workflow and the second the revision of `scripts/append_only.py` that it runs. The three paths are those of the caller. The caller is a file of its own and not a job of the development workflow, because the doctor expects one revision for all uses of this repository in that file.
+
+At each push the workflow runs `scripts/append_only.py` against the state before the push and against the latest tag `suite-*`, and the role check `check_role_diff.py` of `dzackgarza/ai` on the pushed commits. It fails when a sealed file is changed or missing, when a line of the seal, an expected row or a passing row is changed or removed, or when a commit changes a path outside its role; each message names the file or the row. The first push of a new branch has no state before it and is compared with the latest suite tag only; a repository without a suite tag is compared with the state before the push only. The local hooks can be skipped with `--no-verify`; this check runs from here, so no commit of the guarded repository changes it.
+
 ## Canonical operations
 
 Install or update the label taxonomy:
