@@ -217,7 +217,7 @@ def test_configuration_change_builds_the_default_targets(project: Path) -> None:
     assert status == 1, output
 
 
-def test_slow_build_ends_at_the_budget_and_does_not_block(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_slow_build_ends_at_the_budget_and_refuses(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AI_REVIEW_CI_LOCAL_BUDGET", "5")
     put(project, {"Demo/Slow.lean": "#eval IO.sleep 60000\n", "Demo/Wrong.lean": 'def wrong : Nat := "x"\n'})
     started = time.monotonic()
@@ -228,7 +228,12 @@ def test_slow_build_ends_at_the_budget_and_does_not_block(project: Path, monkeyp
     assert "Demo/Wrong.lean:1: error" in output
     git(project, "rm", "-qf", "Demo/Wrong.lean")
     status, output = gate(project, LOCAL_COMMIT)
-    assert status == 0, output
+    assert "No result: Lean: the time budget ended" in output
+    assert status == 1, output
+    commit(project, {})
+    status, output = gate(project, LOCAL_PUSH)
+    assert "No result: Lean: the time budget ended" in output
+    assert status == 1, output
 
 
 def test_result_separates_the_wait_for_another_gate_from_the_build(project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
