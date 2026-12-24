@@ -4,7 +4,7 @@
 
 ## Summary
 
-Six pushes. `v1.1a` measures the Lean tiers, sets the push budget and adds the declaration linters to both tiers. `v1.1b` adds the append-only check, the reusable workflow and the hourly watch. `v1.2a` limits the Lean tiers to the importing files that see a change. It needs neither of the two and can be done before them; the push of `lean-categories` 010 T042 waits for it. `v1.2b` writes the first pins, after cas-dsl has its workflow files. `v1.13` and `v1.16` pin the programs with which cas-dsl judges its own work, each after the last task that changes them.
+Seven pushes. `v1.1a` measures the Lean tiers and sets the push budget. `v1.1b` adds the append-only check, the reusable workflow and the hourly watch. `v1.2a` limits the Lean tiers to the importing files that see a change. The push of `lean-categories` 010 T042 waits for it, so it is done directly after `v1.1a`. `v1.2b` follows it and adds the declaration linters to both tiers. `v1.2c` writes the first pins, after cas-dsl has its workflow files. `v1.13` and `v1.16` pin the programs with which cas-dsl judges its own work, each after the last task that changes them.
 
 ## Technical context
 
@@ -57,4 +57,4 @@ The job has the permissions `contents: write` (the pin of a new suite tag) and `
 
 ## Order
 
-T010, T003, T009, T004, T005, T006, T007, T008; the prerequisites of each task are in `tasks.md`.
+T003, T011, T010, T009, T004, T005, T006, T007, T008; the prerequisites of each task are in `tasks.md`.
