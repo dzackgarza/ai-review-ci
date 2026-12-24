@@ -1,12 +1,12 @@
-[doc("Compile and lint the staged Lean files and their direct importers, incrementally and within 60 seconds. A `No result` line is not evidence: a task then names a focused command that gives a result.")]
+[doc("Compile and lint the staged Lean files and their direct importers, incrementally, then run the declaration linters of Batteries (README, Lean QC) on the staged modules, all within 60 seconds. A `No result` line is not evidence: a task then names a focused command that gives a result.")]
 [private]
 test-commit:
     @just -f {{justfiles}}/shared.just -d . _local-check staged
 
-[doc("Compile and lint the outgoing Lean files and all their importers, incrementally, within the measured push budget (README, Lean QC). A `No result` line is not evidence: a task then names a focused command that gives a result.")]
+[doc("Compile and lint the outgoing Lean files and all their importers, incrementally, then run the declaration linters of Batteries on the outgoing modules, all within the measured push budget (README, Lean QC). A `No result` line is not evidence: a task then names a focused command that gives a result.")]
 [private]
 test-push:
-    @AI_REVIEW_CI_LOCAL_BUDGET="${AI_REVIEW_CI_LOCAL_BUDGET:-180}" just -f {{justfiles}}/shared.just -d . _local-check push
+    @AI_REVIEW_CI_LOCAL_BUDGET="${AI_REVIEW_CI_LOCAL_BUDGET:-80}" just -f {{justfiles}}/shared.just -d . _local-check push
 
 [doc("Run the full profile correctness and quality checks in CI.")]
 [private]

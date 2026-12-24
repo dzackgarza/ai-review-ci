@@ -42,6 +42,11 @@ def classify(status: int, output: str) -> str:
     return "failed" if status != 0 else "result"
 
 
+def summary(runs: int, commit: float, push: float) -> str:
+    """The medians of the measured runs and the push budget that the rule derives from the push median."""
+    return f"{runs} run{'' if runs == 1 else 's'}: commit tier median {commit:.1f} s, push tier median {push:.1f} s; push budget {push_budget(push)} s"
+
+
 def row(date: str, project: str, revision: str, tier: str, run: int, seconds: float, result: str) -> str:
     return "\t".join((date, project, revision, tier, str(run), f"{seconds:.1f}", result))
 
@@ -51,7 +56,7 @@ def most_imported(copy: Path) -> Path:
     listed = subprocess.run(["git", "ls-files", "-z", "--", "*.lean"], cwd=copy, capture_output=True, text=True, check=True).stdout
     files = [path for path in listed.split("\0") if path]
     graph = import_graph(copy, "HEAD")
-    return copy / max(files, key=lambda path: (len(importing([path], graph, transitive=True)), path))
+    return copy / max(files, key=lambda path: (len(importing([path], graph, True, copy).checked), path))
 
 
 def append_probe(text: str, run: int) -> str:
@@ -120,6 +125,7 @@ def main() -> int:
     parser.add_argument("directory", type=Path)
     parser.add_argument("--leaf", type=Path, help="the Lean file to change; default: the file that the most project files import")
     parser.add_argument("--runs", type=int, default=3)
+    parser.add_argument("--first-run", type=int, default=1, help="the number of the first run, for a project that is measured in pieces")
     arguments = parser.parse_args()
     project = arguments.directory.resolve()
     if not (project / ".lake" / "packages" / "mathlib").is_dir():
@@ -133,7 +139,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="measure-lean-tiers-") as directory:
         copy = scratch(project, Path(directory))
         target = copy / arguments.leaf if arguments.leaf else most_imported(copy)
-        for run in range(1, arguments.runs + 1):
+        for run in range(arguments.first_run, arguments.first_run + arguments.runs):
             target.write_text(append_probe(target.read_text(), run))
             git(copy, "add", "--", str(target.relative_to(copy)))
             for tier, environment in (("commit", dict(os.environ)), ("push", {**os.environ, "AI_REVIEW_CI_LOCAL_BUDGET": str(LARGEST)})):
@@ -145,11 +151,7 @@ def main() -> int:
                 unfinished |= result != "result"
             git(copy, "push", "-q", "origin", "main")
     record(rows)
-    commit, push = statistics.median(seconds["commit"]), statistics.median(seconds["push"])
-    print(
-        f"commit tier: {arguments.runs} runs, median {commit:.1f} s; push tier: {arguments.runs} runs, median {push:.1f} s; "
-        f"push budget by the rule: {push_budget(push)} s"
-    )
+    print(summary(arguments.runs, statistics.median(seconds["commit"]), statistics.median(seconds["push"])))
     return 1 if unfinished else 0
 
 

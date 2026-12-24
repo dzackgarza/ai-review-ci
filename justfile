@@ -39,9 +39,10 @@ _ci-linecheck:
 check-skill-links:
     uv run tool-artifacts/scripts/check_skill_links.py
 
-[doc("Time the Lean commit and push tiers of this checkout on a copy of a prepared Lake project; record each run and print the push budget.")]
-measure-lean-tiers dir:
-    python3 "{{repo}}/scripts/measure_lean_tiers.py" {{quote(dir)}}
+[doc("Time the Lean commit and push tiers of this checkout on a copy of a prepared Lake project; record each run and print the push budget. It builds the project and takes minutes.")]
+[private]
+measure-lean-tiers dir *options:
+    python3 "{{repo}}/scripts/measure_lean_tiers.py" {{quote(dir)}} {{options}}
 
 [doc("Prepare the Mathlib cache of the timing fixture; Lake reuses a cache that is already there.")]
 [private]
@@ -61,6 +62,12 @@ _accept-005-v1-1a:
 _accept-005-v1-2a:
     uv run --no-project --python 3.14 --with pytest==9.1.1 python -m pytest -q tests/test_local_lean.py -m lean_boundary
     uv run --no-project --python 3.14 --with pytest==9.1.1 python -m pytest -q -rP tests/test_local_lean.py -m lean_boundary -k test_nested_consumer_is_named
+
+[doc("Acceptance of milestone 005 v1.2b: the cases of the declaration linters, then the Lean boundary tests and the cases on the Mathlib fixture.")]
+[private]
+_accept-005-v1-2b:
+    just test-file tests/test_declaration_lint.py
+    just _test-marked "lean_boundary or mathlib_boundary" tests/test_local_lean.py tests/test_declaration_lint.py
 
 [doc("Run one literal test file or exact case (pytest for .py, bun test for .ts) with a 60-second default budget.")]
 test-file file test_case="":
@@ -86,6 +93,11 @@ test-commit:
 [private]
 test-host-boundary:
     "{{repo}}/.venv/bin/python" -m pytest -q -m host_boundary
+
+[doc("Run the tests of the given files that carry the marker expression, which the default options deselect.")]
+[private]
+_test-marked marker +files:
+    "{{repo}}/.venv/bin/python" -m pytest -q -m "{{marker}}" {{files}}
 
 [doc("Push gate: the commit checks on the outgoing commits, then the tests of the change within the time budget.")]
 [private]
