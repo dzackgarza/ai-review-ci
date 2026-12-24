@@ -52,6 +52,18 @@ def test_pytest_selects_one_literal_case_and_retains_native_output(project: Path
     assert "Exit status: 0\nElapsed seconds:" in logs[0].read_text()
 
 
+def test_pytest_runs_a_named_file_that_the_default_options_deselect(project: Path) -> None:
+    (project / "pytest.ini").write_text('[pytest]\nmarkers = lake: needs Lake\naddopts = -m "not lake"\n')
+    marked = project / "tests/test_marked.py"
+    marked.write_text("import pytest\npytestmark = pytest.mark.lake\ndef test_marked():\n    assert 1 == 2\n")
+    command = ("--runner", "pytest", "--python", sys.executable, "--file", "tests/test_marked.py")
+    refuted = focus(project, *command)
+    assert refuted.returncode == 1, refuted.stdout + refuted.stderr
+    assert "assert 1 == 2" in refuted.stdout
+    marked.write_text("LIMIT = 3\n")
+    assert focus(project, *command).returncode == 5
+
+
 def test_bun_selects_literal_name_and_rejects_no_match(project: Path) -> None:
     source = project / "tests/selected.test.ts"
     source.write_text(

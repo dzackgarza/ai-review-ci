@@ -152,6 +152,25 @@ def test_push_refuses_a_test_that_does_not_finish_and_names_the_test_that_it_did
     assert "1 check(s) without a result" in output
 
 
+@pytest.mark.parametrize(("recipe", "status"), [
+    (NAMED_CASE_RECIPE, 5),
+    ("test-file file:\n    @exit 75\n", 75),
+    ("test-file file:\n    @absent-interpreter {{file}}\n", 127),
+])
+def test_push_refuses_a_change_whose_test_did_not_run(tmp_path: Path, recipe: str, status: int) -> None:
+    published(tmp_path, {
+        "justfile": recipe,
+        "pytest.ini": '[pytest]\nmarkers = lake: needs Lake\naddopts = -m "not lake"\n',
+        "shapes.py": "def area(a, b):\n    return a * b\n",
+        "tests/test_shapes.py": "import pytest\n\npytestmark = pytest.mark.lake\n\n\ndef test_command():\n    assert 1\n",
+    })
+    commit(tmp_path, {"shapes.py": "def area(a, b):\n    return a + b\n"})
+    refused, output = gate(tmp_path, LOCAL_PUSH)
+    assert refused == 1, output
+    assert f"No result: tests/test_shapes.py: exit {status}" in output
+    assert "1 check(s) without a result" in output
+
+
 def test_a_budget_that_ends_names_the_elapsed_and_the_limit(tmp_path: Path) -> None:
     git(tmp_path, "init", "-q")
     put(tmp_path, {"total.py": "def total(items):\n    return sum(items)\n"})

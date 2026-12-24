@@ -34,8 +34,7 @@ BIOME_RULES = (
 )
 ADVICE = ("BLE001", "no-")
 NO_TEST = 5
-TIMED_OUT = 124
-NO_RESULT = {NO_TEST, 75, TIMED_OUT, 127}
+NO_RESULT = {NO_TEST, 75, 124, 127}
 GITHUB_ERROR = re.compile(r"^::error title=(?P<code>[^,]*),file=(?P<file>[^,]*),line=(?P<line>\d+),[^:]*::(?P<message>.*)$", re.MULTILINE)
 
 
@@ -218,7 +217,7 @@ def test_changes(changes: list[Change], root: Path) -> int:
         return 0
     parameters = recipe_parameters("test-file", root)
     if not parameters:
-        print(f"No result: {len(chosen)} test(s) of this change; the repository has no test-file recipe")
+        print(f"Not run: {len(chosen)} test(s) of this change: the repository has no test-file recipe, so only CI runs them (README, Hook timing)")
         return 0
     if parameters == 1:
         chosen = list(dict.fromkeys(Case(test.path, "") for test in chosen))
@@ -244,11 +243,9 @@ def test_changes(changes: list[Change], root: Path) -> int:
             continue
         if status == 0:
             print(f"Test passed: {test}")
-        elif status == TIMED_OUT:
+        elif status in NO_RESULT:
             print(f"No result: {test}: exit {status}\n{error}", file=sys.stderr)
             unfinished += 1
-        elif status in NO_RESULT:
-            print(f"No result: {test}: exit {status}\n{error}")
         else:
             print(f"Test failed: {test}\n{output}{error}", file=sys.stderr)
             failed += 1
@@ -262,7 +259,7 @@ def test_changes(changes: list[Change], root: Path) -> int:
     if late or left_out:
         print(f"Tests: {len(chosen) - len(late)} test(s) ran, from {len(ran - {test.path for test in late})} of {len(ran | set(left_out))} related test files. CI runs the rest; this push says nothing about them.")
     if unfinished:
-        print(f"{unfinished} check(s) without a result: a test that does not finish refuses the push.", file=sys.stderr)
+        print(f"{unfinished} check(s) without a result: a test that did not run or did not finish proves nothing about the change, so it refuses the push (README, Hook timing).", file=sys.stderr)
     if failed and proof_only:
         print("This push changes only tests, so a failing test is a reproduction and does not block it.")
         return unfinished

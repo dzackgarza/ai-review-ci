@@ -51,7 +51,10 @@ class Case:
 
 
 def is_test(path: str) -> bool:
-    return TEST_NAME.search(PurePosixPath(path).name) is not None and "fixtures" not in PurePosixPath(path).parts
+    """A test by its name; `focused_test.py` in a `src` tree is a source file whose own name ends in `_test`."""
+    parts = PurePosixPath(path).parts
+    package = "src" in parts and path.endswith("_test.py") and not {"test", "tests"} & set(parts)
+    return TEST_NAME.search(parts[-1]) is not None and "fixtures" not in parts and not package
 
 
 def supports_tests(path: str) -> bool:
@@ -151,14 +154,21 @@ class Contents:
 
 
 def users_of(path: str, root: Path) -> tuple[str, list[str]]:
-    """The name under which other files use a source file, and the test files that import or name it."""
+    """The name under which other files use a source file, and the test files that import or name it, or that have its name.
+
+    A test file that drives a source file only through a command does not name it in its text.
+    """
     source = PurePosixPath(path)
     stem = source.parent.name if source.stem in {"__init__", "index"} else source.stem
     if supports_tests(path) or source.suffix not in TESTED or not stem:
         return stem, []
     pattern = rf"(import|from|require).*\b{re.escape(stem)}\b|\b{re.escape(source.name)}\b"
-    found = subprocess.run(["git", "grep", "-lE", pattern, "HEAD", "--", *TEST_PATHS], cwd=root, capture_output=True, text=True, check=False).stdout
-    return stem, [user for line in found.splitlines() if is_test(user := line.removeprefix("HEAD:"))]
+    named = [f":(glob)**/{name}" for name in (f"test_{stem}.py", f"{stem}_test.py", f"{stem}.test.*", f"{stem}.spec.*")]
+    found = "".join(
+        subprocess.run(["git", "grep", "-lE", text, "HEAD", "--", *paths], cwd=root, capture_output=True, text=True, check=False).stdout
+        for text, paths in ((pattern, TEST_PATHS), ("", named))
+    )
+    return stem, sorted({user for line in found.splitlines() if is_test(user := line.removeprefix("HEAD:"))})
 
 
 def names_changed(change: Change, root: Path) -> set[str]:

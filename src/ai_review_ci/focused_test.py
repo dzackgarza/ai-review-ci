@@ -217,7 +217,13 @@ def main() -> int:
         if args.runner == "playwright":
             environment["PLAYWRIGHT_JUNIT_OUTPUT_FILE"] = str(report)
         try:
+            started = time.monotonic()
             status = run_logged(command, cwd, args.timeout, run / "output.log", environment)
+            remaining = args.timeout - (time.monotonic() - started)
+            if args.runner == "pytest" and status == 5 and remaining > 0:
+                # The repository's default marker expression selects its suite. A test that is named here is wanted, whatever its marker.
+                print("The default options deselect every test of this selector; running it without their marker expression.", flush=True)
+                status = run_logged([*command[:-1], "-m", "", command[-1]], cwd, remaining, run / "output-all-markers.log", environment)
         except OSError as error:
             print(f"Test runtime unavailable; prepare the environment once or supply --python: {error}", file=sys.stderr)
             return 127
