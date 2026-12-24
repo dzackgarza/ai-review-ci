@@ -5221,6 +5221,38 @@ def test_rust_normalization_formats_nested_manifest_project(
     assert (source_dir / "lib.rs").read_text() == "pub fn value() -> u8 {\n    42\n}\n"
 
 
+def _rust_workspaces(project: pathlib.Path) -> None:
+    """A virtual workspace, and one whose root is a package. Each package has one test, named after it."""
+    virtual, rooted = project / "virtual", project / "rooted"
+    for package in (virtual / "server", rooted, rooted / "engine"):
+        (package / "src").mkdir(parents=True)
+        (package / "Cargo.toml").write_text(f'[package]\nname = "{package.name}"\nversion = "0.1.0"\nedition = "2021"\n')
+        (package / "src" / "lib.rs").write_text(f"#[test]\nfn {package.name}_works() {{}}\n")
+    (virtual / "Cargo.toml").write_text('[workspace]\nmembers = ["server"]\nresolver = "2"\n')
+    with (rooted / "Cargo.toml").open("a") as manifest:
+        manifest.write('[workspace]\nmembers = ["engine"]\n')
+
+
+def test_cargo_test_runs_the_tests_of_each_workspace_package_once(tmp_path: pathlib.Path) -> None:
+    _rust_workspaces(tmp_path)
+
+    result = run_just(ROOT / "justfiles" / "rust.just", tmp_path, "_cargo-test")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    passed = sorted(re.findall(r"^test (\w+) \.\.\. ok$", result.stdout, re.MULTILINE))
+    assert passed == ["engine_works", "rooted_works", "server_works"]
+
+
+def test_clippy_refuses_a_defect_in_a_member_of_a_workspace_whose_root_is_a_package(tmp_path: pathlib.Path) -> None:
+    _rust_workspaces(tmp_path)
+    (tmp_path / "rooted" / "engine" / "src" / "lib.rs").write_text("pub fn same(x: u8) -> bool { x == x }\n")
+
+    result = run_just(ROOT / "justfiles" / "rust.just", tmp_path, "_clippy")
+
+    assert result.returncode != 0
+    assert "equal expressions as operands" in result.stderr
+
+
 def test_rust_normalization_formats_a_workspace_and_its_members(
     tmp_path: pathlib.Path,
 ) -> None:
