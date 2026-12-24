@@ -84,8 +84,9 @@ After=network-online.target
 
 [Service]
 Type=notify
-ExecStart=/usr/bin/rclone mount "dropbox:Cloud Archive/sage-oci-registry" %h/.local/state/sage-cloud/cloud --read-only --vfs-cache-mode full --cache-dir %h/.local/state/sage-cloud/cache --vfs-cache-max-size 4G --vfs-cache-min-free-space 2G --vfs-cache-poll-interval 10s --dir-cache-time 30s --buffer-size 4M --vfs-read-ahead 0
-ExecStop=/usr/bin/fusermount3 -u %h/.local/state/sage-cloud/cloud
+ExecStartPre=-/usr/bin/fusermount3 -uz %h/.local/state/sage-cloud/cloud
+ExecStart=/usr/bin/rclone mount "dropbox:Cloud Archive/sage-oci-registry" %h/.local/state/sage-cloud/cloud --read-only --vfs-cache-mode full --cache-dir %h/.local/state/sage-cloud/cache --vfs-cache-max-size 4G --vfs-cache-min-free-space 2G --vfs-cache-max-age 8760h --vfs-cache-poll-interval 10s --dir-cache-time 8760h --poll-interval 30s --buffer-size 4M --vfs-read-ahead 0
+ExecStop=/usr/bin/fusermount3 -uz %h/.local/state/sage-cloud/cloud
 Restart=on-failure
 
 [Install]
@@ -109,6 +110,8 @@ Restart=on-failure
 [Install]
 WantedBy=default.target
 ```
+
+The registry's blobs never change, and Dropbox answers a burst of requests with a pause of 300 seconds for the whole mount. The cache therefore keeps bytes and directory listings until space is needed. rclone polls Dropbox every 30 seconds and drops the listings that changed.
 
 Write the Zot configuration and enable the services.
 
