@@ -116,6 +116,7 @@ It recognizes complete GHC pragma delimiters and known directive names ([GHC pra
 Compare the header against the prior Git blob, not the working tree: new or modified mixed prose headers do not qualify.
 In `.py` source it preserves Sage's complete GPL-2.0-or-later notice block only when the prior tracked blob carries the identical notice as Python comments.
 The eight pinned Spec Kit 1.4.4 scaffold assets are recognized only at their exact upstream paths and SHA256 contents; altered assets, forged manifests and authored copies remain checked.
+A file that the change only moves, with no change of content, keeps its comments, because the change does not write them. A move that also edits the file, a copy, and a move that puts the file under other comment rules, such as from `.md` to `.lean`, are checked like a new file.
 Markdown documents and BibTeX bibliographic data (`.bib`) are not program source; generated Better BibTeX headers and quality reports remain untouched.
 Other ordinary comments in source, including upstream explanatory prose, remain subject to the staged comment rule; there is no source-language or repository exemption.
 

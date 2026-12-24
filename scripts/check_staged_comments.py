@@ -11,7 +11,7 @@ from packaging.licenses import InvalidLicenseExpression, canonicalize_license_ex
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from pygments.lexer import ExtendedRegexLexer, LexerContext
-from pygments.lexers import get_lexer_by_name, get_lexer_for_filename, guess_lexer
+from pygments.lexers import find_lexer_class_for_filename, get_lexer_by_name, get_lexer_for_filename, guess_lexer
 from pygments.lexers.haskell import HaskellLexer
 from pygments.lexers.lean import Lean4Lexer
 from pygments.lexers.python import PythonLexer
@@ -309,17 +309,36 @@ def cython_build_directive(source: str, offset: int, value: str) -> bool:
     )
 
 
+def comment_rule(path: Path) -> tuple[bool, bool, str, type | None]:
+    """The parts of a path that select which of its comments the check refuses."""
+    exempt = path.parent == SEMGREP_RULE_FIXTURES or path.as_posix() in SPECKIT_1_4_4_ASSETS
+    return exempt, path.name.lower() == "justfile", path.suffix, find_lexer_class_for_filename(path.name)
+
+
+def only_moved() -> set[bytes]:
+    """Staged paths whose exact content moved from a removed path that has the same comment rule."""
+    records = subprocess.check_output(
+        ["git", "diff", "--cached", "--name-status", "--find-renames=100%", "--diff-filter=R", "-z"]
+    ).split(b"\0")
+    return {
+        new
+        for old, new in zip(records[1::3], records[2::3])
+        if comment_rule(Path(os.fsdecode(old))) == comment_rule(Path(os.fsdecode(new)))
+    }
+
+
 def main() -> int:
     records = subprocess.check_output(
         ["git", "diff", "--cached", "--raw", "--no-abbrev", "--no-renames", "--diff-filter=AMT", "-z"]
     ).split(b"\0")
     heads = merge_heads()
+    moved = only_moved()
     failed = False
     for header, raw_path in zip(records[::2], records[1::2]):
         old_mode, mode, old_blob, blob, _ = header.split()
         if not mode.startswith(b"100"):
             continue
-        if any(blob_in(head, raw_path) == blob for head in heads):
+        if raw_path in moved or any(blob_in(head, raw_path) == blob for head in heads):
             continue
         path = Path(os.fsdecode(raw_path))
         if path.parent == SEMGREP_RULE_FIXTURES or path.suffix.lower() in {".md", ".markdown", ".bib"}:
