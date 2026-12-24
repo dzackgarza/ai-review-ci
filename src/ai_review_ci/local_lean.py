@@ -61,9 +61,10 @@ class Build:
     queued: int = 0
 
 
-def git(root: Path, *arguments: str, index: Path | None = None) -> str:
+def git(root: Path, *arguments: str, index: Path | None = None, stdin: str | None = None) -> str:
     environment = {**os.environ, "GIT_INDEX_FILE": str(index)} if index else None
-    return os.fsdecode(subprocess.run(["git", *arguments], cwd=root, env=environment, stdout=subprocess.PIPE, check=True).stdout)
+    given = None if stdin is None else os.fsencode(stdin)
+    return os.fsdecode(subprocess.run(["git", *arguments], cwd=root, env=environment, input=given, stdout=subprocess.PIPE, check=True).stdout)
 
 
 def names(output: str) -> list[str]:
@@ -398,7 +399,9 @@ def snapshot(root: Path, version: str) -> Iterator[Path]:
     """The files of one version with links to the build outputs of the worktree.
 
     Lake replaces every output that it rebuilds except traces and setup files, which it
-    rewrites in place, so the snapshot has its own copies of those.
+    rewrites in place, so the snapshot has its own copies of those. The files that a sparse
+    worktree leaves out stay out of the snapshot too, because their place on the disk is
+    what the owner of the worktree saved.
     """
     store = Path(os.path.normpath(root / git(root, "rev-parse", "--git-path", "ai-review-ci").strip()))
     store.mkdir(parents=True, exist_ok=True)
@@ -409,7 +412,9 @@ def snapshot(root: Path, version: str) -> Iterator[Path]:
         if version != "index":
             index = tree.with_name("index")
             git(root, "read-tree", version, index=index)
-        git(root, "checkout-index", "--all", f"--prefix={tree}/", index=index)
+        skipped = {line[2:] for line in names(git(root, "ls-files", "-t", "-z")) if line.startswith("S ")}
+        wanted = [path for path in names(git(root, "ls-files", "-z", index=index)) if path not in skipped]
+        git(root, "checkout-index", "-z", "--stdin", f"--prefix={tree}/", index=index, stdin="".join(f"{path}\0" for path in wanted))
         for configuration in [*tree.glob("**/lakefile.lean"), *tree.glob("**/lakefile.toml")]:
             target = configuration.parent
             source = root / target.relative_to(tree)
