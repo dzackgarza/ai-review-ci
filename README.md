@@ -183,8 +183,7 @@ ai-test-focus --runner bun --file tests/parser.test.ts --case 'rejects an invali
 Install the command once from the existing shared checkout with `uv tool install --editable /path/to/ai-review-ci`, or run the identical implementation with `python3 /path/to/ai-review-ci/scripts/test-focus.py`. The root `just test-file FILE [CASE]` recipe uses that implementation for this repository.
 Consumer recipes should forward their file and optional exact case.
 
-Bun names are escaped and anchored; pytest uses a literal node suffix.
-Mocha, Vitest and Playwright use the same literal file and anchored full-name selection.
+Bun, Mocha, Vitest and Playwright match a literal test title, with as many of its group titles before it as you give; pytest uses a literal node suffix.
 Mocha accepts a prepared `--launcher`, `--require MODULE` and `--node-import MODULE` so existing project setup stays at its owner.
 Vitest and Playwright run one worker; Playwright disables retries and retains browser traces.
 All adapters use prepared dependencies, preserve the invoking package directory, and never install packages or build application artifacts.
