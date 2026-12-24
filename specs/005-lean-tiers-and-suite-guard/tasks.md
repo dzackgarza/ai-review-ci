@@ -21,7 +21,7 @@ Budget: 3h
     description = "Measure the Lean commit and push tiers and set the push budget. Role: integration. Agent: frontier. Proves: a one-line Lean change gets a real answer from both tiers. Full text: [records/v1.1.md](records/v1.1.md), section T003."
     acceptance = "```console\n$ just test-file tests/test_measure_lean_tiers.py\n...\n$ just measure-lean-tiers tests/fixtures/mathlib-project; echo $?\ncommit tier: 3 runs, median <s> s; push tier: 3 runs, median <s> s; push budget by the rule: <n> s\n0\n$ grep mathlib-project records/tier-timing.tsv | cut -f7 | sort -u\nresult\n```\nThe numbers are those of the measured host. `git status --short tests/fixtures/mathlib-project` prints nothing after the measurement."
 
-### Unit 1a: T011
+### Unit 2: T011
 Paths: scripts/measure_lean_tiers.py, tests/test_measure_lean_tiers.py, tests/test_local_feedback.py, records/tier-timing.tsv, specs/005-lean-tiers-and-suite-guard/debt.md, specs/005-lean-tiers-and-suite-guard/records/v1.1.md, specs/005-lean-tiers-and-suite-guard/tasks.md
 Focused preparation: just _prepare-mathlib-fixture
 Budget: 1h
@@ -31,10 +31,10 @@ Budget: 1h
     requirements = ["FR-001", "FR-003"]
     evidence = {"pending": "Output of the acceptance commands at the commit of this task."}
     goals = []
-    description = "Correct T003 after its contribution review. Role: integration. Agent: frontier. Proves: the timing script uses the repository's import graph and reports its own failures, and the elapsed time of a No result line is that of the test file that stopped. Full text: [records/v1.1.md](records/v1.1.md), section T011."
+    description = "Correct T003 after its contribution review. Role: correction. Agent: frontier. Proves: the timing script uses the repository's import graph and reports its own failures, and the elapsed time of a No result line is that of the test file that stopped. Full text: [records/v1.1.md](records/v1.1.md), section T011."
     acceptance = "```console\n$ just test-file tests/test_measure_lean_tiers.py\n...\n$ just test-file tests/test_local_feedback.py\n...\n$ just measure-lean-tiers tests/fixtures/mathlib-project; echo $?\ncommit tier: 3 runs, median <s> s; push tier: 3 runs, median <s> s; push budget by the rule: <n> s\n0\n```\nThe numbers are those of the measured host."
 
-### Unit 2: T009
+### Unit 3: T009
 Paths: src/ai_review_ci/local_lean.py, justfile, justfiles/lean.just, pyproject.toml, tests/test_local_lean.py, tests/test_declaration_lint.py, records/tier-timing.tsv, README.md, specs/005-lean-tiers-and-suite-guard/tasks.md
 Focused preparation: just _prepare-mathlib-fixture
 Budget: 2h
@@ -52,7 +52,7 @@ Deliverable: A reusable workflow that fails when a sealed test changes, and an h
 Inspect: python3 scripts/watch.py all --dry-run prints one line for each check; the run list of the workflow watch shows an hourly run. A person can judge from the lines whether a way to weaken a sealed test is missing
 Acceptance: just _accept-005-v1-1b
 
-### Unit 3: T004
+### Unit 4: T004
 Paths: scripts/append_only.py, .github/workflows/suite-guard.yml, src/ai_review_ci/doctor.py, pyproject.toml, tests/test_append_only.py, tests/test_doctor.py, README.md, specs/005-lean-tiers-and-suite-guard/tasks.md
 Budget: 3h
 - [ ] T004 id = "T004"
@@ -64,7 +64,7 @@ Budget: 3h
     description = "Add the append-only check and the reusable suite guard. Role: integration. Agent: frontier. Proves: an edited or deleted sealed test is reported even when the local hooks were skipped. Full text: [records/v1.1.md](records/v1.1.md), section T004."
     acceptance = "```console\n$ just test-file tests/test_append_only.py\n...\n8 passed in ...\n$ just test-file tests/test_doctor.py\n...\n```\nBoth commands exit 0."
 
-### Unit 4: T005
+### Unit 5: T005
 Paths: scripts/watch.py, .github/workflows/watch.yml, pins/*, tests/test_watch.py, justfile, README.md, specs/005-lean-tiers-and-suite-guard/tasks.md
 Budget: 4h
 - [ ] T005 id = "T005"
@@ -81,7 +81,7 @@ Deliverable: Local Lean tiers that check the importing files that see a change, 
 Inspect: `just _accept-005-v1-2a` prints the output of a push in a repository with a nested package that locks it by git. It has one line that begins with `Not checked`. A person can judge from the line whether something was left out that should have been checked
 Acceptance: just _accept-005-v1-2a
 
-### Unit 5: T010
+### Unit 6: T010
 Paths: src/ai_review_ci/local_lean.py, justfile, tests/test_local_lean.py, README.md, specs/005-lean-tiers-and-suite-guard/tasks.md
 Focused preparation: just _prepare-test
 Budget: 2h
@@ -99,7 +99,7 @@ Deliverable: A pin for every workflow file of the four repositories, the new con
 Inspect: cut -f1,2 pins/workflows.tsv lists cas-dsl .github/workflows/ci.yml and cas-dsl .github/workflows/suite-guard.yml, and further cas-dsl AxiomAudit.lean, scripts/check_corpus.py, scripts/check_kernel_generic.py and scripts/run_corpus.py; the latest run of the workflow watch is green. A person can compare the list with the directories .github/workflows of the four repositories and see that no workflow file is missing
 Acceptance: just _watch-dry-run
 
-### Unit 6: T006
+### Unit 7: T006
 Paths: pins/workflows.tsv, pins/suites.tsv, README.md, specs/005-lean-tiers-and-suite-guard/tasks.md
 Budget: 1h
 - [ ] T006 id = "T006"
@@ -116,7 +116,7 @@ Deliverable: A pin for each program with which cas-dsl accepts its own work and 
 Inspect: cut -f1,2 pins/workflows.tsv lists cas-dsl scripts/accept.py, cas-dsl scripts/check_kernel_generic.py and ai spec-kit/workflows/roles.toml among other files; the latest run of the workflow watch is green. A person can compare the list with the programs that the recipe accept of cas-dsl runs and judge whether one is missing
 Acceptance: just _watch-dry-run
 
-### Unit 7: T007
+### Unit 8: T007
 Paths: pins/workflows.tsv, scripts/watch.py, tests/test_watch.py, README.md, specs/005-lean-tiers-and-suite-guard/tasks.md
 Budget: 1h
 - [ ] T007 id = "T007"
@@ -133,7 +133,7 @@ Deliverable: A pin for the program with which cas-dsl shows that its kernel and 
 Inspect: grep check_frozen pins/workflows.tsv prints one row; the latest run of the workflow watch is green. A person can open scripts/check_frozen.py of cas-dsl at main and judge whether it compares every kernel file
 Acceptance: just _watch-dry-run
 
-### Unit 8: T008
+### Unit 9: T008
 Paths: pins/workflows.tsv, specs/005-lean-tiers-and-suite-guard/tasks.md
 Budget: 0.5h
 - [ ] T008 id = "T008"
