@@ -61,3 +61,32 @@ def slop_candidate(**overrides: Any) -> JsonDict:
     }
     candidate.update(overrides)
     return candidate
+
+
+LEAN_PROJECT = {
+    ".gitignore": ".lake/\n",
+    "lakefile.toml": 'name = "demo"\ndefaultTargets = ["Demo"]\n[[lean_lib]]\nname = "Demo"\n',
+    "Demo.lean": "import Demo.Far\n",
+    "Demo/Base.lean": "def base (n : Nat) : Nat := n + 1\n",
+    "Demo/Near.lean": "import Demo.Base\n\ndef near : Nat := base 2\n",
+    "Demo/Far.lean": "import Demo.Near\n\ntheorem far : near = 3 := rfl\n",
+}
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Path:
+    """A Git repository with a built Lake library of three modules, each importing the one before."""
+    from tests.test_development_tiers import git
+    from tests.test_local_feedback import commit, gate, published, put
+    from tests.test_timing_history import require_command
+
+    require_command("lake")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    published(repo, LEAN_PROJECT)
+    status, output = gate(repo, ["lake", "build"])
+    assert status == 0, output
+    put(repo, {"lake-manifest.json": (repo / "lake-manifest.json").read_text()})
+    commit(repo, {})
+    git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    return repo

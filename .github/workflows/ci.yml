@@ -78,4 +78,4 @@ jobs:
         run: just -f ci/runner.just setup-infra
       - name: Check the Lean gates against real Lake projects
         timeout-minutes: 10
-        run: uv run --no-project --python 3.14 --with pytest==9.1.1 python -m pytest -q tests/test_local_lean.py -m lean_boundary
+        run: uv run --no-project --python 3.14 --with pytest==9.1.1 python -m pytest -q tests/test_local_lean*.py -m lean_boundary

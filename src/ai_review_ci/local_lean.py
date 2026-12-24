@@ -458,9 +458,7 @@ def introduced(findings: list[Finding], known: list[Finding], renamed: dict[str,
     return fresh
 
 
-def compare(
-    findings: list[Finding], root: Path, version: str, base: str | None, changed: dict[str, str | None], deadline: float
-) -> tuple[list[Finding], str]:
+def compare(findings: list[Finding], root: Path, version: str, base: str | None, changed: dict[str, str | None], deadline: float) -> tuple[list[Finding], str]:
     """The introduced findings, or all of them with the reason why the base gave no comparison."""
     new = {path for path, old in changed.items() if old is None}
     candidates = [item for item in findings if item.path not in new]
