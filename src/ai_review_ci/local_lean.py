@@ -187,8 +187,12 @@ def pinned_toolchain(package: Path) -> str:
     if (programs / "lake").is_file():
         return str(programs)
     found = shutil.which("lake")
-    if found and shutil.which("elan") is None:
-        version = subprocess.run([found, "--version"], capture_output=True, text=True, check=False).stdout
+    elan = shutil.which("elan")
+    if elan:
+        beside = Path(elan).with_name("lake")
+        found = str(beside) if beside.exists() and beside.resolve() == Path(elan).resolve() else None
+    if found:
+        version = subprocess.run([found, "--version"], capture_output=True, text=True, check=False, cwd=package).stdout
         if f"Lean version {toolchain.rpartition(':')[2].removeprefix('v')})" in version:
             return str(Path(found).parent)
     raise Unavailable(f"the pinned Lean toolchain is not installed; install it with: elan toolchain install {toolchain}")
