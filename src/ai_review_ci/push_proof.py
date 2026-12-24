@@ -25,6 +25,8 @@ DEFINITION = re.compile(r"(?:export\s+)?(?:async\s+)?(?:def|class|function\*?|co
 TITLED = re.compile(r"""(?P<indent>[ \t]*)(?:(?P<group>describe|suite|context)|test|it)\(\s*(?P<quote>["'`])(?P<title>(?:(?!(?P=quote))[^\\\n]|(?!\$\{)\$)+)(?P=quote)\s*,""")
 TEST_PATHS = ("test_*.py", "*/test_*.py", "*_test.py", "*.test.*", "*.spec.*")
 TEST_NAME = re.compile(r"(^test_.*\.py|_test\.py|\.(test|spec)\.[cm]?[jt]sx?)$")
+# The directory of `timing.PUBLISHED`. It is written here because the local gates import only the standard library, and `timing` needs OpenTelemetry.
+RECORDS = PurePosixPath("records/timing")
 
 PROSE = re.compile(r""""(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|(?:#|//).*|^[+-]?\s*/?\*.*""", re.MULTILINE)
 
@@ -58,7 +60,15 @@ def is_test(path: str) -> bool:
 
 
 def supports_tests(path: str) -> bool:
-    return is_test(path) or bool({"test", "tests", "__tests__"} & set(PurePosixPath(path).parts)) or path.endswith(".md")
+    """A file that a push of tests alone may carry: a test, a file of a test directory, Markdown, or a published timing record.
+
+    A workflow checkpoint publishes the timing records of its evidence cut with the commit (`timing.publish`).
+    A record reports runs and changes no behaviour, so it does not make a red reproduction more than tests.
+    Any other file of that directory can hold code, so it counts as an ordinary change.
+    """
+    file = PurePosixPath(path)
+    record = file.parent == RECORDS and file.suffix == ".jsonl"
+    return is_test(path) or bool({"test", "tests", "__tests__"} & set(file.parts)) or path.endswith(".md") or record
 
 
 def python_functions(source: str, tests: bool) -> Iterator[tuple[str, int, int]]:
