@@ -218,6 +218,7 @@ def test_push_runs_only_the_changed_cases_of_a_test_file(tmp_path: Path) -> None
         {"a server answers": "const port = 4;", "a server that stops closes": "`closes`,"},
     ),
     ("@fixture\ndef store():\n    return 1\n\nclass TestStore:\n    def test_opens(self, store):\n        assert store\n", {"TestStore::test_opens": "@fixture"}),
+    ("import unittest\n\n\nclass StoreTest(unittest.TestCase):\n    def test_opens(self):\n        self.assertTrue(1)\n", {"StoreTest::test_opens": "self.assertTrue(1)"}),
 ])
 def test_a_case_has_its_native_name_and_the_lines_that_it_reaches(source: str, cases: dict[str, str]) -> None:
     read = Contents.read("a.test.ts" if "const" in source else "test_a.py", source)
@@ -236,3 +237,15 @@ def test_push_runs_a_moved_or_repeated_test_line_once(tmp_path: Path) -> None:
     assert "Test passed: tests/test_all.py" in output
     assert "Test passed: tests/test_part_0.py" in output
     assert output.count("Not run: tests/test_part_") == 3, output
+
+
+def test_a_helper_method_of_a_test_class_belongs_to_the_cases_that_call_it() -> None:
+    source = (
+        "import unittest\n\n\nclass StoreTest(unittest.TestCase):\n"
+        "    def opened(self):\n        return len('helper line')\n\n"
+        "    def test_opens(self):\n        self.opened()\n\n"
+        "    def test_other(self):\n        assert True\n"
+    )
+    read = Contents.read("test_a.py", source)
+    assert "return len('helper line')" in read.lines["StoreTest::test_opens"]
+    assert "return len('helper line')" not in read.lines["StoreTest::test_other"]
