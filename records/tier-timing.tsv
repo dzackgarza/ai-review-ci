@@ -1,0 +1,13 @@
+date	project	revision	tier	run	seconds	result
+2026-12-24	mathlib-project	07fe60d	commit	1	3.7	result
+2026-12-24	mathlib-project	07fe60d	push	1	3.2	result
+2026-12-24	mathlib-project	07fe60d	commit	2	3.5	result
+2026-12-24	mathlib-project	07fe60d	push	2	2.9	result
+2026-12-24	mathlib-project	07fe60d	commit	3	3.7	result
+2026-12-24	mathlib-project	07fe60d	push	3	3.1	result
+2026-12-24	leaf-contracts	db9b717	commit	1	55.2	result
+2026-12-24	leaf-contracts	db9b717	push	1	86.4	result
+2026-12-24	leaf-contracts	db9b717	commit	1	55.8	result
+2026-12-24	leaf-contracts	db9b717	push	1	91.2	result
+2026-12-24	leaf-contracts	db9b717	commit	1	56.2	result
+2026-12-24	leaf-contracts	db9b717	push	1	85.8	result

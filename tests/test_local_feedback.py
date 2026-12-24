@@ -1,10 +1,13 @@
 """The local gates tell the agent about defects that the change introduces, within their budget."""
 
+import re
 import subprocess
 import time
 from pathlib import Path
 
 import pytest
+
+from ai_review_ci.local_feedback import NoResult, budget, ended, run
 
 from tests.test_development_tiers import LOCAL_COMMIT, LOCAL_PUSH, git
 
@@ -146,3 +149,24 @@ def test_push_refuses_a_test_that_does_not_finish_and_still_runs_the_next_test(t
     assert "No result: tests/test_slow.py" in output
     assert "Test passed: tests/test_unreached.py" in output
     assert "1 check(s) without a result" in output
+
+
+def test_a_budget_that_ends_names_the_elapsed_and_the_limit(tmp_path: Path) -> None:
+    git(tmp_path, "init", "-q")
+    put(tmp_path, {"total.py": "def total(items):\n    return sum(items)\n"})
+    result = subprocess.run(["env", "AI_REVIEW_CI_LOCAL_BUDGET=0", *LOCAL_COMMIT], cwd=tmp_path, capture_output=True, text=True)
+    output = result.stdout + result.stderr
+    assert result.returncode == 1, output
+    assert re.search(r"No result: .*: the time budget ended \(0\.0 s of 0 s\)", output), output
+
+
+def test_the_elapsed_time_is_that_of_the_step_that_stopped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AI_REVIEW_CI_LOCAL_BUDGET", "1")
+    deadline = budget()
+    time.sleep(0.5)
+    started = time.monotonic()
+    with pytest.raises(NoResult):
+        run(["sleep", "5"], tmp_path, deadline)
+    found = re.fullmatch(r"\((\d+\.\d) s of 1 s\)", ended(started))
+    assert found is not None
+    assert float(found.group(1)) < 0.8

@@ -67,8 +67,17 @@ class NoResult(Exception):
     """A check that did not finish within the budget; its arguments are the output that it gave in time."""
 
 
+def limit() -> float:
+    return float(os.environ.get("AI_REVIEW_CI_LOCAL_BUDGET", "60"))
+
+
 def budget() -> float:
-    return time.monotonic() + float(os.environ.get("AI_REVIEW_CI_LOCAL_BUDGET", "60"))
+    return time.monotonic() + limit()
+
+
+def ended(started: float) -> str:
+    """The time of the step that stopped, from its own start, and the budget, for a `No result` line."""
+    return f"({time.monotonic() - started:.1f} s of {limit():g} s)"
 
 
 def run(command: list[str], cwd: Path, deadline: float) -> tuple[int, str, str]:
@@ -182,10 +191,11 @@ def lint(changes: list[Change], read: Callable[[str, str], bytes | None], deadli
 
         def examine(linter: Linter) -> tuple[list[Finding], str]:
             name = " ".join(linter.command[:5])
+            started = time.monotonic()
             try:
                 status, output, error = run(linter.command, tree, deadline)
             except NoResult:
-                return [], f"No result: {name}: the time budget ended"
+                return [], f"No result: {name}: the time budget ended {ended(started)}"
             except OSError as failure:
                 return [], f"{name}: {failure}"
             findings = linter.read(output)
@@ -242,10 +252,11 @@ def test_changes(paths: list[str], root: Path, deadline: float) -> int:
     proof_only = all(supports_tests(path) for path in paths)
     failed = unfinished = 0
     for path in chosen:
+        started = time.monotonic()
         try:
             status, output, error = run(["just", "test-file", path], root, budget())
         except NoResult:
-            print(f"No result: {path}: the time budget ended", file=sys.stderr)
+            print(f"No result: {path}: the time budget ended {ended(started)}", file=sys.stderr)
             unfinished += 1
             continue
         if status == 0:

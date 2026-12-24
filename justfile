@@ -34,6 +34,22 @@ check: _normalize
 check-skill-links:
     uv run tool-artifacts/scripts/check_skill_links.py
 
+[doc("Time the Lean commit and push tiers of this checkout on a copy of a prepared Lake project; record each run and print the push budget.")]
+measure-lean-tiers dir:
+    python3 "{{repo}}/scripts/measure_lean_tiers.py" {{quote(dir)}}
+
+[doc("Prepare the Mathlib cache of the timing fixture; Lake reuses a cache that is already there.")]
+[private]
+_prepare-mathlib-fixture:
+    cd "{{repo}}/tests/fixtures/mathlib-project" && lake exe cache get
+
+[doc("Acceptance of milestone 005 v1.1a: the timing and line-form tests, then a measurement of the fixture project.")]
+[private]
+_accept-005-v1-1a:
+    just test-file tests/test_measure_lean_tiers.py
+    just test-file tests/test_local_feedback.py
+    just measure-lean-tiers tests/fixtures/mathlib-project
+
 [doc("Run one literal test file or exact case (pytest for .py, bun test for .ts) with a 60-second default budget.")]
 test-file file test_case="":
     @python3 "{{repo}}/scripts/test-focus.py" --runner {{if file =~ '\.ts$' { "bun" } else { "pytest" } }} --file {{quote(file)}} {{if test_case == "" { "" } else { "--case " + quote(test_case) }}}

@@ -12,7 +12,7 @@ Acceptance: just _accept-005-v1-1a
 Paths: scripts/measure_lean_tiers.py, justfile, justfiles/lean.just, src/ai_review_ci/local_feedback.py, tests/fixtures/mathlib-project/**, tests/test_measure_lean_tiers.py, tests/test_local_feedback.py, records/tier-timing.tsv, README.md, specs/005-lean-tiers-and-suite-guard/tasks.md
 Focused preparation: just _prepare-test
 Budget: 3h
-- [ ] T003 id = "T003"
+- [x] T003 id = "T003"
     order = 0
     prerequisites = ["dzackgarza/lean-cas-dsl-leaf-contracts#16:T020", "dzackgarza/ai#201:T008"]
     requirements = ["FR-001", "FR-002", "FR-003", "SC-001"]

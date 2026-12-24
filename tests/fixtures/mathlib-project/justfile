@@ -1,0 +1,7 @@
+[doc("Compile and lint the staged Lean files and their direct importers.")]
+test-commit:
+    just -f "$HOME/ai-review-ci/justfiles/lean.just" -d . test-commit
+
+[doc("Compile and lint the outgoing Lean files and all their importers.")]
+test-push:
+    just -f "$HOME/ai-review-ci/justfiles/lean.just" -d . test-push
