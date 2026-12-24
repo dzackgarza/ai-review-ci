@@ -21,6 +21,7 @@ run_qc() {
     refs=$(mktemp)
     trap 'rm -f -- "$refs"' EXIT
     cat > "$refs"
+    python3 "$qc_hook_repo/scripts/repo-sweep.py" "$qc_repo_root"
     qc_push_url="${2:-}"
     docs_only=no
     if python3 "$qc_hook_repo/scripts/check_docs_only.py" "$refs"; then

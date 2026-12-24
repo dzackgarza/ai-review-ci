@@ -178,12 +178,11 @@ Any repository containing a `Cargo.toml` must invoke `ai-review-ci rust-sweep --
 (or `just -f ~/ai-review-ci/justfiles/rust.just -d . _rust-sweep` / `_rust-build`) from every
 Rust build recipe; `doctor`, `doctor-preflight`, `check-justfile`, and CI's `rust-build-cleanup`
 check fail if any Rust build recipe omits it.
-Every push runs `ai-review-ci repo-sweep` inside `local-check --scope push`, so a
-repository needs no cleanup recipe of its own. It removes Git-ignored entries of
-scratch, cache and build output directories (the list is `src/ai_review_ci/repo_sweep.py`)
-that have not changed for seven days; in `dist`, `build`, `release` and `_site` only
-when a newer build sits beside them. A repository whose `test-push` does not reach
-`local-check --scope push` calls `ai-review-ci repo-sweep` in that recipe.
+The global pre-push hook runs the repository sweep on every push, before any
+exemption or gate, so a repository needs no cleanup recipe of its own. It removes
+Git-ignored entries of scratch, cache and build output directories (the list is
+`src/ai_review_ci/repo_sweep.py`) that have not changed for seven days; in `dist`,
+`build`, `release` and `_site` only when a newer build sits beside them.
 Language-specific checks stay in the appropriate profile; shared checks must not
 require unrelated languages. A required tool, test set or report being absent is
 an actual failed check, not a reason to return success.

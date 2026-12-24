@@ -1,15 +1,26 @@
-"""A push removes stale, Git-ignored scratch, cache and build output, and nothing else."""
+"""Every push removes stale, Git-ignored scratch, cache and build output, and nothing else."""
 
 import os
+import subprocess
 import time
 from pathlib import Path
 
-from tests.test_development_tiers import LOCAL_PUSH, git
-from tests.test_local_feedback import gate, published
+from tests.test_development_tiers import git
+from tests.test_hooks import git_test_env, hook_command, hook_source_repo
+from tests.test_local_feedback import published
 
 OLD = time.time() - 30 * 86400
 
 IGNORED = ".tmp/\ntmp/\n__pycache__/\ndist/\nbuild/\n.mypy_cache/\n.venv/\nnode_modules/\nnotes/\n.cache/\n*.egg-info/\n"
+
+
+def push(hook_source_repo: Path, repo: Path) -> tuple[int, str]:
+    git(repo, "remote", "add", "origin", f"https://github.com/dzackgarza/{repo.name}.git")
+    git(repo, "config", "--local", "ai-review-ci.upstream-owner", "thirdparty")
+    result = subprocess.run(
+        hook_command(hook_source_repo / "repo-hooks" / "pre-push", repo), cwd=repo, env=git_test_env(), input="", text=True, capture_output=True, check=False
+    )
+    return result.returncode, result.stdout + result.stderr
 
 
 def place(repo: Path, name: str, *, old: bool) -> Path:
@@ -22,8 +33,10 @@ def place(repo: Path, name: str, *, old: bool) -> Path:
     return path
 
 
-def test_push_removes_stale_ignored_scratch_cache_and_build_output(tmp_path: Path) -> None:
-    published(tmp_path, {".gitignore": IGNORED, "pkg/m.py": "VALUE = 1\n"})
+def test_push_removes_stale_ignored_scratch_cache_and_build_output(hook_source_repo: Path, tmp_path: Path) -> None:
+    repo = tmp_path / "downstream"
+    repo.mkdir()
+    published(repo, {".gitignore": IGNORED, "pkg/m.py": "VALUE = 1\n"})
     stale = [
         ".tmp/run-1/out.log",
         "tmp/scratch.txt",
@@ -48,41 +61,45 @@ def test_push_removes_stale_ignored_scratch_cache_and_build_output(tmp_path: Pat
         "scratch/unignored.txt",
     ]
     for name in stale + kept_old:
-        place(tmp_path, name, old=True)
+        place(repo, name, old=True)
     for name in fresh:
-        place(tmp_path, name, old=False)
+        place(repo, name, old=False)
 
-    status, output = gate(tmp_path, LOCAL_PUSH)
+    status, output = push(hook_source_repo, repo)
 
     assert status == 0, output
     assert "repo-sweep: removed=6" in output, output
-    assert [name for name in stale if (tmp_path / name).exists()] == []
-    assert [name for name in fresh + kept_old if not (tmp_path / name).exists()] == []
-    assert (tmp_path / "pkg/m.py").exists()
+    assert [name for name in stale if (repo / name).exists()] == []
+    assert [name for name in fresh + kept_old if not (repo / name).exists()] == []
+    assert (repo / "pkg/m.py").exists()
 
 
-def test_push_removes_a_superseded_build_and_keeps_tracked_files_beside_it(tmp_path: Path) -> None:
-    published(tmp_path, {".gitignore": "build/*\n!build/keep.txt\n", "build/keep.txt": "x"})
-    os.utime(tmp_path / "build/keep.txt", (OLD, OLD))
-    place(tmp_path, "build/stale.o", old=True)
-    place(tmp_path, "build/new.o", old=False)
+def test_push_removes_a_superseded_build_and_keeps_tracked_files_beside_it(hook_source_repo: Path, tmp_path: Path) -> None:
+    repo = tmp_path / "downstream"
+    repo.mkdir()
+    published(repo, {".gitignore": "build/*\n!build/keep.txt\n", "build/keep.txt": "x"})
+    os.utime(repo / "build/keep.txt", (OLD, OLD))
+    place(repo, "build/stale.o", old=True)
+    place(repo, "build/new.o", old=False)
 
-    status, output = gate(tmp_path, LOCAL_PUSH)
+    status, output = push(hook_source_repo, repo)
 
     assert status == 0, output
-    assert (tmp_path / "build/keep.txt").exists()
-    assert (tmp_path / "build/new.o").exists()
-    assert not (tmp_path / "build/stale.o").exists()
+    assert (repo / "build/keep.txt").exists()
+    assert (repo / "build/new.o").exists()
+    assert not (repo / "build/stale.o").exists()
 
 
-def test_push_keeps_the_latest_build_when_no_newer_build_replaced_it(tmp_path: Path) -> None:
-    published(tmp_path, {".gitignore": "dist/\n", "app.py": "VALUE = 1\n"})
-    place(tmp_path, "dist/index.html", old=True)
-    place(tmp_path, "dist/assets/app.js", old=True)
+def test_push_keeps_the_latest_build_when_no_newer_build_replaced_it(hook_source_repo: Path, tmp_path: Path) -> None:
+    repo = tmp_path / "downstream"
+    repo.mkdir()
+    published(repo, {".gitignore": "dist/\n", "app.py": "VALUE = 1\n"})
+    place(repo, "dist/index.html", old=True)
+    place(repo, "dist/assets/app.js", old=True)
 
-    status, output = gate(tmp_path, LOCAL_PUSH)
+    status, output = push(hook_source_repo, repo)
 
     assert status == 0, output
     assert "repo-sweep: removed=0" in output, output
-    assert (tmp_path / "dist/index.html").exists()
-    assert (tmp_path / "dist/assets/app.js").exists()
+    assert (repo / "dist/index.html").exists()
+    assert (repo / "dist/assets/app.js").exists()

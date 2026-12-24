@@ -61,7 +61,7 @@ A red proof test may carry `@pytest.mark.xfail(reason="... #N", strict=True)` wh
 - **FR-003** Hook tiers MUST keep the scopes of constitution R5.
 - **FR-004** A gate recipe rename or scaffold change MUST be rolled out to every governed default branch before global hooks call it (constitution R2).
 - **FR-005** The source-file-length gate MUST warn at 500 and fail above 700 lines of source code, with the central recipe owning language selection (CONTRIBUTING *Source file length*).
-- **FR-006** The push gate MUST remove stale scratch, cache and build output that Git ignores in the caller repository (`ai-review-ci repo-sweep`, run by `local-check --scope push`). It MUST NOT touch tracked files, unignored files, dependency trees (`.venv`, `node_modules` other than `node_modules/.cache`) or the latest build in a build output directory.
+- **FR-006** Every push MUST remove stale scratch, cache and build output that Git ignores in the caller repository (`ai-review-ci repo-sweep`, run by the global pre-push hook before any exemption or gate). It MUST NOT touch tracked files, unignored files, dependency trees (`.venv`, `node_modules` other than `node_modules/.cache`) or the latest build in a build output directory.
 
 ## Key Entities
 

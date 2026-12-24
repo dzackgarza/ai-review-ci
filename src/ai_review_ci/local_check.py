@@ -20,7 +20,7 @@ from functools import cache
 from pathlib import Path
 from typing import Literal
 
-from ai_review_ci import local_feedback, local_lean, repo_sweep
+from ai_review_ci import local_feedback, local_lean
 from ai_review_ci.local_feedback import Change
 
 SYNTAX_SUFFIXES = (".py", ".pyi", ".json", ".toml", ".sage")
@@ -213,8 +213,6 @@ def parse(path, content):
 def local_check(*, scope: Literal["staged", "push"]) -> None:
 	"""Check the Git candidate within the time budget and explicitly report unexamined files."""
 	deadline = local_feedback.budget()
-	if scope == "push":
-		repo_sweep.report(repo_sweep.sweep_repository(Path(git("rev-parse", "--show-toplevel").decode().strip())))
 	try:
 		if scope == "staged":
 			ranges = [("index", commit_oid("HEAD"))]
