@@ -81,7 +81,7 @@ Budget: 2h
     evidence = {"pending": "Output of the acceptance commands at the commit of this task."}
     goals = []
     description = "Run the declaration linters on the changed modules. Role: integration. Agent: frontier. Proves: a declaration with a known fault does not reach a later task. Full text: [records/v1.2.md](records/v1.2.md), section T009."
-    acceptance = "```console\n$ just test-file tests/test_declaration_lint.py; echo $?\n...\n0\n$ just test-marked \"lean_boundary or mathlib_boundary\" tests/test_local_lean.py tests/test_declaration_lint.py; echo $?\n...\n0\n$ just measure-lean-tiers tests/fixtures/mathlib-project; echo $?\n3 runs: commit tier median <s> s, push tier median <s> s; push budget <n> s\n0\n```\nThe median of the commit tier is below 60 seconds."
+    acceptance = "```console\n$ just test-file tests/test_declaration_lint.py; echo $?\n...\n0\n$ just _test-marked \"lean_boundary or mathlib_boundary\" tests/test_local_lean.py tests/test_declaration_lint.py; echo $?\n...\n0\n$ just measure-lean-tiers tests/fixtures/mathlib-project; echo $?\n3 runs: commit tier median <s> s, push tier median <s> s; push budget <n> s\n0\n```\nThe median of the commit tier is below 60 seconds."
 
 ## Milestone v1.1b: Changes of a sealed suite and of its guards are reported
 Deliverable: A reusable workflow that fails when a sealed test changes, and an hourly watch that reports a changed guard, ruleset, suite tag or role violation in the four repositories.
