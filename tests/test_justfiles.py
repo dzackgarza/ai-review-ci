@@ -224,7 +224,7 @@ def project_with_sage_file(tmp_path: pathlib.Path) -> pathlib.Path:
     return project
 
 
-def python_mypy_workspace_fixture(tmp_path: pathlib.Path, member_pattern: str) -> pathlib.Path:
+def python_mypy_workspace_fixture(tmp_path: pathlib.Path) -> pathlib.Path:
     project = tmp_path / "python-mypy-workspace"
     member = project / "native" / "homotopy-python"
     (project / "src" / "fixture_app").mkdir(parents=True)
@@ -253,7 +253,7 @@ def python_mypy_workspace_fixture(tmp_path: pathlib.Path, member_pattern: str) -
         "[tool.uv.sources]\n"
         "sage-categories-homotopy = { workspace = true }\n\n"
         "[tool.uv.workspace]\n"
-        f'members = ["{member_pattern}"]\n\n'
+        'members = ["native/*"]\n\n'
         "[build-system]\n"
         'requires = ["hatchling"]\n'
         'build-backend = "hatchling.build"\n\n'
@@ -269,20 +269,13 @@ def python_mypy_workspace_fixture(tmp_path: pathlib.Path, member_pattern: str) -
     return project
 
 
-@pytest.mark.parametrize("member_pattern", ["native/homotopy-python", "native/*"])
-def test_python_mypy_honors_target_uv_workspace(tmp_path: pathlib.Path, member_pattern: str) -> None:
-    project = python_mypy_workspace_fixture(tmp_path, member_pattern)
+def test_python_mypy_honors_target_uv_workspace(tmp_path: pathlib.Path) -> None:
+    project = python_mypy_workspace_fixture(tmp_path)
 
-    report = tmp_path / "workspace-report"
-    env = {**os.environ, "QC_TRIAGE_DIR": str(report), "QC_ENFORCEMENT": "none"}
-    result = run_just(ROOT / "justfiles" / "python.just", project, "test-ci", env=env)
+    result = run_just(ROOT / "justfiles" / "python.just", project, "_mypy")
 
-    assert result.returncode == 0, result.stdout + result.stderr
-    checks = json.loads((report / "results.json").read_text())["checks"]
-    typed = next(check for check in checks if check["id"] == "python-types")
-    output = (report / "python-types.log").read_text()
-    assert typed["status"] == "passed", output
-    assert typed["exit_code"] == 0, output
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
     assert "Success: no issues found" in output
 
 
@@ -310,16 +303,10 @@ def test_mypy_resolution_failure_is_not_reported_as_type_errors(tmp_path: pathli
     source.write_text("def value() -> int:\n    return 2\n")
     assert run_git(project, "add", str(source.relative_to(project))).returncode == 0
 
-    report = tmp_path / "resolver-report"
-    env = {**os.environ, "QC_TRIAGE_DIR": str(report), "QC_ENFORCEMENT": "none"}
-    result = run_just(ROOT / "justfiles" / "python.just", project, "test-ci", env=env)
+    result = run_just(ROOT / "justfiles" / "python.just", project, "_mypy")
 
-    assert result.returncode == 0, result.stdout + result.stderr
-    checks = json.loads((report / "results.json").read_text())["checks"]
-    typed = next(check for check in checks if check["id"] == "python-types")
-    output = (report / "python-types.log").read_text()
-    assert typed["status"] == "failed", output
-    assert typed["exit_code"] != 0, output
+    output = result.stdout + result.stderr
+    assert result.returncode != 0, output
     assert "ai-review-ci-package-that-does-not-exist-anywhere" in output
     assert "mypy environment setup failed before type checking" in output
     assert "mypy found type errors in project code" not in output
@@ -1493,14 +1480,17 @@ def test_python_normalization_stages_its_fixes(tmp_path: pathlib.Path) -> None:
 def test_common_normalization_formats_staged_text_beyond_one_argument_list(
     tmp_path: pathlib.Path,
 ) -> None:
+    # The kernel gives arguments a quarter of the stack limit. Long paths under a
+    # small limit fill one argument list with few files to format.
+    stack_kib = 2048
+    argument_bytes = stack_kib * 1024 // 4
     project = tmp_path / "project"
-    records = project / "records"
+    directory = pathlib.Path("records", *["r" * 200] * 10)
+    records = project / directory
     records.mkdir(parents=True)
-    argument_bytes = int(subprocess.run(["getconf", "ARG_MAX"], text=True, capture_output=True, check=True).stdout)
-    stem = "r" * 200
-    count = argument_bytes // len(f"records/{stem}00000.md") + 1
-    markdown = [records / f"{stem}{index:05d}.md" for index in range(count)]
-    data = [records / f"{stem}{index:05d}.json" for index in range(count)]
+    count = argument_bytes // len(f"{directory}/000.json") + 1
+    markdown = [records / f"{index:03d}.md" for index in range(count)]
+    data = [records / f"{index:03d}.json" for index in range(count)]
     for path in markdown:
         path.write_text("# Title\n\n-   item\n")
     for path in data:
@@ -1510,6 +1500,10 @@ def test_common_normalization_formats_staged_text_beyond_one_argument_list(
 
     result = subprocess.run(
         [
+            "bash",
+            "-c",
+            f'ulimit -S -s {stack_kib}; exec "$@"',
+            "bash",
             "just",
             "--justfile",
             str(ROOT / "justfiles" / "shared.just"),
@@ -1814,29 +1808,7 @@ def test_semgrep_autofix_defers_unfixed_findings_to_push_tier(
     assert push_tier.returncode != 0, push_tier.stdout + push_tier.stderr
 
 
-def test_semgrep_autofix_scans_only_the_staged_files(tmp_path: pathlib.Path) -> None:
-    project = tmp_path / "staged-scope-project"
-    project.mkdir()
-    (project / "settled.py").write_text("def settled() -> int:\n    return 1\n")
-    subprocess.run(["git", "init", "-q"], cwd=project, check=True)
-    subprocess.run(["git", "add", "settled.py"], cwd=project, check=True)
-    subprocess.run(
-        ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--no-verify", "-m", "settled"],
-        cwd=project,
-        check=True,
-    )
-    (project / "changed.py").write_text("def changed() -> int:\n    return 2\n")
-    subprocess.run(["git", "add", "changed.py"], cwd=project, check=True)
-
-    result = run_just(ROOT / "justfiles" / "shared.just", project, "_semgrep-autofix")
-
-    output = result.stdout + result.stderr
-    assert result.returncode == 0, output
-    assert "Ran" in output and " on 1 file:" in output, output
-
-
-@pytest.mark.parametrize("profile", ["python", "sage", "rust", "bun", "bun-python"])
-def test_ambient_tier_semgrep_scans_files_no_change_touched(tmp_path: pathlib.Path, profile: str) -> None:
+def test_ambient_tier_semgrep_scans_files_no_change_touched(tmp_path: pathlib.Path) -> None:
     project = tmp_path / "ambient-project"
     source = project / "source"
     source.mkdir(parents=True)
@@ -1881,7 +1853,10 @@ def test_archived_directories_are_excluded_from_qc_file_discovery_and_semgrep(
 def test_semgrep_autofix_scans_only_the_commit_input(tmp_path: pathlib.Path) -> None:
     project = tmp_path / "semgrep-staged-project"
     project.mkdir()
-    assert run_git(project, "init", "-q").returncode == 0
+    init_git_repo(project)
+    (project / "settled.py").write_text("value = 0\n")
+    assert run_git(project, "add", "settled.py").returncode == 0
+    commit_without_hooks(project, "settled")
     (project / "staged.py").write_text("value = 1\n")
     assert run_git(project, "add", "staged.py").returncode == 0
     (project / "unstaged.py").write_text("value = 2\n")

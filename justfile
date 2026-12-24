@@ -29,6 +29,11 @@ check: _normalize
     sh -n repo-hooks/lfs-hooks.sh
     sh -n repo-hooks/lfs-post-hook
 
+[doc("Compile the tool of the file-length recipe, whose tests compiled it in two CI jobs of every push.")]
+[private]
+_ci-linecheck:
+    @"{{repo}}/tool-artifacts/scripts/linecheck-bin.sh"
+
 [doc("Check that skill markdown links are checkout-relative and resolvable.")]
 [private]
 check-skill-links:

@@ -15,7 +15,10 @@ jobs:
       tier: test-ci
       profile: python
       enforcement: correctness
-      parts: '["checks", "tests-1-of-5", "tests-2-of-5", "tests-3-of-5", "tests-4-of-5", "tests-5-of-5"]'
+      setup_recipe: _ci-linecheck
+      setup_cache_paths: ~/.cache/ai-review-ci
+      setup_cache_key_files: tool-artifacts/scripts/linecheck-bin.sh
+      parts: '["checks", "tests-1-of-2", "tests-2-of-2"]'
   opencode-boundary:
     runs-on: ubuntu-latest
     permissions:
