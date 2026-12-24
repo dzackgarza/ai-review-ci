@@ -8,8 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from ai_review_ci.push_proof import RECORDS, Contents
-from ai_review_ci.timing import PUBLISHED
+from ai_review_ci.push_proof import Contents
 from tests.test_development_tiers import LOCAL_COMMIT, LOCAL_PUSH, git
 
 IDENTITY = ("-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "core.hooksPath=/dev/null")
@@ -138,7 +137,7 @@ def test_push_publishes_a_failing_test_that_comes_before_its_fix(tmp_path: Path,
     assert "This push changes only tests" in output
 
 
-@pytest.mark.parametrize("name", ["records/timing/collect.py", "records/timing/old/20261224T000000Z-0.jsonl", "docs/records/timing/20261224T000000Z-0.jsonl"])
+@pytest.mark.parametrize("name", ["records/timing/collect.py", "docs/records/timing/20261224T000000Z-0.jsonl"])
 def test_push_refuses_a_failing_test_with_a_file_that_is_not_a_published_timing_record(tmp_path: Path, name: str) -> None:
     published(tmp_path, {"justfile": TEST_FILE_RECIPE})
     commit(tmp_path, {"tests/test_bug.py": "raise SystemExit('the defect')\n", name: "VALUE = 1\n"})
@@ -146,10 +145,6 @@ def test_push_refuses_a_failing_test_with_a_file_that_is_not_a_published_timing_
     assert status == 1, output
     assert "the defect" in output
     assert "This push changes only tests" not in output
-
-
-def test_the_gate_names_the_directory_that_timing_publishes_into() -> None:
-    assert Path(RECORDS) == PUBLISHED
 
 
 def test_push_refuses_a_test_that_does_not_finish_and_names_the_test_that_it_did_not_start(tmp_path: Path) -> None:

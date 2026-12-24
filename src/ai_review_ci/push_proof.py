@@ -25,7 +25,7 @@ DEFINITION = re.compile(r"(?:export\s+)?(?:async\s+)?(?:def|class|function\*?|co
 TITLED = re.compile(r"""(?P<indent>[ \t]*)(?:(?P<group>describe|suite|context)|test|it)\(\s*(?P<quote>["'`])(?P<title>(?:(?!(?P=quote))[^\\\n]|(?!\$\{)\$)+)(?P=quote)\s*,""")
 TEST_PATHS = ("test_*.py", "*/test_*.py", "*_test.py", "*.test.*", "*.spec.*")
 TEST_NAME = re.compile(r"(^test_.*\.py|_test\.py|\.(test|spec)\.[cm]?[jt]sx?)$")
-# The directory of `timing.PUBLISHED`. It is written here because the local gates import only the standard library, and `timing` needs OpenTelemetry.
+# `timing.PUBLISHED` reads this constant; the local gates import only the standard library, so they cannot read it from `timing`, which needs OpenTelemetry.
 RECORDS = PurePosixPath("records/timing")
 
 PROSE = re.compile(r""""(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|(?:#|//).*|^[+-]?\s*/?\*.*""", re.MULTILINE)
@@ -67,7 +67,7 @@ def supports_tests(path: str) -> bool:
     Any other file of that directory can hold code, so it counts as an ordinary change.
     """
     file = PurePosixPath(path)
-    record = file.parent == RECORDS and file.suffix == ".jsonl"
+    record = RECORDS in file.parents and file.suffix == ".jsonl"
     return is_test(path) or bool({"test", "tests", "__tests__"} & set(file.parts)) or path.endswith(".md") or record
 
 

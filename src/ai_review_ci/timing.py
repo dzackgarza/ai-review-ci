@@ -50,10 +50,12 @@ from opentelemetry.sdk.trace import ReadableSpan, Span, SpanProcessor, TracerPro
 from opentelemetry.sdk.trace.sampling import ALWAYS_ON
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
+from ai_review_ci import push_proof
+
 SCHEMA = 2
 RUN_ENV = "AI_REVIEW_CI_TIMING_RUN"
 PENDING = Path("ai-review-ci/timing/pending")
-PUBLISHED = Path("records/timing")
+PUBLISHED = Path(push_proof.RECORDS)
 LEGACY_STORES = (Path(".ai-review-ci/python/pytest-history"), Path(".ai-review-ci/sage/pytest-history"))
 SELECTED_ENVIRONMENT = (
     "PATH",
