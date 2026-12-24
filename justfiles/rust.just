@@ -100,9 +100,17 @@ _normalize:
 		fi
 	done
 
+# The sweep bounds the disk that a workstation's target directories take. A
+# GitHub runner is discarded after its job, and rust-cache prunes `target` when
+# it saves it. There the size cap would delete the oldest units, which are the
+# compiled dependencies that the cache is for.
 _rust-sweep:
 	#!/usr/bin/env bash
 	set -euo pipefail
+	if [ "${GITHUB_ACTIONS:-}" = true ]; then
+		echo "rust-sweep: not run on a GitHub runner; rust-cache prunes the target directory."
+		exit 0
+	fi
 	uv run --project {{infra}} ai-review-ci rust-sweep --target .
 
 _rust-build *args:
