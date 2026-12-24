@@ -95,8 +95,9 @@ jobs:
         run: ai-test-focus --runner pytest --file tests/test_local_check_scope.py --case 'test_hook_reports_checked_and_unexamined_candidates[cli-staged]'
       - name: Install coverage in the Sage interpreter
         run: uv pip install --python "$(sage -c 'import sys; print(sys.executable)')" coverage
+      # Each case starts Sage in a repository of its own; one worker for each of the four processors of the runner.
       - name: Check real Sage syntax gates
-        run: uv run --no-project --python 3.14 --with pytest==9.1.1 python -m pytest -q tests/test_sage_local_check.py -m sage_boundary
+        run: uv run --no-project --python 3.14 --with pytest==9.1.1 --with pytest-xdist==3.9.0 python -m pytest -q tests/test_sage_local_check.py -m sage_boundary -n 4 --dist worksteal --durations 5
   lean-boundary:
     runs-on: ubuntu-latest
     permissions:
