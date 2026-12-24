@@ -100,6 +100,22 @@ def test_older_findings_do_not_block(project: Path) -> None:
     assert "`m`" not in output
 
 
+def test_repair_of_an_old_error_does_not_answer_for_the_warnings_behind_it(project: Path) -> None:
+    near = "import Demo.Base\n\ndef near : Nat := base 2\n\ndef first (n m : Nat) : Nat := n\n"
+    commit(project, {"Demo/Base.lean": 'def base (n : Nat) : Nat := "x"\n', "Demo/Near.lean": near})
+    git(project, "update-ref", "refs/remotes/origin/main", "HEAD")
+    repair = PROJECT["Demo/Base.lean"]
+    put(project, {"Demo/Base.lean": repair})
+    status, output = gate(project, LOCAL_COMMIT)
+    assert status == 0, output
+    assert "Not counted: 1 warning(s) on unchanged lines of files that did not compile at the base: Demo/Near.lean" in output
+    put(project, {"Demo/Base.lean": repair + "\ndef other (k l : Nat) : Nat := k\n"})
+    status, output = gate(project, LOCAL_COMMIT)
+    assert status == 1, output
+    assert "`l` is not explicitly referenced" in output
+    assert "`m`" not in output
+
+
 def test_gate_judges_the_index_when_the_worktree_differs(project: Path) -> None:
     put(project, {"Demo/Base.lean": 'def base (n : Nat) : Nat := "x"\n'})
     (project / "Demo/Base.lean").write_text(PROJECT["Demo/Base.lean"])

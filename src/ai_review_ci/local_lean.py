@@ -458,7 +458,9 @@ def introduced(findings: list[Finding], known: list[Finding], renamed: dict[str,
     return fresh
 
 
-def compare(findings: list[Finding], root: Path, base: str | None, changed: dict[str, str | None], deadline: float) -> tuple[list[Finding], str]:
+def compare(
+    findings: list[Finding], root: Path, version: str, base: str | None, changed: dict[str, str | None], deadline: float
+) -> tuple[list[Finding], str]:
     """The introduced findings, or all of them with the reason why the base gave no comparison."""
     new = {path for path, old in changed.items() if old is None}
     candidates = [item for item in findings if item.path not in new]
@@ -470,6 +472,7 @@ def compare(findings: list[Finding], root: Path, base: str | None, changed: dict
         return findings, "the change edits the Lake configuration"
     renamed = {path: old for path, old in changed.items() if old}
     known = []
+    stale: dict[str, set[str]] = {}
     try:
         with snapshot(root, base) as tree:
             grouped: dict[str, list[str]] = {}
@@ -481,9 +484,30 @@ def compare(findings: list[Finding], root: Path, base: str | None, changed: dict
                 if not build.finished:
                     return findings, "the time budget ended before the base was built"
                 known.extend(build.findings)
+            broken = sorted({item.path for item in known if item.code == "error"})
+            if broken:
+                users = importing(broken, import_graph(root, base), True, tree).checked
+                stale = {path: set((tree / path).read_text(errors="replace").splitlines()) for path in [*broken, *users] if (tree / path).is_file()}
     except Unavailable as failure:
         return findings, f"the base did not build: {failure}"
-    return introduced(findings, known, renamed), ""
+    fresh = introduced(findings, known, renamed)
+    older = [item for item in fresh if repeats_base(item, root, version, stale.get(renamed.get(item.path, item.path)))]
+    if older:
+        files = " ".join(sorted({item.path for item in older}))
+        print(f"Not counted: {len(older)} warning(s) on unchanged lines of files that did not compile at the base: {files}")
+    return [item for item in fresh if item not in older], ""
+
+
+def repeats_base(item: Finding, root: Path, version: str, old: set[str] | None) -> bool:
+    """Whether a warning stands on a line that the base has too, in a file that did not compile there.
+
+    Lean gives no warnings for a file behind an error, so the comparison alone would charge
+    the change that repairs the error with every older warning of the files behind it.
+    """
+    if old is None or item.code in ("error", "sorry") or not item.line:
+        return False
+    lines = git(root, "show", f"{'' if version == 'index' else version}:{item.path}").splitlines()
+    return lines[item.line - 1] in old
 
 
 def examine(
@@ -528,7 +552,7 @@ def examine(
             print(f"No result: Lean: the time budget ended before Lake compiled {scope}{kept}")
     if not findings:
         return [], "", unfinished
-    return *compare(findings, root, base, changed, deadline), unfinished
+    return *compare(findings, root, version, base, changed, deadline), unfinished
 
 
 def has_lean(root: Path, version: str, removed: str) -> bool:
