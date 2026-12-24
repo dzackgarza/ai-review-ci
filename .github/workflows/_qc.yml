@@ -204,6 +204,18 @@ jobs:
         with:
           path: ${{ inputs.setup_cache_paths }}
           key: ${{ steps.setup-cache-key.outputs.key }}
+      - name: Name the compiled dependencies this part needs
+        id: rust-cache-key
+        if: hashFiles('Cargo.lock') != ''
+        env:
+          QC_PART: ${{ matrix.part }}
+        run: echo "key=${QC_PART%-*-of-*}" >> "$GITHUB_OUTPUT"
+      - name: Cache the compiled Rust dependencies
+        if: hashFiles('Cargo.lock') != ''
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ steps.rust-cache-key.outputs.key }}
+          cache-on-failure: true
       - name: Install project dependencies
         run: just -f "$HOME/ai-review-ci/ci/runner.just" setup-profile "$QC_PROFILE"
         if: inputs.tier != 'ambient' || inputs.profile != 'sage'

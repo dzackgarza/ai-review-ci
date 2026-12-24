@@ -38,6 +38,7 @@ with:
 [pytest-split](https://jerry-git.github.io/pytest-split/) selects the tests of a Python or Sage shard, and `--shard` those of [bun test](https://bun.com/docs/test) and [Vitest](https://vitest.dev/guide/improving-performance.html#sharding). A `test:ci`, `coverage` or `test` package script reads its shard as `INDEX/COUNT` from `QC_TEST_SHARD`.
 The caller's `test-ci` and `setup_recipe` get the part's name in `QC_PART`, so a repository can add parts of its own that its recipe handles.
 `sage_image` replaces the container of the Sage profile, for example with a smaller tag.
+A repository with a `Cargo.lock` keeps its compiled dependencies between runs, one cache for the shards of a suite and one for each other part ([rust-cache](https://github.com/Swatinem/rust-cache)).
 
 A Sage repository's `tests/acceptance/` suite runs in neither `test-push` nor `test-ci`. It runs on every push in the reusable `.github/workflows/_acceptance.yml`, each file sharded across hosted-runner jobs; its header shows the caller workflow.
 The doctor fails a repository that has `tests/acceptance/` and no `.github/workflows/acceptance.yml` calling it.
