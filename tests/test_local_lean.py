@@ -48,6 +48,21 @@ def test_push_compiles_the_indirect_importers(project: Path) -> None:
     assert "Demo/Far.lean:3: error" in output
 
 
+def test_the_tests_of_a_push_take_no_time_from_the_lean_check(project: Path) -> None:
+    commit(project, {"justfile": "test-file file:\n    @sleep 5\n", "area.py": "VALUE = 1\n"})
+    git(project, "update-ref", "refs/remotes/origin/main", "HEAD")
+    commit(project, {
+        "Demo/Near.lean": "import Demo.Base\n\ndef near : Nat := base 1 + 1\n",
+        "area.py": "VALUE = 2\n",
+        "tests/test_area.py": "VALUE = 1\n",
+        "tests/test_near.py": "VALUE = 3\n",
+    })
+    status, output = gate(project, ["env", "AI_REVIEW_CI_LOCAL_BUDGET=8", *LOCAL_PUSH])
+    assert status == 0, output
+    assert "Test passed: tests/test_near.py" in output
+    assert "Lean: Lake compiled" in output
+
+
 def test_removed_module_breaks_its_importer(project: Path) -> None:
     git(project, "mv", "Demo/Base.lean", "Demo/Moved.lean")
     status, output = gate(project, LOCAL_COMMIT)

@@ -270,11 +270,11 @@ def local_check(*, scope: Literal["staged", "push"]) -> None:
 		sys.exit(1)
 	candidates = [change for change in changes if not is_highlight_input(change.path, change.version)]
 	defects = local_feedback.lint(candidates, candidate_blob, deadline)
-	if scope == "push" and not defects:
-		defects = local_feedback.verify(candidates)
 	try:
 		defects += local_lean.check(ranges, scope, [change.path for change in changes], deadline)
 	except subprocess.CalledProcessError as error:
 		sys.exit(f"Cannot inspect the Lean files of the candidate: {error}")
+	if scope == "push" and not defects:
+		defects = local_feedback.verify(candidates)
 	print(f"{'Push' if scope == 'push' else 'Staged'} feedback: {defects} defect(s) that this change introduces. Full suites run in CI.")
 	sys.exit(bool(defects))
