@@ -21,6 +21,14 @@ run_qc() {
     refs=$(mktemp)
     trap 'rm -f -- "$refs"' EXIT
     cat > "$refs"
+    # Git runs this hook before it refuses a push whose remote branch has commits
+    # that this clone lacks, so the checks of such a push are wasted.
+    while read -r _ _ qc_remote_ref qc_remote_oid; do
+        if [ "${qc_remote_oid#*[1-9a-f]}" != "$qc_remote_oid" ] && ! GIT_NO_LAZY_FETCH=1 git cat-file -e "$qc_remote_oid" 2>/dev/null; then
+            echo "ai-review-ci hook: no checks run. $qc_remote_ref on the remote has commits that this clone lacks, so Git would refuse this push after the checks. Fetch and merge it, then push." >&2
+            exit 1
+        fi
+    done < "$refs"
     python3 "$qc_hook_repo/scripts/repo-sweep.py" "$qc_repo_root"
     qc_push_url="${2:-}"
     docs_only=no

@@ -851,3 +851,21 @@ def test_pre_push_skips_qc_only_for_documentation_only_commits(hook_source_repo:
     assert update.returncode == 0, update.stdout + update.stderr
     assert ("gate-ran" in update.stdout) == gated
     assert "gate-ran" in new_branch.stdout, new_branch.stdout + new_branch.stderr
+
+
+def test_pre_push_runs_no_check_for_a_push_that_git_will_refuse(hook_source_repo: pathlib.Path, tmp_path: pathlib.Path) -> None:
+    downstream = _init_repo(tmp_path / "dzackgarza" / "downstream", "test-push", "@echo gate-ran")
+    head = _commit_files(downstream, "base.rs")
+    result = subprocess.run(
+        hook_command(hook_source_repo / "repo-hooks" / "pre-push", downstream),
+        cwd=downstream,
+        input=f"refs/heads/main {head} refs/heads/main {'ab' * 20}\n",
+        env=git_test_env(),
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "gate-ran" not in result.stdout
+    assert "refs/heads/main on the remote has commits that this clone lacks" in result.stderr
