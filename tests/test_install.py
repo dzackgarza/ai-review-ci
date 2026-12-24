@@ -471,6 +471,10 @@ def test_qc_workflow_installs_flowmark_runtime_dependencies() -> None:
     assert install_index < run_index
     assert isinstance(install, dict)
     assert install["timeout-minutes"] == 5
+    assert install["if"] == "job.container.id != ''"
+    cached = next(step for step in job["steps"][:run_index] if step.get("uses", "").startswith("awalsh128/cache-apt-pkgs-action@"))
+    assert cached["if"] == "job.container.id == ''"
+    assert cached["with"]["packages"] == "pandoc ripgrep"
     commands = [line.strip() for line in install["run"].splitlines()]
     assert "set -euo pipefail" in commands
     assert commands[commands.index('if [ "$(id -u)" -eq 0 ]; then') + 1 : commands.index("fi")] == [
@@ -508,7 +512,9 @@ def test_qc_workflow_installs_project_profile_before_running_acceptance() -> Non
 
 def test_sage_ci_runs_the_setup_recipe_in_the_published_runtime() -> None:
     job = _workflow_jobs("_qc.yml")["qc"]
-    assert job["container"] == "${{ inputs.profile == 'sage' && inputs.tier == 'test-ci' && inputs.sage_image || '' }}"
+    assert job["container"] == (
+        "${{ inputs.profile == 'sage' && inputs.tier == 'test-ci' && matrix.part != 'checks-static' && inputs.sage_image || '' }}"
+    )
     inputs = yaml.safe_load((_WORKFLOWS_DIR / "_qc.yml").read_text())[True]["workflow_call"]["inputs"]
     assert inputs["sage_image"]["default"] == "ghcr.io/dzackgarza/sage:develop"
     assert job["defaults"]["run"]["shell"] == "bash"
@@ -521,10 +527,10 @@ def test_sage_ci_runs_the_setup_recipe_in_the_published_runtime() -> None:
     assert names.index("Install node in the job container") < names.index("Provision project CI environment")
 
 
-def test_sage_ambient_does_not_require_project_dependencies() -> None:
+def test_sage_jobs_without_a_sage_installation_skip_the_project_dependencies() -> None:
     job = _workflow_jobs("_qc.yml")["qc"]
     install = next(step for step in job["steps"] if step.get("name") == "Install project dependencies")
-    assert install["if"] == "inputs.tier != 'ambient' || inputs.profile != 'sage'"
+    assert install["if"] == "inputs.profile != 'sage' || job.container.id != ''"
     tier = next(step for step in job["steps"] if step.get("name") == "Run QC tier")
     assert "if" not in tier
 
@@ -649,7 +655,7 @@ def test_qc_scopes_gh_token_to_metadata_and_explicitly_opted_in_gh_boundary_step
     run = step.get("run", "")
     assert 'just -f "$HOME/ai-review-ci/justfiles/python.just" -d . test-gh-boundary' == run
     assert '"$QC_TIER"' not in run
-    assert step["if"] == "inputs.run_gh_boundary && (matrix.part == 'all' || matrix.part == 'checks')"
+    assert step["if"] == "inputs.run_gh_boundary && contains(fromJSON('[\"all\", \"checks\", \"checks-static\"]'), matrix.part)"
 
 
 def test_qc_tier_provisions_the_scratch_directory_declared_by_the_consumer(tmp_path: pathlib.Path) -> None:

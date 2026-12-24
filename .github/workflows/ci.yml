@@ -1,6 +1,7 @@
 name: CI
 on:
   push: {}
+  workflow_dispatch: {}
 concurrency:
   group: development-ci-${{ github.ref }}
   cancel-in-progress: true
@@ -70,8 +71,6 @@ jobs:
       - name: Install QC commands
         timeout-minutes: 5
         run: just -f ci/runner.just setup-infra
-      - name: Check installed focused test commands
-        run: ai-test-focus --runner pytest --file tests/test_local_check_scope.py --case 'test_hook_reports_checked_and_unexamined_candidates[cli-staged]'
       - name: Check QC package provisioning in the Sage container
         timeout-minutes: 6
         shell: bash
@@ -90,6 +89,10 @@ jobs:
           for package in sudo pandoc ripgrep unzip jq gh; do
             test "$(dpkg-query -W -f='${db:Status-Status}' "$package")" = installed
           done
+      # The gate reads TypeScript files with Biome, which bun runs; the action unpacks bun with the unzip of the step above.
+      - uses: oven-sh/setup-bun@v2
+      - name: Check installed focused test commands
+        run: ai-test-focus --runner pytest --file tests/test_local_check_scope.py --case 'test_hook_reports_checked_and_unexamined_candidates[cli-staged]'
       - name: Install coverage in the Sage interpreter
         run: uv pip install --python "$(sage -c 'import sys; print(sys.executable)')" coverage
       - name: Check real Sage syntax gates

@@ -94,6 +94,12 @@ def configuration() -> Path:
     return packaged if packaged.is_dir() else Path(__file__).resolve().parents[2] / "tool-configs"
 
 
+def prepared(tool: str, runner: list[str]) -> list[str]:
+    """The tool in the prepared runtime of this package; a runtime prepared before the tool was added to it uses the runner."""
+    directories = (Path(sys.executable).parent, Path(__file__).resolve().parents[2] / ".venv" / "bin")
+    return next(([str(directory / tool)] for directory in directories if (directory / tool).is_file()), runner)
+
+
 def ruff_findings(output: str) -> list[Finding]:
     return [
         Finding(item["filename"], item["location"]["row"], item["code"] or "syntax", item["message"])
@@ -117,11 +123,11 @@ def linters() -> list[Linter]:
     rules = str(configuration() / "sgconfig.yml")
     return [
         Linter(PYTHON, [
-            "uvx", "--from", "ruff", "ruff", "check", "--isolated", "--no-cache", "--exit-zero", "--target-version", "py314",
+            *prepared("ruff", ["uvx", "--from", "ruff", "ruff"]), "check", "--isolated", "--no-cache", "--exit-zero", "--target-version", "py314",
             "--select", RUFF_RULES, "--ignore", RUFF_IGNORED, "--output-format", "json", "base", "new",
         ], ruff_findings),
         Linter((*PYTHON, ".ts"), [
-            "npx", "-y", "--package", "@ast-grep/cli", "ast-grep", "scan", "--config", rules, "--json=stream", "base", "new",
+            *prepared("ast-grep", ["npx", "-y", "--package", "@ast-grep/cli", "ast-grep"]), "scan", "--config", rules, "--json=stream", "base", "new",
         ], ast_grep_findings),
         Linter(SCRIPT, [
             "bun", "x", "--package", "@biomejs/biome@2.6.4", "biome", "lint", *(f"--only={rule}" for rule in BIOME_RULES), "--reporter=github",

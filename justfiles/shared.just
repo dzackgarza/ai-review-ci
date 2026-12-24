@@ -36,10 +36,14 @@ _format-structured-text:
 		esac
 	done < <(git diff --cached --name-only --diff-filter=ACMR -z -- . "${exclude_pathspecs[@]}")
 	commit_index="${GIT_INDEX_FILE:-}"
+	declare -A unstaged=()
+	while IFS= read -r -d '' file; do
+		unstaged["$file"]=1
+	done < <(git diff --name-only -z)
 	restage=()
 	partial=()
 	for file in "${md_files[@]}" "${data_files[@]}"; do
-		if git diff --quiet -- "$file"; then
+		if [ -z "${unstaged["$file"]:-}" ]; then
 			restage+=("$file")
 		else
 			partial+=("$file")

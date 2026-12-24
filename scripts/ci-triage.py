@@ -8,7 +8,8 @@ enforce every finding.
 
 A workflow can split one run into parallel jobs, each of which runs one part:
 ``tests`` holds the test suites with their coverage reports and ``checks`` holds every
-other check. ``tests-I-of-N`` runs shard I of N of the suites, and ``coverage`` then
+other check. In a Sage project, ``checks-static`` holds those of them that need no Sage
+installation and ``checks-sage`` the rest. ``tests-I-of-N`` runs shard I of N of the suites, and ``coverage`` then
 reads the coverage of all the shards together. ``all`` is the unsplit run.
 """
 from __future__ import annotations
@@ -148,6 +149,7 @@ def ci_checks(profile: str) -> tuple[Check, ...]:
 
 TEST_SUITES = frozenset({"_pytest_with_coverage", "_coverage", "_sage-pytest-coverage"})
 COVERAGE_REPORTS = frozenset({"_diff-cover", "_sage-diff-cover"})
+SAGE_CHECKS = frozenset({"_sage-syntax", "_sage-mypy", "_vulture", "_sage-ast-grep"})
 SHARD = re.compile(r"tests-(?P<index>[1-9][0-9]*)-of-(?P<count>[1-9][0-9]*)")
 
 
@@ -159,6 +161,10 @@ def shard_of(part: str) -> str | None:
     return f"{match['index']}/{match['count']}"
 
 
+def needs_sage(spec: Check) -> bool:
+    return spec.file == "sage" and spec.recipe in SAGE_CHECKS
+
+
 def select_part(checks: tuple[Check, ...], part: str) -> tuple[Check, ...]:
     """Return the checks that one job of a split run owns."""
     if part == "all":
@@ -168,6 +174,10 @@ def select_part(checks: tuple[Check, ...], part: str) -> tuple[Check, ...]:
         selected = tuple(spec for spec in checks if spec.recipe in recipes)
     elif part == "checks":
         selected = tuple(spec for spec in checks if spec.recipe not in TEST_SUITES | COVERAGE_REPORTS)
+    elif part == "checks-static":
+        selected = tuple(spec for spec in checks if spec.recipe not in TEST_SUITES | COVERAGE_REPORTS and not needs_sage(spec))
+    elif part == "checks-sage":
+        selected = tuple(spec for spec in checks if needs_sage(spec))
     elif part == "coverage":
         selected = tuple(spec for spec in checks if spec.recipe in COVERAGE_REPORTS)
     elif shard_of(part) is not None:
