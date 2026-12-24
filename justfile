@@ -162,6 +162,8 @@ install-global-hooks:
     done
 
     git config --global core.hooksPath "$global_hooks_dir"
+    git config --global merge.generated.name "Generated file: take the upstream side of a conflict, then generate it again"
+    git config --global merge.generated.driver "git merge-file --ours %A %O %B"
     git config --global core.hooksPath
 
 [doc("Link current skills and prune dangling links owned by this checkout.")]

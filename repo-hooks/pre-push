@@ -8,7 +8,8 @@ run_qc() {
     if [ "$docs_only" = yes ]; then
         echo "ai-review-ci hook: documentation-only push; no checks run." >&2
     elif qc_should_gate pre-push "$refs"; then
-        if AI_REVIEW_CI_PRE_PUSH_REMOTE="${1:-origin}" just test-push < "$refs"; then
+        if AI_REVIEW_CI_PRE_PUSH_REMOTE="${1:-origin}" \
+            python3 "$qc_hook_repo/scripts/push_turn.py" --refs "$refs" run "${1:-origin}" just test-push; then
             qc_print_directive pre-push
         else
             echo "ai-review-ci push gate failed: just test-push; see the output above." >&2
@@ -21,8 +22,6 @@ run_qc() {
     refs=$(mktemp)
     trap 'rm -f -- "$refs"' EXIT
     cat > "$refs"
-    # Git runs this hook before it refuses a push whose remote branch has commits
-    # that this clone lacks, so the checks of such a push are wasted.
     while read -r _ _ qc_remote_ref qc_remote_oid; do
         if [ "${qc_remote_oid#*[1-9a-f]}" != "$qc_remote_oid" ] && ! GIT_NO_LAZY_FETCH=1 git cat-file -e "$qc_remote_oid" 2>/dev/null; then
             echo "ai-review-ci hook: no checks run. $qc_remote_ref on the remote has commits that this clone lacks, so Git would refuse this push after the checks. Fetch and merge it, then push." >&2

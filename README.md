@@ -122,6 +122,20 @@ Other ordinary comments in source, including upstream explanatory prose, remain 
 
 At push, the hook sets `AI_REVIEW_CI_PRE_PUSH_REMOTE` and passes Git's ref list on stdin for that recipe.
 
+### One push to main at a time
+
+The checks of a push take a while, and a push that lands meanwhile makes Git refuse the first one, so two clones that push often can keep each other from landing.
+A repository opts in with a branch `push-turn` on its remote: `python3 scripts/push_turn.py open origin`, run in a clone of that repository, makes it.
+From then on the pre-push hook takes the turn before the checks of a push to main and gives it back after them, also when they fail.
+A push that finds the turn taken waits. When main moved meanwhile, the hook runs no check, keeps the turn for that clone, and names the commands that bring it up to date.
+The turn is the one commit of that branch, and Git's `--force-with-lease` lets one of two clones replace it. The holder renews it while its checks run, so the turn of a process that is gone ends by itself.
+A program that pushes without this hook takes a turn with `python3 scripts/push_turn.py run origin COMMAND`.
+
+### Conflicts in generated files
+
+`just install-global-hooks` also defines the Git merge driver `generated`. A repository names it for a file that a program writes, with `PATH merge=generated` in `.gitattributes`.
+A merge or rebase then takes the upstream side where both sides changed the same lines, because no hand can settle such a conflict. Generate the file again afterwards; the check that compares it with its sources refuses a push without this.
+
 Global hooks also preserve Git LFS behavior.
 When Git LFS is installed, the pre-push hook gives the unchanged ref list and original remote arguments to `git lfs pre-push` after QC succeeds (or immediately in a QC-exempt repo).
 Failure in either check prevents publishing refs.
