@@ -48,7 +48,26 @@ Paths: pyproject.toml, uv.lock, tool-artifacts/pytest_plugins/qc_test_history.py
     description = "[US4] After T001, extend the existing JSONL record producers and history reader with one shared event/context representation consumed by native runners. Preserve actual start/finish/interruption, source revision and dirty input identity, run/parent/child IDs, environment/tool versions, operation/input identity and measured time. Use one run-owned file and retain legacy records with their actual missing fields. Make failure to record explicit and preserve the native outcome in the resulting evidence. Completion: the same existing positional history reader invoked at caller records/timing compares both that caller's available local live/pending observations and retained published history. Two actual ordinary focused runs on distinct source/input revisions must be visible before the next publication, without rerunning, manual archiving or forced publication. Reuse existing run/Git-common-directory locations and stable run/event identities; after publication the same observations remain visible once, without duplicates. Legitimately unfinished capture remains pending/open; a missing finish alone does not prove interruption, while genuinely interrupted capture remains interrupted. Reject absent required current-run measurements; do not synthesize zero durations or rewrite old history as newly measured evidence. Implement the source-compared native-event/OpenTelemetry-context design in research.md. Reuse the Python SDK’s established span context and parent propagation at Python-owned boundaries, adapting measured observations into the existing recorder/reader instead of creating another parent stack or history store. Declare and prepare its dependencies through the existing central environment route before focused/hook use. Retain durable start and finish/interruption events outside any ended-span-only export assumption; missing records, sampling, truncation or queue loss cannot satisfy the complete contract. The SDK supplies context, not automatic fixture/native measurements or permission for best-effort publication. **Complete independent base release:** publish the exact common command/native-event recorder, context, reader and ordinary durable publication interface after its own actual start/finish/interruption, concurrency, sink-failure and fresh-checkout controls. This release does not wait for T003/T006/T009 or a future native observer. The released command-lifecycle interface records actual process identity, start before execution, monotonic execution interval, exit/signal and enclosing context; interrupted unmatched starts remain actual evidence. Its command/native-event interface is the independently published integration boundary, not an already implemented descendant-process observer. Complete T011 consumes this exact base and publishes the qualified standard Linux process observer before native Lean T001. After CAS T172, the separate Cargo T001–T004 and QC T012 implementers consume that same complete adapter and base while co-developing their complete joint qualification. Their actual ingress, fixture/nested hooks and native producer sources precede affected use; neither owner closes before all original acceptance passes, and no in-process job or unit identities are invented. CMake completion snippets, parent-only intervals and ingestion that silently drops failed records cannot establish required constituent lifecycle coverage. The same run-owned reader/normalizer and JSONL writer must support a pending capture whose lifetime exceeds native caller return, outside the native command group, with actual completion or explicitly incomplete capture. Its independent base controls qualify that ownership without requiring a future descendant observer. T011 reuses it rather than adding another collector, store or scheduler. The common interface is published before its downstream adapters; all profile integration and complete T009/T010 acceptance remain due. **Finalization interface (FR-008)**: `ai-review-ci timing-publish [REPO]` and `ai_review_ci.timing.publish(cwd, cut)` finalize, at one evidence cut, every pending run of the clone's pending stores, whichever run, worktree or hook produced it: the Git-common-directory store and each worktree's ignored run stores. A run belongs to the cut when it opened at or before the cut and every recording process has closed or is gone; a live run and one opened after the cut stay pending. Each run moves to its own file under the calling checkout's `records/timing/` by write-then-rename, exactly once; a failure names the run, exits nonzero and leaves that run in its pending store. Nothing is staged or committed: [ai feature000 T004][ai-contract] stages these files at the native checkpoint of a repository with `speckit.nativeGit`, and T009 wires publication elsewhere. T002 owns the focused command lifecycle at `run_logged` and this finalization; T008 owns the pytest-plugin events inside focused runs and the hook record identity. **Focused semantic check:** `just test-file tests/test_focused_test.py test_shared_command_context_native_failure`. The same fixed real caller now retains its actual start, caller revision/input and exit 7 through the shared reader without changing the native result. Keep the full independent start/interruption, concurrency, sink-failure, publication, other-worktree cut and fresh-checkout controls mandatory for this base release; the other-worktree control publishes, from one worktree, runs recorded through the released recorder in another worktree of the same clone, once each; this one focused case does not close the unit. **Commit gate**: `just test-commit` (private), in addition to this task's stated acceptance."
     acceptance = "The complete requirement in the description and the stated acceptance of its unit."
 
-### Unit 2: T011
+### Unit 2: T018
+
+**Unit 1 returned acceptance: prepared core-path counterexamples and durable evidence**
+
+Paths: :(glob)src/ai_review_ci/**, :(glob)tests/**, :(glob)justfiles/**, pyproject.toml, uv.lock
+
+**Acceptance**: The Lean/Lake and Python/Sage core-path counterexamples of T001 run on prepared runtimes and fail for the actual missing behavior; the T001 focused case is shown red against the pre-T002 implementation; every Unit 1 acceptance command is recorded durably with its selector, result, log and revision; a failed worktree listing fails publication.
+
+**Checkpoint**: run the existing private `just test-commit` gate before the workflow-owned commit, then `just test-push` before its publication.
+
+- [x] T018 id = "T018"
+    order = 2
+    prerequisites = ["T001","T002"]
+    requirements = []
+    evidence = {"pending":"Workflow-owned result of this task's focused check and complete stated acceptance at its commit."}
+    goals = []
+    description = "[US4] Complete the acceptance that the independent audit of Unit 1 found unproven. Prepare elan/Lake and the Sage runtime in the agent environment, then run `test_lake_build_records_constituent_jobs` and `test_sage_import_and_fixture_construction_are_distinct` focused on those prepared runtimes; each must fail as its strict xfail for the actual missing behavior (AssertionError), never as the RuntimeError of an unprepared runtime or a failing native build. A case that fails for another reason is corrected here. Produce the T001 focused case `test_shared_command_context_native_failure` red against the implementation before T002 (1447c9c) in a separate worktree. Record, at the evidence owners (this run's record and ai-review-ci#573), each Unit 1 acceptance command with its exact selector, result, log excerpt and revision: the focused case red and green, the T002 base control set, the other-worktree publication control red and green, the hook gates of the Unit 1 commit, and the two prepared core-path red runs. Make `worktrees()` read the porcelain listing directly so that a failed `git worktree list` fails publication instead of falling back to the root worktree. **Focused semantic check:** `just test-file tests/test_timing_history.py test_lake_build_records_constituent_jobs`. **Commit gate**: `just test-commit` (private), in addition to this task's stated acceptance."
+    acceptance = "The complete requirement in the description and the stated acceptance of its unit."
+
+### Unit 3: T011
 
 **Complete native process observer before Lean bootstrap**
 
@@ -59,7 +78,7 @@ Paths: src/ai_review_ci/focused_test.py, src/ai_review_ci/timing.py, src/ai_revi
 **Checkpoint**: run the existing private `just test-commit` gate before the workflow-owned commit, then `just test-push` before publication; all focused native controls remain required.
 
 - [ ] T011 id = "T011"
-    order = 2
+    order = 3
     prerequisites = ["T002"]
     requirements = []
     evidence = {"pending":"Workflow-owned result of this task's focused check and complete stated acceptance at its commit."}
@@ -67,7 +86,7 @@ Paths: src/ai_review_ci/focused_test.py, src/ai_review_ci/timing.py, src/ai_revi
     description = "[US4] Implement, qualify and publish the complete supported descendant-process observation adapter before the native Lean bootstrap; reuse it for Cargo after CAS T172. A separately allocated ai-review-ci implementer owns this complete task. Consume the independently published T002 command/native-event interface and reuse src/ai_review_ci/focused_test.py:run_logged and scripts/ci-triage.py:run with their own execution policies, plus the existing reader, context, sink and publication path. The selected standard dependency is installed strace6.8; no BPF probe, kernel upgrade, privilege change, new runner, general tracing framework or store is added. **Native integration:** use the source-qualified -DD -f --relative-timestamps=ns mode, fixed %process,chdir,fchdir filter, standard descriptor-path decoding and sufficient finite string/argv bound in research.md. Use the standard -v -xx exec output in the private pipe, with relevant-input selection owned by actual native preparation. Discard raw environment values before any persistent evidence, JSONL or error diagnostic. Feed its one ordered stream through the existing inherited-pipe reader, after T002's durable outer start. Preserve each original command owner: run_logged retains Popen(start_new_session=True), native PID/parent, command/cwd/environment, wait status, timeout124/interrupt130 and finally killpg/wait; ci-triage.run retains subprocess.run with inherited stdin/cwd/group, no focused timeout or added cleanup, raw native returncode (-15 for SIGTERM) and its existing OSError-to-log/127 path. Both original entries close nonstandard caller descriptors and merge native output into their own existing logfile. Share only the prepared observer argv/private descriptors and common observation/context/reader/publication interface; CI never delegates execution to run_logged. Use the same prepared Python and the private exec-only bootstrap in research.md: restore its actual initial Linux environment and Popen's native SIGPIPE/SIGXFZ/SIGXFSZ defaults, delegate to os.execvpe, and report only an actual target OSError errno through the standard close-on-exec launch-error pipe. Preserve the original exception subclass/errno/filename; bootstrap admission failure is separate from actual target exit1. This bootstrap replaces itself without forking, waiting, scheduling or owning cancellation. Close its inherited trace writer; mark launch-error and diagnostic-backup descriptors close-on-exec. Keep the original stdout log, route observer stderr to its private pipe, and restore native merged stderr with dup2 only at target exec; unexpected bootstrap failures restore diagnostic routing before re-raising. The already prepared T002 run-owned reader process, outside the native command group, owns only trace/diagnostic read ends and the same JSONL sink; it closes all native output and private write-end copies. The parent closes transferred ends and all writers, retains the launch-error read end, and after root reap decodes its bounded atomic errno record nonblockingly without waiting for EOF. Empty data does not prove target execution; actual exec evidence is normalized separately. Successful target exec retains only native descriptors. At this original entry, pass only private observer descriptors; strace replaces its own stdin/stdout and has only separate diagnostic stderr, so it retains no native pipe endpoint. Place the single observer outside the selected native tree. Nested CTest/Lake/Make/Cargo/helper entries use the inherited T002 context for semantic events and keep their native launchers; they never start a second tracer or closing Python launcher. Preserve the real descendant jobserver descriptor inheritance, native selections and results. The tracer and same reader survive native cleanup to retain actual terminal observations. The caller never joins their stream drainage or changes the original native wait/status/cancellation boundary. Legitimately surviving native work remains durable pending history until the actual terminal and capture closure; actual observation loss is incomplete, never a fabricated finish. The reader cannot signal extra native groups. Do not enable kill-on-exit or add a child-release protocol. **Observation contract:** accumulate every relative-clock prefix before joining unfinished/resumed records. Preserve actual fork/vfork/clone associations, distinct command occurrences, observed start/end meanings, exec failure errno and native exit/signal outcomes. The measured clock is strace's monotonic observation clock; syscall time, parent elapsed and reader receipt do not replace child durations. Keep inspectable native evidence with environment values removed alongside normalized records. A bounded normalizer belongs in the existing reader; research.md records why the inspected general parsers do not fit unchanged. **Actual context:** retain the existing run/revision/worktree/toolchain/prepared-environment context, actual child command and directory changes, and relevant native build inputs selected by their existing owners. Decode the actual selected child environment at the same PID/exec occurrence before future Cargo/Lake producers exist; preserve the selected name/presence/fingerprint and distinguish unset from empty. Cargo custom-build OUT_DIR, target/profile, DEP_* and declared build/config inputs cannot be inferred from root inheritance. Use existing context encoding plus standard byte/hex, JSON and SHA256 utilities; do not persist raw selected or unselected environment values. Independently varied source/flags/target/directory/relevant environment inputs must remain identifiable. Native in-process setup/jobs/fixtures/computations keep their own required hooks. No kernel-committed argument/environment vectors, loader chains, pointer identities or other planner-added forensic guarantees are required. Missing/truncated relevant output, unmatched starts or terminals, observer death, a broken pipe or shared-sink failure reject complete history while retaining native outcomes and delivered observations; no fabricated end or target body is allowed. **After:** published local T002. Publish the complete tested Linux/strace/Python/QC tuple before the separate Lean T001 implementer begins; the separate Cargo T001 implementer also requires CAS T172. Neither future producer supplies this adapter's independent fixtures. Full T010 retains this task and every original profile obligation. **Fixed focused controls:** implement the following exact selectors in tests/test_focused_test.py with independent already prepared native commands. Focused runs build/install nothing. 1. test_native_process_observer_lifetimes: overlapping success, exit7 and signalled native children have their own observed intervals and exact native outcomes. 2. test_native_process_observer_descendant_identity: actual nested/concurrent command ancestry, full relevant arguments, directory changes and distinct occurrences match known inputs; source/flag/target/relevant-environment changes remain attached to the correct invocation and unrelated siblings are excluded. Include same-argv/same-cwd children whose relevant environment changes independently after fork, verify their exact PID association and prove raw values are absent from stored evidence and diagnostics. 3. test_native_process_observer_reader_delay: delayed consumption preserves captured monotonic observation times, immediate root/child completion and unfinished/resumed start meanings; only delivery/receipt time changes. 4. test_native_process_observer_finite_cut: a separately session-owned descendant outlives its root and one-second native budget, then exits7 after three seconds. Direct/observed caller result, output and bounded return match before that survivor ends; the same run retains pending starts and later its actual terminal/capture closure. Only the independent harness awaits that later closure. Preserve original native ProcessSpawn controls and distinguish pre-target failure from actual target execution. 5. test_native_process_observer_loss_and_interruption: include timeout124 and interrupt130 while a separately session-owned child survives: cancel only the original group, return without joining capture, and retain the eventual actual terminal or explicitly incomplete reader/sink failure. Actual process-group cancellation, observer termination, truncated relevant output and sink failure retain native outcomes/delivered starts and reject incomplete history; cancellation does not prematurely kill the separate tracer. 6. test_native_process_observer_admission: qualify the actual ci-triage entry through the existing fixture-caller CI recipe/CLI and native commands, reusing the public-route fixtures in tests/test_development_tiers.py; an argv helper alone is insufficient. Preserve its merged log, inherited stdin/group, raw-15, exit7 and original missing-command log/127 behavior alongside the distinct focused-owner policy. Actual unprivileged prepared tuple, concurrent callers, startup/exec failures and missing/unsupported observer cases preserve each native command contract and separate recording result; enabled/disabled outputs, statuses and relevant artifacts agree. Include direct original absent absolute/PATH executables, permission, invalid-format and missing-interpreter cases, preserving native OSError subclass/errno/filename. Distinguish genuine target exit1 and observer/bootstrap failure; verify environment, descriptors, PID/parent and signal preservation across the exec-only bootstrap. Compare actual native descriptor sets and merged output with observation disabled/enabled; verify private descriptors disappear and early observer/bootstrap/native-launch failures retain separate diagnostics and closed channels. Preserve the original initial close_fds behavior. The EOF-sensitive body must inherit a pipe created inside the observed native tree and retain its original EOF/output/status. Include prepared recursive GNU Make jobserver participation under the single outer observer with no compilation or installation. The unchanged Cargo jobserver_exists, external_subcommand_inherits_jobserver, runner_inherits_jobserver, makes_jobserver_used and jobserver_and_j controls remain mandatory in post-T172 Cargo T004 full native qualification and QC T005. Cargo T001 prepares/records actual Make and T004 requires their actual executions; Make-absent early returns cannot satisfy those controls. They are not pre-core focused prerequisites. **Complete acceptance:** run each exact selector with `just test-file tests/test_focused_test.py CASE`, plus the normal private commit/push gates. Explicit preparation and the existing full CI tier additionally qualify a real independent tiny CMake/Make/compiler fixture including failed compilation and reused targets. The complete native Lean receiving matrix remains required before selected-core use; the full Cargo matrix and its real jobserver builds/installations remain required in its post-T172 preparation/CI owner. No injected event stream or successful parent timer substitutes for actual native observation. Publish all required source/qualification/context and durable evidence through the existing release route; a partial adapter cannot close this task. **Primary sources:** [strace6.8 manual](https://github.com/strace/strace/blob/v6.8/doc/strace.1.in), [clock/lifecycle source](https://github.com/strace/strace/blob/v6.8/src/strace.c), [exec decoder](https://github.com/strace/strace/blob/v6.8/src/execve.c), and research.md's pinned parser comparison and actual host/mode evidence."
     acceptance = "The complete requirement in the description and the stated acceptance of its unit."
 
-### Unit 3: T013
+### Unit 4: T013
 
 **Native Lean release routed to its separate implementer**
 
@@ -80,7 +99,7 @@ Paths: (none in this repository)
 **Checkpoint**: run the existing private `just test-commit` gate before the workflow-owned commit, then `just test-push` before its publication.
 
 - [ ] T013 id = "T013"
-    order = 3
+    order = 4
     prerequisites = ["T002","T011"]
     requirements = []
     evidence = {"pending":"Published lean4 feature001 T007 release revision."}
@@ -88,7 +107,7 @@ Paths: (none in this repository)
     description = "[US4] Route [lean4 feature001 T001–T007/T011][native-tasks] ([ai-review-ci#574](https://github.com/dzackgarza/ai-review-ci/issues/574)) to its separate implementer, from the published T002 base and T011 observer that native T001 consumes. Accepted on the delivered result: the tested native T007 interface/source/tag/archive release on the dzackgarza/lean4 `cas-native-build-observations` branch, whose revision is this task's evidence. T006 consumes that release. **Commit gate**: `just test-commit` (private), in addition to this task's stated acceptance."
     acceptance = "The complete requirement in the description and the stated acceptance of its unit."
 
-### Unit 4: T003
+### Unit 5: T003
 
 **Actual Python/Sage/libgap constituent events**
 
@@ -99,7 +118,7 @@ Paths: pyproject.toml, uv.lock, tool-artifacts/pytest_plugins/qc_test_history.py
 **Checkpoint**: run the existing private `just test-commit` gate before the workflow-owned commit, then `just test-push` before publication; the complete focused acceptance remains required.
 
 - [ ] T003 id = "T003"
-    order = 4
+    order = 5
     prerequisites = ["T002"]
     requirements = []
     evidence = {"pending":"Workflow-owned result of this task's focused check and complete stated acceptance at its commit."}
@@ -107,7 +126,7 @@ Paths: pyproject.toml, uv.lock, tool-artifacts/pytest_plugins/qc_test_history.py
     description = "[US4] After T002, complete `tool-artifacts/pytest_plugins/qc_test_history.py` and its existing Python/bun-python/Sage recipe callers: retain setup, call and teardown separately; actual fixture construction and nested computations with their invocation/parent context; GitHub-boundary pytest and Sage acceptance shards. Include the separately prepared Python/uv and Sage engine environments, GAP/CAP preparation and actual GAP/libgap service calls through the existing Python boundary, with primitive/constructor/map calls and returned-map continuations represented by their real nested events. Preserve pytest's own collection, selector, report and exception behavior. Completion: the Python, bun-python and Sage fixture callers satisfy T001 for the actual preparation, shared/repeated fixtures, nested construction/service work, failure and interruption with their existing native reports; no unselected Bun test runner or new GAP runner is introduced. Integrate the real pre-pytest sage.all import and qc_sage_session collection/preparse/compile/module-execution owners as well as TestReport.when phase observations. Wrap actual fixture construction, distinguish shared-fixture reuse, and observe finalizer execution at its real boundary; pytest_fixture_post_finalizer alone runs too late to measure its start. Preserve complete native nested operation observations through the existing libgap interface. Python/C/GAP aggregate or sampled profile totals are diagnostic evidence, not invented per-invocation child spans; do not rerun work to fill gaps. **Focused semantic check:** `just test-file tests/test_python_gate_history.py test_shared_history_sage_fixture_construction`. On the prepared Sage tuple, one pytest case uses a fixture that constructs `ZZ(2)` and a measured body that computes `x + ZZ(3)`. Require the unchanged result 5 and distinct actual fixture-construction/body observations under the caller's context. All engine-import, collection, teardown, shared-reuse and nested libgap controls remain mandatory in this task's full matrix. **Commit gate**: `just test-commit` (private), in addition to this task's stated acceptance."
     acceptance = "The complete requirement in the description and the stated acceptance of its unit."
 
-### Unit 5: T006
+### Unit 6: T006
 
 **Complete Lean/Lake core events**
 
@@ -118,7 +137,7 @@ Paths: justfiles/lean.just, scripts/ci-triage.py, ci/runner.just, :(glob)tool-ar
 **Checkpoint**: run the existing private `just test-commit` gate before the workflow-owned commit, then `just test-push` before its publication. The focused acceptance below remains required; these gates do not replace it.
 
 - [ ] T006 id = "T006"
-    order = 5
+    order = 6
     prerequisites = ["T002","T013"]
     requirements = []
     evidence = {"pending":"Workflow-owned result of this task's focused check and complete stated acceptance at its commit."}
@@ -126,7 +145,7 @@ Paths: justfiles/lean.just, scripts/ci-triage.py, ci/runner.just, :(glob)tool-ar
     description = "[US4] After the complete T002 base and the [native Lean feature001 T007][native-tasks] release that T013 delivers, integrate the existing Lean profile and native build/check/computation work in `justfiles/lean.just` with the shared contract. Consume the actual Lean/Lake operation/profiling/report surfaces and shared event calls at real setup/construction/nested boundaries; preserve the original elaboration/build result. Include explicitly prepared dependencies, peer/kernel build, actual public computation and nested service spans with the enclosing run/context. Completion: a real Lean fixture caller covers the complete exercised preparation/test/build/computation work in T001 without treating only an outer Lake duration as every child's measurement or introducing pytest. These producer fixtures use actual native operations and do not require a future CAS, contract or leaf implementation. Coverage is the required executed build steps and instrumented public/nested feedback computations, not every runtime function or machine instruction. Require the native T007 publication to include actual T001 cold and prepared leantar/mimalloc/cadical acquisition, extraction and native build steps, failed/interrupted preparation, and individual native CTest/focused tests and setup fixtures. Verify these actual constituent records through this same reader; outer configure/build/CTest durations cannot substitute. T007's archive must retain the real distributed LEANC_CC compiler and its native flags outside the producing checkout, without private recorder paths. The native owner supplies the source/configuration work; this adapter consumes it. Preserve fresh build/cache-fetch/replay/reuse as distinct native actions. The pinned source comparison in research.md identifies real job buildTime/outcome and the monitor/renew boundary, but no existing complete JSON subscription: consume the separately implemented native observation interface and prove this owner's adapter, rather than reading replayed .trace logs, parsing rounded progress as full measurements, or racing the monitor’s drained queue. Retain actual failed/canceled observations; registration is not an inferred execution start, and an unobserved start or completed duration cannot be synthesized. Native component/trace profiles cover only instrumented regions and may be thresholded or aggregated; Samply sampling cannot establish every required invocation. No new timeout or performance target is introduced. Consume the optional native execution/monitor/action sink through its actual CLI and library entry points, preserving original job identity before renewal, actual starts, raw results, monitor fail-level disposition and individual build/cache/fetch/unpack/reuse actions. Preserve two-input and collected dependency edges at native zipWith/zipResultWith/collectArray, including pure-task fan-in, rather than inventing identities from a later registration. Keep the existing scheduler, memoization and sole monitor. Native T007 qualifies the actual archive/library/import/build compatibility through the supported separate-installation interface and records the actual compiler/Mathlib tuple; if that qualification fails, explicitly qualify and adopt the affected rebuilt tuple. Matching version text, rewritten githashes or incompatible cached oleans cannot establish compatibility. Preserve all native failure, optional-failure, fail-fast, no-build, interruption and concurrency controls. **Focused semantic check:** `just test-file tests/test_development_tiers.py test_shared_history_lean_native_action`. Using the qualified native T007 release, execute a prepared fixture's single native job returning 7 through the published Lake library interface. Require result 7 and the actual job identity, execution start, successful native outcome and caller input exactly once; a parent duration or replayed trace cannot pass. Compile the fixture and prepare its dependencies outside the focused run. Full fresh-build, preparation, library/import, cache/reuse, failure, interruption and fan-in controls remain mandatory. **Commit gate**: `just test-commit` (private), in addition to this task's stated acceptance."
     acceptance = "The complete requirement in the description and the stated acceptance of its unit."
 
-### Unit 6: T014
+### Unit 7: T014
 
 **Native-checkpoint publication routed to ai**
 
@@ -137,7 +156,7 @@ Paths: (none in this repository)
 **Checkpoint**: run the existing private `just test-commit` gate before the workflow-owned commit, then `just test-push` before its publication.
 
 - [ ] T014 id = "T014"
-    order = 6
+    order = 7
     prerequisites = ["T002"]
     requirements = []
     evidence = {"pending":"Published ai feature000 T004 revision."}
@@ -145,7 +164,7 @@ Paths: (none in this repository)
     description = "[US4] Route [ai feature000 T004][ai-tasks] ([dzackgarza/ai#84](https://github.com/dzackgarza/ai/issues/84)), the native Git checkpoint that publishes timing records in every repository with `speckit.nativeGit`, to its implementer. It consumes the finalization interface published by T002 (FR-008). Accepted on the delivered result: ai T004 on ai main, whose revision is this task's evidence. T009 consumes it and hands it to the core adopters in their tuple. **Commit gate**: `just test-commit` (private), in addition to this task's stated acceptance."
     acceptance = "The complete requirement in the description and the stated acceptance of its unit."
 
-### Unit 7: T008, T009
+### Unit 8: T008, T009
 
 **Complete first-core history and durable publication**
 
@@ -156,7 +175,7 @@ Paths: scripts/hook-timing.py, repo-hooks/hook-timing.sh, scripts/test-focus.py,
 **Checkpoint**: run the existing private `just test-commit` gate before the workflow-owned commit, then `just test-push` before its publication. The focused acceptance below remains required; these gates do not replace it.
 
 - [ ] T008 id = "T008"
-    order = 7
+    order = 8
     prerequisites = ["T002"]
     requirements = []
     evidence = {"pending":"Workflow-owned result of this task's focused check and complete stated acceptance at its commit."}
@@ -165,7 +184,7 @@ Paths: scripts/hook-timing.py, repo-hooks/hook-timing.sh, scripts/test-focus.py,
     acceptance = "The complete requirement in the description and the stated acceptance of its unit."
 
 - [ ] T009 id = "T009"
-    order = 8
+    order = 9
     prerequisites = ["T001","T002","T003","T006","T008","T014"]
     requirements = []
     evidence = {"pending":"Workflow-owned result of this task's focused check and complete stated acceptance at its commit."}
@@ -173,7 +192,7 @@ Paths: scripts/hook-timing.py, repo-hooks/hook-timing.sh, scripts/test-focus.py,
     description = "[US4] After ai T001, local T001/T002/T003/T006/T008 and the ai T004 native checkpoint that T014 delivers, integrate the complete shared durability interface already published by T002 and publish the selected core-profile release. In a repository with `speckit.nativeGit`, the publication is the native checkpoint of [ai feature000 T004][ai-contract] that T014 delivers: consume it and hand its revision to the core adopters in the released tuple, adding no second publication there. In every other repository, wire normal authorized publication of finalized JSONL into caller `records/timing/`, using existing workflow/run record publication and current `_qc.yml`, `_acceptance.yml` and templates to transfer CI records. Declare the evidence cut, retain later publication-hook observations durably for the next publication, and never cause tests to rerun or let the recorder commit/push. Update README *Pytest timing history*, *Hook timing* and focused instructions, this spec's measured/current-state distinctions and the canonical timing-interface link in `specs/002-qc-contract/spec.md` so ignored directories/90-day artifacts are not the durability claim. **Complete acceptance:** independent actual Lean/Lake and Python/Sage/libgap fixture callers exercise environment/engine preparation, peer/kernel build, fixture setup, primitive/constructor/map operations, returned-map continuations, nested public service/engine work and their focused/hook/CI paths on two source/input revisions, including failure, interruption and concurrency. Before the next publication, the same existing reader already compares two real ordinary focused runs on distinct source/input revisions from the caller's existing local observations plus published history, without rerun, manual archive or forced publication. Actual pending/complete/interrupted states remain distinct. Normal publication then makes those same run/event identities available exactly once in current and fresh checkouts; every event at the declared cut survives after CI transport artifacts are unavailable. Producer fixtures use already existing native operations and require no future CAS/contract/leaf implementation or protected consumer fixtures. Publish the exact ai contract/QC revision, recorder/reader/publication interface and proven core profile/work-kind matrix to the separately allocated contract001 T036, leaves089 T001, formal010 T014 and cas001 T160 implementers before their first actual core feedback invocation. Their later contract001 T003 and leaves000 T001 adapters reuse that same published interface. This is the full shared publication mechanism, with complete acceptance on the selected core paths; it does not claim T004/T005/T007's other profile adapters or T010's complete matrix. Those adapters must consume the same interface. No Bun/Rust/Julia/docs-only adapter is a prerequisite of T009. Update README with the existing sourced slow-feedback triage procedure in FR-011: measured cost per call, actual multiplicative factors, aggregate cost, priority, proposed remedy and remaining measured cost; retain the existing bounds without adding a performance target. Before first-core publication, prove that required constituent records come from actual execution rather than replayed Lake logs, shared-fixture reuse, aggregate profiling or an ended-span-only exporter. The actual earliest local adoption owners are contract001 T036, leaves089 T001, formal010 T014 and cas001 T160. Contract T036 uses the existing compatible T022 baseline and the released outer-command interface for its own first preparation/build/check, then precedes contract001 T001/T002 and contract002 T001/T007. Leaves089 T001 adopts the released ingress at its existing prepared test/native-call boundary before its first port invocation. Formal010 T014 completes its existing native-check adoption before mathematical T001; CAS160 owns its local adoption before its first invocation. Contract001 T003 reuses T036 after core002 T007; leaves000 T001 completes its adapter after the first compatible089 T001 port. These actual receiving integrations consume this published tuple; none is a producer fixture or prerequisite of T009. **Focused semantic checks:** first `just test-file tests/test_development_tiers.py test_shared_history_live_and_published_reader` proves the two real prepublication runs are immediately comparable through the existing reader, including a legitimately pending capture and retained published history. Then `just test-file tests/test_development_tiers.py test_shared_history_fresh_checkout_publication`. Finalize one actual prepared caller run, publish its evidence cut through the existing authorized publication route and read it from a fresh local checkout. Require the same exact event identities, caller input and native result without re-execution, with later publication-hook observations pending for the next cut. The complete two-revision current-core profile/work-kind matrix remains the release acceptance. **Commit gate**: `just test-commit` (private), in addition to this task's stated acceptance."
     acceptance = "The complete requirement in the description and the stated acceptance of its unit."
 
-### Unit 8: T015
+### Unit 9: T015
 
 **Core transport gate routed to cas-dsl**
 
@@ -184,7 +203,7 @@ Paths: (none in this repository)
 **Checkpoint**: run the existing private `just test-commit` gate before the workflow-owned commit, then `just test-push` before its publication.
 
 - [ ] T015 id = "T015"
-    order = 9
+    order = 10
     prerequisites = ["T009"]
     requirements = []
     evidence = {"pending":"cas-dsl revision that records feature001 T172 complete."}
@@ -192,7 +211,7 @@ Paths: (none in this repository)
     description = "[US5] Route [cas-dsl feature001 T172][cas-gate] ([dzackgarza/ai#150](https://github.com/dzackgarza/ai/issues/150)), the core transport gate, which follows the core adopters of T009's release through cas-dsl T160–T171. Accepted on the delivered result: cas-dsl main records T172 complete, and that revision is this task's evidence. T012, T016 and T005 consume it. **Commit gate**: `just test-commit` (private), in addition to this task's stated acceptance."
     acceptance = "The complete requirement in the description and the stated acceptance of its unit."
 
-### Unit 9: T012, T016
+### Unit 10: T012, T016
 
 **Complete libtest and coupled Cargo qualification after the core gate**
 
@@ -203,7 +222,7 @@ Paths: src/ai_review_ci/focused_test.py, :(glob)src/ai_review_ci/**, tool-artifa
 **Checkpoint**: run the existing private `just test-commit` gate before the workflow-owned commit, then `just test-push` before publication; the complete actual native controls below remain required.
 
 - [ ] T012 id = "T012"
-    order = 10
+    order = 11
     prerequisites = ["T002","T011","T015"]
     requirements = []
     evidence = {"pending":"Workflow-owned result of this task's focused check and complete stated acceptance at its commit."}
@@ -212,7 +231,7 @@ Paths: src/ai_review_ci/focused_test.py, :(glob)src/ai_review_ci/**, tool-artifa
     acceptance = "The complete requirement in the description and the stated acceptance of its unit."
 
 - [ ] T016 id = "T016"
-    order = 11
+    order = 12
     prerequisites = ["T002","T011","T015"]
     requirements = []
     evidence = {"pending":"Published Cargo feature001 T001–T004 joint qualification revision."}
@@ -220,7 +239,7 @@ Paths: src/ai_review_ci/focused_test.py, :(glob)src/ai_review_ci/**, tool-artifa
     description = "[US5] Route [Cargo feature001 T001–T004][cargo-tasks] to its separate implementer: file the receiving issue at dzackgarza/cargo, or link it where one exists, and title this route with it. After T015's delivered CAS T172, that implementer consumes the published T002 base and T011 observer and co-develops the joint qualification with T012 in this unit (FR-012, FR-013). Accepted on the delivered result: Cargo T001–T004 on the dzackgarza/cargo `cas-native-build-observations` branch with the joint acceptance passing beside T012, whose revision is this task's evidence. **Commit gate**: `just test-commit` (private), in addition to this task's stated acceptance."
     acceptance = "The complete requirement in the description and the stated acceptance of its unit."
 
-### Unit 10: T017
+### Unit 11: T017
 
 **Native Cargo release routed to its separate implementer**
 
@@ -231,7 +250,7 @@ Paths: (none in this repository)
 **Checkpoint**: run the existing private `just test-commit` gate before the workflow-owned commit, then `just test-push` before its publication.
 
 - [ ] T017 id = "T017"
-    order = 12
+    order = 13
     prerequisites = ["T012","T016"]
     requirements = []
     evidence = {"pending":"Published Cargo feature001 T005 release revision."}
@@ -239,7 +258,7 @@ Paths: (none in this repository)
     description = "[US4] Route [Cargo feature001 T005][cargo-tasks], the tested native Cargo release that follows the joint T012/T016 qualification, to its separate implementer, under the receiving issue that T016 files or links. Accepted on the delivered result: the published T005 release on the dzackgarza/cargo `cas-native-build-observations` branch, whose revision is this task's evidence. T005 consumes it. **Commit gate**: `just test-commit` (private), in addition to this task's stated acceptance."
     acceptance = "The complete requirement in the description and the stated acceptance of its unit."
 
-### Unit 11: T004, T005, T007
+### Unit 12: T004, T005, T007
 
 **Remaining native profiles and complete shared coverage**
 
@@ -250,7 +269,7 @@ Paths: :(glob)justfiles/**, scripts/ci-triage.py, ci/runner.just, :(glob)tests/*
 **Checkpoint**: run the existing private `just test-commit` gate before the workflow-owned commit, then `just test-push` before its publication. The focused acceptance below remains required; these gates do not replace it.
 
 - [ ] T004 id = "T004"
-    order = 13
+    order = 14
     prerequisites = ["T002","T009"]
     requirements = []
     evidence = {"pending":"Workflow-owned result of this task's focused check and complete stated acceptance at its commit."}
@@ -259,7 +278,7 @@ Paths: :(glob)justfiles/**, scripts/ci-triage.py, ci/runner.just, :(glob)tests/*
     acceptance = "The complete requirement in the description and the stated acceptance of its unit."
 
 - [ ] T005 id = "T005"
-    order = 14
+    order = 15
     prerequisites = ["T002","T009","T012","T015","T017"]
     requirements = []
     evidence = {"pending":"Workflow-owned result of this task's focused check and complete stated acceptance at its commit."}
@@ -268,7 +287,7 @@ Paths: :(glob)justfiles/**, scripts/ci-triage.py, ci/runner.just, :(glob)tests/*
     acceptance = "The complete requirement in the description and the stated acceptance of its unit."
 
 - [ ] T007 id = "T007"
-    order = 15
+    order = 16
     prerequisites = ["T002","T009","T003","T004","T005","T006"]
     requirements = []
     evidence = {"pending":"Workflow-owned result of this task's focused check and complete stated acceptance at its commit."}
@@ -276,7 +295,7 @@ Paths: :(glob)justfiles/**, scripts/ci-triage.py, ci/runner.just, :(glob)tests/*
     description = "[US4] After T002, T009 and the relevant T003–T006 adapters, reproduce the remaining T001 counterexamples before completing `docs-and-configs`, `qc-tooling` and all shared preparation/build/construction/nested execution paths in `justfiles/*.just`, `scripts/ci-triage.py` and `ci/runner.just`. Reuse the same public recorder and T009 publication interface at actual operation boundaries and native reports where applicable; include dependencies/fixture generation executed by feedback, even outside a test body. Keep preparation out of focused/hook tiers and keep caller-root `-d .` through nested delegations. Completion: the full current profile/work-kind matrix has measured constituent events, including docs/config builds and nested setup, with no profile silently satisfied by a parent timer. T003/T006/T008 already own every such boundary exercised by the selected core paths; this later task cannot defer their first-run coverage. Preserve scripts/ci-triage.py’s exact Check.command caller-root delegation and existing outcomes while adding actual check execution intervals and constituent context. Its current results.json contains command/result/log fields, not those elapsed observations. Explicit native preparation in ci/runner.just and already selected shared checks remain covered without moving them into hooks. **Focused semantic check:** `just test-file tests/test_development_tiers.py test_shared_history_check_command_caller_root`. Execute one existing `Check.command` delegation in a prepared independent caller root. Fix its command/input and native result before implementation; require that exact command, caller-root context and actual execution interval through the shared reader. Retain every docs/config, QC-tooling and preparation/nested operation in the full current-profile matrix. **Commit gate**: `just test-commit` (private), in addition to this task's stated acceptance."
     acceptance = "The complete requirement in the description and the stated acceptance of its unit."
 
-### Unit 12: T010
+### Unit 13: T010
 
 **Complete all-profile acceptance and release**
 
@@ -287,30 +306,12 @@ Paths: :(glob)tests/**, specs/000-feedback-loop/spec.md, README.md, :(glob)recor
 **Checkpoint**: run the existing private `just test-commit` gate before the workflow-owned commit, then `just test-push` before its publication. The focused acceptance below remains required; these gates do not replace it.
 
 - [ ] T010 id = "T010"
-    order = 16
+    order = 17
     prerequisites = ["T001","T002","T003","T004","T005","T006","T007","T008","T009","T011","T012"]
     requirements = []
     evidence = {"pending":"Workflow-owned result of this task's focused check and complete stated acceptance at its commit."}
     goals = []
     description = "[US4] After all T001–T009, T011 and T012, including T004/T005/T007, run the complete T001 fixture-caller matrix through existing native recipes and obtain independent acceptance for FR-004–FR-013. Verify all supported profiles and live focused/hook/CI/acceptance paths, setup/fixtures/build/construction/nested coverage, exact source/input context, native result preservation, concurrent/interrupted runs and fresh-checkout durability. Every current profile path must use T009's same durable publication rule; repair every missing path. Publish the complete implementation revision, ai contract revision, recorder/reader interface and proven profile/work-kind matrix to separately allocated ai feature000 T002–T003, leaves feature000 T003 and contract [feature001 T035][contract-tasks] implementers. Contract T035 extends its existing T003 first-core harness/history with this complete shared tuple under its sole feedback specification, preserving raw captures separately from normalized publication; it is not a T172 prerequisite. This task does not close on T009 alone, a pytest-only, parent-only or expiring-artifact-only result and does not delegate this owner's missing implementation to the consumer. Include all current profiles selected by ci_checks and the six existing focused runner branches plus T012's complete prepared-libtest first-use adapter where applicable, including live-reader, fixture/nested and interrupted native-duration controls in both public and private policies. Keep the actual prepublication local+published two-revision comparison and stable identity through publication required across the full current-profile closure. Required native-event and correlation coverage must remain complete under concurrency/interruption; standard context adoption or a passing outer command cannot substitute for missing inner observations. **Focused semantic check:** `just test-file tests/test_python_gate_history.py test_shared_history_two_revision_comparison`. Read two finalized real caller runs with independently fixed distinct source/input revisions. Require that the existing reader compares their actual operations and retains each run's own revision, input, duration and native result. This focused reader check does not replace execution and independent acceptance of the entire T001–T012 profile/work-kind closure. **Commit gate**: `just test-commit` (private), in addition to this task's stated acceptance."
-    acceptance = "The complete requirement in the description and the stated acceptance of its unit."
-### Unit 13: T018
-
-**Unit 1 returned acceptance: prepared core-path counterexamples and durable evidence**
-
-Paths: :(glob)src/ai_review_ci/**, :(glob)tests/**, :(glob)justfiles/**, pyproject.toml, uv.lock
-
-**Acceptance**: The Lean/Lake and Python/Sage core-path counterexamples of T001 run on prepared runtimes and fail for the actual missing behavior; the T001 focused case is shown red against the pre-T002 implementation; every Unit 1 acceptance command is recorded durably with its selector, result, log and revision; a failed worktree listing fails publication.
-
-**Checkpoint**: run the existing private `just test-commit` gate before the workflow-owned commit, then `just test-push` before its publication.
-
-- [x] T018 id = "T018"
-    order = 17
-    prerequisites = ["T001","T002"]
-    requirements = []
-    evidence = {"pending":"Workflow-owned result of this task's focused check and complete stated acceptance at its commit."}
-    goals = []
-    description = "[US4] Complete the acceptance that the independent audit of Unit 1 found unproven. Prepare elan/Lake and the Sage runtime in the agent environment, then run `test_lake_build_records_constituent_jobs` and `test_sage_import_and_fixture_construction_are_distinct` focused on those prepared runtimes; each must fail as its strict xfail for the actual missing behavior (AssertionError), never as the RuntimeError of an unprepared runtime or a failing native build. A case that fails for another reason is corrected here. Produce the T001 focused case `test_shared_command_context_native_failure` red against the implementation before T002 (1447c9c) in a separate worktree. Record, at the evidence owners (this run's record and ai-review-ci#573), each Unit 1 acceptance command with its exact selector, result, log excerpt and revision: the focused case red and green, the T002 base control set, the other-worktree publication control red and green, the hook gates of the Unit 1 commit, and the two prepared core-path red runs. Make `worktrees()` read the porcelain listing directly so that a failed `git worktree list` fails publication instead of falling back to the root worktree. **Focused semantic check:** `just test-file tests/test_timing_history.py test_lake_build_records_constituent_jobs`. **Commit gate**: `just test-commit` (private), in addition to this task's stated acceptance."
     acceptance = "The complete requirement in the description and the stated acceptance of its unit."
 <!-- itree-task-document:v1:end -->
 
@@ -330,7 +331,7 @@ that completed tuple; cas feature001 T056
 closes after both complete receiving integrations. Neither caller is an implementation
 prerequisite of this producer.
 
-[cas-gate]: https://github.com/dzackgarza/cas-dsl/blob/main/specs/001-categorical-research-language/tasks.md#core-transport-gate
+[cas-gate]: https://github.com/dzackgarza/cas-dsl/blob/main/specs/001-categorical-research-language/records/v1.18.md#t172-record-the-finished-core
 [ai-tasks]: https://github.com/dzackgarza/ai/blob/main/specs/000-feedback-loop/tasks.md
 [ai-contract]: https://github.com/dzackgarza/ai/blob/05d4145/specs/000-feedback-loop/spec.md#storage-retention-coverage-and-owners
 
