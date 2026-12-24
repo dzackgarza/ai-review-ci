@@ -68,7 +68,7 @@ A commit removes the guard's caller from cas-dsl, an account setting removes a r
 
 - **FR-001**: `just measure-lean-tiers DIR` MUST time the commit tier and the push tier three times each on a copy of the prepared project `DIR` and MUST record each run in `records/tier-timing.tsv`.
 - **FR-002**: The Lean push tier MUST have its own budget, derived from the recorded measurements by the rule above. The commit tier MUST keep 60 seconds.
-- **FR-003**: A line that reports an ended budget MUST contain `No result`, the elapsed seconds of the step that stopped, counted from that step's own start, and the limit. It MUST NOT be worded or counted as a pass: the gate that prints it refuses the commit or push, in the Lean step as in a linter or test.
+- **FR-003**: A line that reports an ended budget MUST contain `No result`, the elapsed seconds of the step that stopped, counted from that step's own start, and the limit. It MUST NOT be worded or counted as a pass.
 - **FR-004**: `scripts/append_only.py` MUST fail when, between a base revision and `HEAD`, a line of the seal, of the expected results or of the list of passing tests was changed or removed, when a sealed file is missing, or when a sealed file does not have its recorded hash.
 - **FR-005**: The reusable workflow `suite-guard.yml` MUST run the append-only check against the state before the push and against the latest `suite-*` tag, and MUST run the role check of the `ai` repository on the pushed commits.
 - **FR-006**: The doctor MUST accept `suite-guard.yml` as a reusable workflow of this repository.
