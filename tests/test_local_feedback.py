@@ -183,6 +183,47 @@ def test_push_refuses_a_change_whose_test_did_not_run(tmp_path: Path, recipe: st
     assert "1 check(s) without a result" in output
 
 
+INPUTS_RECIPE = "test-inputs file:\n    @echo area.py\n"
+
+
+@pytest.mark.parametrize(("recipe", "changed", "again"), [
+    ("", {}, False),
+    ("", {"notes.md": "other text\n"}, True),
+    (INPUTS_RECIPE, {"notes.md": "other text\n"}, False),
+    (INPUTS_RECIPE, {"area.py": "def area(a, b):\n    return a - b\n"}, True),
+])
+def test_push_runs_a_test_again_only_when_something_that_it_reads_changed(tmp_path: Path, recipe: str, changed: dict[str, str], again: bool) -> None:
+    published(tmp_path, {
+        "justfile": TEST_FILE_RECIPE + "\n" + recipe,
+        "area.py": "def area(a, b):\n    return a * b\n",
+        "notes.md": "text\n",
+        "tests/test_area.py": "import sys\nsys.path.insert(0, '.')\nsys.dont_write_bytecode = True\nfrom area import area\nassert area(2, 3) == 6, 'area is wrong'\n",
+    })
+    commit(tmp_path, {"area.py": "def area(a, b):\n    return b * a\n"})
+    status, output = gate(tmp_path, LOCAL_PUSH)
+    assert status == 0, output
+    assert "Test passed: tests/test_area.py" in output
+    if changed:
+        commit(tmp_path, changed)
+    status, output = gate(tmp_path, LOCAL_PUSH)
+    assert ("Test passed earlier: tests/test_area.py" in output) is not again, output
+    assert status == ("area.py" in changed), output
+
+
+def test_push_keeps_no_result_of_a_test_that_read_uncommitted_text(tmp_path: Path) -> None:
+    published(tmp_path, {
+        "justfile": TEST_FILE_RECIPE,
+        "area.py": "VALUE = 1\n",
+        "tests/test_area.py": "assert 'VALUE' in open('area.py').read()\n",
+    })
+    commit(tmp_path, {"area.py": "VALUE = 2\n"})
+    (tmp_path / "loose.txt").write_text("not committed\n")
+    for _ in range(2):
+        status, output = gate(tmp_path, LOCAL_PUSH)
+        assert status == 0, output
+        assert "Test passed: tests/test_area.py" in output
+
+
 def test_a_budget_that_ends_names_the_elapsed_and_the_limit(tmp_path: Path) -> None:
     git(tmp_path, "init", "-q")
     put(tmp_path, {"total.py": "def total(items):\n    return sum(items)\n"})
