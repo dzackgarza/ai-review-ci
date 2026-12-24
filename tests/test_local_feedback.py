@@ -152,6 +152,20 @@ def test_push_refuses_a_test_that_does_not_finish_and_names_the_test_that_it_did
     assert "1 check(s) without a result" in output
 
 
+@pytest.mark.parametrize(("status", "reason"), [(5, "no test ran"), (75, "another focused test is running"), (127, "the test runtime is missing")])
+def test_push_refuses_a_change_whose_test_gave_no_result(tmp_path: Path, status: int, reason: str) -> None:
+    published(tmp_path, {"justfile": TEST_FILE_RECIPE, "slow.py": "VALUE = 1\n"})
+    commit(tmp_path, {
+        "slow.py": "VALUE = 2\n",
+        "tests/test_slow.py": f"import sys\nprint('{reason}', file=sys.stderr)\nraise SystemExit({status})\n",
+    })
+    refused, output = gate(tmp_path, LOCAL_PUSH)
+    assert refused == 1, output
+    assert f"No result: tests/test_slow.py: exit {status}" in output
+    assert reason in output
+    assert "1 check(s) without a result" in output
+
+
 def test_a_budget_that_ends_names_the_elapsed_and_the_limit(tmp_path: Path) -> None:
     git(tmp_path, "init", "-q")
     put(tmp_path, {"total.py": "def total(items):\n    return sum(items)\n"})
