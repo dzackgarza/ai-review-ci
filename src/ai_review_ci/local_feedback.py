@@ -37,6 +37,7 @@ ADVICE = ("BLE001", "no-")
 TIMED_OUT = 124
 NO_RESULT = {5, 75, TIMED_OUT, 127}
 GITHUB_ERROR = re.compile(r"^::error title=(?P<code>[^,]*),file=(?P<file>[^,]*),line=(?P<line>\d+),[^:]*::(?P<message>.*)$", re.MULTILINE)
+TEST_PATHS = ("test_*.py", "*/test_*.py", "*_test.py", "*.test.*", "*.spec.*")
 TEST_NAME = re.compile(r"(^test_.*\.py|_test\.py|\.(test|spec)\.[cm]?[jt]sx?)$")
 
 
@@ -225,7 +226,7 @@ def tests_of(paths: list[str], root: Path) -> list[str]:
             continue
         name = re.escape(stem)
         pattern = rf"(import|from|require).*\b{name}\b|\b{re.escape(source.name)}\b"
-        found = subprocess.run(["git", "grep", "-lE", pattern, "HEAD"], cwd=root, capture_output=True, text=True, check=False).stdout
+        found = subprocess.run(["git", "grep", "-lE", pattern, "HEAD", "--", *TEST_PATHS], cwd=root, capture_output=True, text=True, check=False).stdout
         users = [line.removeprefix("HEAD:") for line in found.splitlines()]
         chosen.extend(sorted((user for user in users if is_test(user)), key=lambda user: (stem not in user, user)))
     return list(dict.fromkeys(chosen))
