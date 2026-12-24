@@ -486,9 +486,15 @@ _pytest_with_coverage: _install-tools _python-pytest-history
 	mkdir -p "$coverage_root"
 	export COVERAGE_FILE="$coverage_data"
 	export COVERAGE_RCFILE="$coverage_config"
-	project_python="$(bash "{{artifacts}}/scripts/qc-python-environment.sh" project pytest coverage)"
+	shard_tools=()
+	shard_args=()
+	if [ -n "${QC_TEST_SHARD:-}" ]; then
+		shard_tools=(pytest-split)
+		shard_args=(--splits "${QC_TEST_SHARD#*/}" --group "${QC_TEST_SHARD%/*}" --splitting-algorithm least_duration)
+	fi
+	project_python="$(bash "{{artifacts}}/scripts/qc-python-environment.sh" project pytest coverage "${shard_tools[@]}")"
 	export PYTHONPATH="{{artifacts}}/pytest_plugins${PYTHONPATH:+:$PYTHONPATH}"
-	if "$project_python" -m coverage run -m pytest -p qc_xfail_issues {{pytest_history}}; then
+	if env -u QC_PART -u QC_TEST_SHARD -u QC_COVERAGE_DIR "$project_python" -m coverage run -m pytest -p qc_xfail_issues {{pytest_history}} "${shard_args[@]}"; then
 		:
 	else
 		ec=$?
@@ -506,6 +512,7 @@ _pytest_with_coverage: _install-tools _python-pytest-history
 		exit $ec
 	fi
 	echo "Coverage XML report: $coverage_xml"
+	bash "{{artifacts}}/scripts/coverage-shards.sh" save python "$coverage_xml"
 
 _diff-cover:
 	#!/usr/bin/env bash
@@ -516,7 +523,9 @@ _diff-cover:
 	project_root="$(pwd -P)"
 	project_slug="$(printf '%s' "$project_root" | sed 's#[^A-Za-z0-9._-]#_#g')"
 	coverage_xml="${XDG_CACHE_HOME:-$HOME/.cache}/quality-control/coverage/$project_slug/coverage.xml"
-	if [ ! -f "$coverage_xml" ]; then
+	reports_output="$(bash "{{artifacts}}/scripts/coverage-shards.sh" list python "$coverage_xml")"
+	mapfile -t reports <<<"$reports_output"
+	if [ ! -f "${reports[0]}" ]; then
 		echo "ERROR: diff-cover: no coverage.xml at $coverage_xml — coverage step did not produce output."
 		"{{artifacts}}/scripts/emit-triage-directive.sh"
 		exit 1
@@ -535,7 +544,7 @@ _diff-cover:
 		exit 1
 	fi
 	echo "# Comparing against $compare"
-	if uvx --from diff-cover diff-cover "$coverage_xml" --compare-branch "$compare"; then
+	if uvx --from diff-cover diff-cover "${reports[@]}" --compare-branch "$compare"; then
 		:
 	else
 		ec=$?

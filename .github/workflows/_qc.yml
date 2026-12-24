@@ -45,8 +45,27 @@ on:
         required: false
         type: string
         default: ""
+      parts:
+        description: |
+          JSON list of the parts to run in parallel jobs; one job runs everything by default.
+          `checks` and `tests` split the central checks from the test suites.
+          `tests-1-of-N` ... `tests-N-of-N` split the suites themselves, and a last job then reads their joint coverage.
+          The tier recipe receives the name in QC_PART, so a caller can add parts that its own recipe handles.
+        required: false
+        type: string
+        default: '["all"]'
+      sage_image:
+        description: Container image for the sage profile's test-ci tier
+        required: false
+        type: string
+        default: ghcr.io/dzackgarza/sage:develop
 jobs:
   qc:
+    name: ${{ matrix.part == 'all' && 'qc' || format('qc ({0})', matrix.part) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(inputs.parts) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -61,6 +80,7 @@ jobs:
       QC_SETUP_CACHE_PATHS: ${{ inputs.setup_cache_paths }}
       QC_SETUP_CACHE_KEY_FILES: ${{ inputs.setup_cache_key_files }}
       QC_SETUP_CACHE_PERIOD: ${{ inputs.setup_cache_period }}
+      QC_PART_SUFFIX: ${{ matrix.part != 'all' && format('-{0}', matrix.part) || '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -175,6 +195,8 @@ jobs:
           key: ${{ steps.setup-cache-key.outputs.key }}
       - name: Provision project CI environment
         if: inputs.setup_recipe != ''
+        env:
+          QC_PART: ${{ matrix.part }}
         run: just "$QC_SETUP_RECIPE"
       - name: Save the project CI environment
         if: inputs.setup_cache_paths != '' && steps.setup-cache.outputs.cache-hit != 'true'
@@ -189,33 +211,12 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: .qc-triage/previous-results.json
-          key: qc-triage-${{ github.ref }}-${{ inputs.profile }}-${{ inputs.tier }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: qc-triage${{ env.QC_PART_SUFFIX }}-${{ github.ref }}-${{ inputs.profile }}-${{ inputs.tier }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            qc-triage-${{ github.ref }}-${{ inputs.profile }}-${{ inputs.tier }}-
+            qc-triage${{ env.QC_PART_SUFFIX }}-${{ github.ref }}-${{ inputs.profile }}-${{ inputs.tier }}-
       - name: Resolve diff base on first branch push
         if: inputs.tier == 'test-ci'
-        run: |
-          if ! git cat-file -e "$DIFF_COVER_BASE^{commit}" 2>/dev/null; then
-            default_branch="${{ github.event.repository.default_branch }}"
-            git config --global --add safe.directory "$GITHUB_WORKSPACE"
-            git fetch --no-tags origin "+refs/heads/${default_branch}:refs/remotes/origin/${default_branch}"
-            if git show-ref --verify --quiet "refs/remotes/origin/${default_branch}"; then
-              if merge_base="$(git merge-base HEAD "origin/${default_branch}")"; then
-                DIFF_COVER_BASE="$merge_base"
-              elif git rev-parse HEAD^ >/dev/null 2>&1; then
-                DIFF_COVER_BASE="$(git rev-parse HEAD^)"
-              else
-                echo "No usable base commit for CI diff analysis" >&2
-                exit 1
-              fi
-            elif git rev-parse HEAD^ >/dev/null 2>&1; then
-              DIFF_COVER_BASE="$(git rev-parse HEAD^)"
-            else
-              echo "No usable base commit for CI diff analysis" >&2
-              exit 1
-            fi
-            echo "DIFF_COVER_BASE=$DIFF_COVER_BASE" >> "$GITHUB_ENV"
-          fi
+        run: bash "$HOME/ai-review-ci/ci/resolve-diff-base.sh" "${{ github.event.repository.default_branch }}"
       - name: Fetch repository policy metadata
         env:
           GH_TOKEN: ${{ github.token }}
@@ -223,6 +224,8 @@ jobs:
           gh api --method GET "repos/$GITHUB_REPOSITORY/topics" > "$RUNNER_TEMP/ai-review-ci-repository-topics.json"
           gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100" --jq '.[] | select(has("pull_request") | not) | [.number,.state] | @tsv' > "$RUNNER_TEMP/ai-review-ci-issue-states.tsv"
       - name: Run QC tier
+        env:
+          QC_PART: ${{ matrix.part }}
         run: |
           printf 'export DIRENV_CONFIGURED_CORRECTLY=1\n' > "$HOME/.envrc"
           source_up() { . "$HOME/.envrc"; }
@@ -246,20 +249,28 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: .qc-triage/previous-results.json
-          key: qc-triage-${{ github.ref }}-${{ inputs.profile }}-${{ inputs.tier }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: qc-triage${{ env.QC_PART_SUFFIX }}-${{ github.ref }}-${{ inputs.profile }}-${{ inputs.tier }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Retain development diagnostic triage
-        if: always()
+        if: always() && (matrix.part == 'all' || matrix.part == 'checks' || startsWith(matrix.part, 'tests'))
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: qc-triage-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.tier }}-${{ inputs.profile }}
+          name: qc-triage-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.tier }}-${{ inputs.profile }}${{ env.QC_PART_SUFFIX }}
           path: .qc-triage/
           include-hidden-files: true
           if-no-files-found: error
+      - name: Hand the coverage of this test shard to the joint report
+        if: always() && contains(matrix.part, '-of-')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: qc-coverage-${{ github.run_id }}-${{ github.run_attempt }}${{ env.QC_PART_SUFFIX }}
+          path: .qc-triage/coverage/
+          include-hidden-files: true
+          if-no-files-found: ignore
       - name: Retain test runner output
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: test-results-${{ github.run_id }}-${{ github.run_attempt }}
+          name: test-results-${{ github.run_id }}-${{ github.run_attempt }}${{ env.QC_PART_SUFFIX }}
           path: test-results/
           if-no-files-found: ignore
       - name: Retain Semgrep review input produced by the delegated profile
@@ -269,17 +280,17 @@ jobs:
           name: semgrep-review-${{ github.sha }}
           path: .git/ai-review-ci/semgrep/
           include-hidden-files: true
-          if-no-files-found: warn
+          if-no-files-found: ${{ (matrix.part == 'all' || matrix.part == 'checks') && 'warn' || 'ignore' }}
       - name: Run gh-boundary tests
         env:
           GH_TOKEN: ${{ github.token }}
         run: just -f "$HOME/ai-review-ci/justfiles/python.just" -d . test-gh-boundary
-        if: inputs.run_gh_boundary
+        if: inputs.run_gh_boundary && (matrix.part == 'all' || matrix.part == 'checks')
       - name: Retain python pytest history
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.tier }}-${{ inputs.profile }}-python-pytest-history
+          name: ${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.tier }}-${{ inputs.profile }}${{ env.QC_PART_SUFFIX }}-python-pytest-history
           path: .ai-review-ci/python/pytest-history/*.jsonl
           include-hidden-files: true
           if-no-files-found: ignore
@@ -288,12 +299,60 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.tier }}-${{ inputs.profile }}-sage-pytest-history
+          name: ${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.tier }}-${{ inputs.profile }}${{ env.QC_PART_SUFFIX }}-sage-pytest-history
           path: .ai-review-ci/sage/pytest-history/*.jsonl
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 90
-    container: ${{ inputs.profile == 'sage' && inputs.tier == 'test-ci' && 'ghcr.io/dzackgarza/sage:develop' || '' }}
+    container: ${{ inputs.profile == 'sage' && inputs.tier == 'test-ci' && inputs.sage_image || '' }}
     defaults:
       run:
         shell: bash
+  coverage:
+    needs: qc
+    if: ${{ !cancelled() && contains(inputs.parts, '-of-') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      QC_PROFILE: ${{ inputs.profile }}
+      QC_INFRA_REF: ${{ inputs.infra_ref }}
+      QC_ENFORCEMENT: ${{ inputs.enforcement }}
+      DIFF_COVER_BASE: ${{ github.event_name == 'push' && github.event.before || format('origin/{0}', github.base_ref || github.event.repository.default_branch) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Clone QC infrastructure
+        run: git clone --depth 1 --branch "$QC_INFRA_REF" https://github.com/dzackgarza/ai-review-ci.git "$HOME/ai-review-ci"
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: false
+      - name: Install just
+        uses: extractions/setup-just@v4
+        with:
+          github-token: ${{ github.token }}
+          just-version: '1.59.0'
+      - name: Install bun
+        uses: oven-sh/setup-bun@v2
+      - name: Resolve diff base on first branch push
+        run: bash "$HOME/ai-review-ci/ci/resolve-diff-base.sh" "${{ github.event.repository.default_branch }}"
+      - name: Collect the coverage of every test shard
+        uses: actions/download-artifact@v4
+        with:
+          pattern: qc-coverage-${{ github.run_id }}-*
+          path: .qc-triage/coverage
+          merge-multiple: true
+      - name: Report the joint coverage of the changed lines
+        run: >-
+          uv run --no-project --python 3.14 python "$HOME/ai-review-ci/scripts/ci-triage.py" "$QC_PROFILE"
+          --part coverage --enforcement "$QC_ENFORCEMENT"
+      - name: Retain development diagnostic triage
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: qc-triage-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.tier }}-${{ inputs.profile }}-coverage
+          path: .qc-triage/
+          include-hidden-files: true
+          if-no-files-found: error

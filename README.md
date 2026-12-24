@@ -25,6 +25,20 @@ For Sage, the reusable workflow runs `test-ci` inside `ghcr.io/dzackgarza/sage:d
 A caller's `setup_recipe` runs inside that container, with bun and node installed, and uses the image's Sage.
 Sage `ambient` runs whole-tree Semgrep on the Ubuntu runner and requires no Sage installation.
 
+`_qc.yml` runs everything in one job by default. A repository whose push run takes longer splits it with the `parts` input:
+
+```yaml
+with:
+  tier: test-ci
+  profile: python
+  parts: '["checks", "tests-1-of-3", "tests-2-of-3", "tests-3-of-3"]'
+```
+
+`tests` holds the test suites with their coverage reports and `checks` holds every other check. `tests-I-of-N` runs shard I of N of each suite, and a last job then reports the coverage of the changed lines from all the shards together, so the parts run the same checks as one job.
+[pytest-split](https://jerry-git.github.io/pytest-split/) selects the tests of a Python or Sage shard, and `--shard` those of [bun test](https://bun.com/docs/test) and [Vitest](https://vitest.dev/guide/improving-performance.html#sharding). A `test:ci`, `coverage` or `test` package script reads its shard as `INDEX/COUNT` from `QC_TEST_SHARD`.
+The caller's `test-ci` and `setup_recipe` get the part's name in `QC_PART`, so a repository can add parts of its own that its recipe handles.
+`sage_image` replaces the container of the Sage profile, for example with a smaller tag.
+
 A Sage repository's `tests/acceptance/` suite runs in neither `test-push` nor `test-ci`. It runs on every push in the reusable `.github/workflows/_acceptance.yml`, each file sharded across hosted-runner jobs; its header shows the caller workflow.
 The doctor fails a repository that has `tests/acceptance/` and no `.github/workflows/acceptance.yml` calling it.
 
@@ -261,7 +275,7 @@ This covers the Python and bun-python profiles, the Sage profile (including cove
 Other profiles and tiers do not gain a pytest run merely by enabling history retention.
 
 The reusable workflows `.github/workflows/_qc.yml` and `.github/workflows/_acceptance.yml` publish the JSONL records from the central pytest recipes after testing, including after test failures when the upload step can execute.
-QC artifacts are named `RUN_ID-RUN_ATTEMPT-TIER-PROFILE-python-pytest-history` or `RUN_ID-RUN_ATTEMPT-TIER-PROFILE-sage-pytest-history`. Acceptance shards publish `RUN_ID-RUN_ATTEMPT-sage-pytest-history-SHARD_NAME-SHARD_INDEX` independently of the JUnit summary artifacts.
+QC artifacts are named `RUN_ID-RUN_ATTEMPT-TIER-PROFILE-python-pytest-history` or `RUN_ID-RUN_ATTEMPT-TIER-PROFILE-sage-pytest-history`, with `-PART` after the profile in a split run. Acceptance shards publish `RUN_ID-RUN_ATTEMPT-sage-pytest-history-SHARD_NAME-SHARD_INDEX` independently of the JUnit summary artifacts.
 The requested retention period is 90 days, subject to GitHub's repository and organization limits and earlier deletion.
 No artifact is created if no history was produced.
 Cancellation, runner failure or upload failure can prevent retention.

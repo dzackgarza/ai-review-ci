@@ -5,6 +5,11 @@ Each existing QC recipe is run independently: a compiler failure cannot prevent
 a test result or hide a later debt finding. Development repositories enforce
 correctness while retaining debt as nonblocking evidence. Stabilized repositories
 enforce every finding.
+
+A workflow can split one run into parallel jobs, each of which runs one part:
+``tests`` holds the test suites with their coverage reports and ``checks`` holds every
+other check. ``tests-I-of-N`` runs shard I of N of the suites, and ``coverage`` then
+reads the coverage of all the shards together. ``all`` is the unsplit run.
 """
 from __future__ import annotations
 
@@ -141,6 +146,51 @@ def ci_checks(profile: str) -> tuple[Check, ...]:
     raise ValueError(f"Unknown profile: {profile}")
 
 
+TEST_SUITES = frozenset({"_pytest_with_coverage", "_coverage", "_sage-pytest-coverage"})
+COVERAGE_REPORTS = frozenset({"_diff-cover", "_sage-diff-cover"})
+SHARD = re.compile(r"tests-(?P<index>[1-9][0-9]*)-of-(?P<count>[1-9][0-9]*)")
+
+
+def shard_of(part: str) -> str | None:
+    """Return the ``INDEX/COUNT`` of a shard part, in the form that test runners take."""
+    match = SHARD.fullmatch(part)
+    if match is None or int(match["index"]) > int(match["count"]):
+        return None
+    return f"{match['index']}/{match['count']}"
+
+
+def select_part(checks: tuple[Check, ...], part: str) -> tuple[Check, ...]:
+    """Return the checks that one job of a split run owns."""
+    if part == "all":
+        return checks
+    if part == "tests":
+        recipes = TEST_SUITES | COVERAGE_REPORTS
+        selected = tuple(spec for spec in checks if spec.recipe in recipes)
+    elif part == "checks":
+        selected = tuple(spec for spec in checks if spec.recipe not in TEST_SUITES | COVERAGE_REPORTS)
+    elif part == "coverage":
+        selected = tuple(spec for spec in checks if spec.recipe in COVERAGE_REPORTS)
+    elif shard_of(part) is not None:
+        selected = tuple(spec for spec in checks if spec.recipe in TEST_SUITES)
+    else:
+        raise ValueError(f"Unknown part of a CI run: {part}")
+    if not selected:
+        raise ValueError(f"The part {part} of this CI run holds no check")
+    return selected
+
+
+def part_environment(part: str, report_dir: Path) -> dict[str, str]:
+    """Return what the recipes of a shard or of the joint coverage report read."""
+    shard = shard_of(part)
+    if shard is None and part != "coverage":
+        return {}
+    directory = Path(os.environ.get("QC_COVERAGE_DIR", report_dir / "coverage")).resolve()
+    environment = {"QC_COVERAGE_DIR": str(directory)}
+    if shard is not None:
+        environment["QC_TEST_SHARD"] = shard
+    return environment
+
+
 def ambient_checks(profile: str) -> tuple[Check, ...]:
     checks = []
     if profile in ("python", "sage", "bun", "bun-python", "bun-playwright", "rust"):
@@ -239,10 +289,11 @@ def run(
     *,
     enforcement: str = "none",
     caller_checks: tuple[Check, ...] = (),
+    part: str = "all",
 ) -> int:
     if enforcement not in ("none", "correctness", "all"):
         raise ValueError(f"Unknown enforcement mode: {enforcement}")
-    checks = (ci_checks(profile) if tier == "ci" else ambient_checks(profile)) + caller_checks
+    checks = select_part((ci_checks(profile) if tier == "ci" else ambient_checks(profile)) + caller_checks, part)
     if len({spec.id for spec in checks}) != len(checks):
         raise ValueError("Duplicate CI diagnostic check ID")
     report_dir.mkdir(parents=True, exist_ok=True)
@@ -254,7 +305,7 @@ def run(
         print(f"[{spec.category}] {spec.id}", flush=True)
         with logfile.open("w", encoding="utf-8") as stream:
             try:
-                env = {**os.environ, "AI_REVIEW_CI_FAILURE_MODE": "triage"}
+                env = {**os.environ, "AI_REVIEW_CI_FAILURE_MODE": "triage", **part_environment(part, report_dir)}
                 process = subprocess.Popen(
                     command, env=env, stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT, text=True, errors="replace",
@@ -289,6 +340,7 @@ def run(
         "phase": "development",
         "profile": profile,
         "tier": tier,
+        "part": part,
         "enforcement": enforcement,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "checks": results,
@@ -307,7 +359,7 @@ def run(
     burndown["finding_burndown"] = compare_findings(payload, previous)
     (report_dir / "burndown.json").write_text(json.dumps(burndown, indent=2) + "\n")
     summary = [
-        f"## {profile} {tier} — development diagnostics",
+        f"## {profile} {tier}{'' if part == 'all' else f' ({part})'} — development diagnostics",
         "",
         f"{len(results) - len(failures)} passed; {len(failures)} failed. Failures are recorded, not waived.",
         "",
@@ -360,6 +412,10 @@ def main() -> int:
         help="Failure classes that make the command fail",
     )
     parser.add_argument(
+        "--part", default=os.environ.get("QC_PART", "all"),
+        help="Part of a split run: all, tests, checks, tests-I-of-N or coverage",
+    )
+    parser.add_argument(
         "--caller-check", nargs=2, action="append", default=[], metavar=("ID", "RECIPE"),
         help="Include a consuming repository's own Just recipe as an independent debt check",
     )
@@ -375,6 +431,7 @@ def main() -> int:
             args.profile, args.tier, args.report_dir,
             enforcement=args.enforcement,
             caller_checks=extras,
+            part=args.part,
         )
     except ValueError as error:
         parser.error(str(error))
