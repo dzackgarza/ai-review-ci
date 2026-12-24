@@ -495,10 +495,13 @@ def compare(findings: list[Finding], root: Path, version: str, base: str | None,
         return findings, f"the base did not build: {failure}"
     fresh = introduced(findings, known, renamed)
     older = [item for item in fresh if repeats_base(item, root, version, stale.get(renamed.get(item.path, item.path)))]
-    if older:
-        files = " ".join(sorted({item.path for item in older}))
-        print(f"Not counted: {len(older)} warning(s) on unchanged lines of files that did not compile at the base: {files}")
-    return [item for item in fresh if item not in older], ""
+    # Nothing that compiled is lost when such an importer has an error of its own, and a series of repairs
+    # that goes through the files one by one needs each step to pass.
+    hidden = [item for item in fresh if item.code == "error" and item.path in stale and item.path not in changed]
+    for items, what in ((older, "warning(s) on unchanged lines of"), (hidden, "error(s) in unchanged")):
+        if items:
+            print(f"Not counted: {len(items)} {what} files that did not compile at the base: {' '.join(sorted({item.path for item in items}))}")
+    return [item for item in fresh if item not in older and item not in hidden], ""
 
 
 def repeats_base(item: Finding, root: Path, version: str, old: set[str] | None) -> bool:
