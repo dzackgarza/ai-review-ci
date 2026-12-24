@@ -50,8 +50,9 @@ python3 ~/ai-review-ci/scripts/test-focus.py --runner pytest --file tests/test_p
 Use `--python PATH` only when selecting another prepared Python interpreter.
 Otherwise the runner uses `AI_REVIEW_CI_TEST_PYTHON` when set, or the caller's
 `.venv/bin/python`. A missing runtime fails; provision it once, then retry.
-`--case` is literal: pytest uses a node suffix and Bun escapes and anchors the full
-name. Do not turn several names into a regex union. `--junit-report PATH` selects
+`--case` is literal: pytest uses a node suffix, and the script runners match a test
+title with as many of its group titles before it as you give, so that a title inside
+`describe.each` selects its test in every repeat. Exit 5 means that nothing matched. Do not turn several names into a regex union. `--junit-report PATH` selects
 the native report destination; the default is beside the retained log in Git metadata.
 `--timeout SECONDS` changes an explicitly justified budget. Timeout terminates
 the owned process group and returns 124. Native test failure statuses stay nonzero.

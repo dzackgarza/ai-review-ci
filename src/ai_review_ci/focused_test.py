@@ -131,7 +131,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runner", choices=["bun", "pytest", "mocha", "vitest", "playwright", "node-script"], required=True)
     parser.add_argument("--file", type=Path, required=True, help="One literal test file in the current repository.")
-    parser.add_argument("--case", help="One exact native full test name, or a pytest node suffix.")
+    parser.add_argument("--case", help="One literal test title, with as many of its group titles before it as identify it, or a pytest node suffix.")
     parser.add_argument("--launcher", type=Path, help="Prepared Mocha wrapper that preserves project setup.")
     parser.add_argument("--require", action="append", default=[], help="Mocha setup module; repeat for multiple modules.")
     parser.add_argument("--node-import", action="append", default=[], help="Node import for Mocha or a standalone Node test script.")
@@ -175,6 +175,8 @@ def main() -> int:
         report = Path(configured_report).resolve() if configured_report else run / "junit.xml"
         report.parent.mkdir(parents=True, exist_ok=True)
         report.unlink(missing_ok=True)
+        # A script runner joins the titles of the groups and the test with spaces, and a repeated group's title differs per value.
+        selected = f"(^| ){re.escape(args.case or '')}$"
         if args.runner == "pytest":
             python = args.python or os.environ.get("AI_REVIEW_CI_TEST_PYTHON") or str(cwd / ".venv/bin/python")
             command = [python, "-m", "pytest", "-q", f"--junitxml={report}", str(source)]
@@ -183,7 +185,7 @@ def main() -> int:
         elif args.runner == "bun":
             command = ["bun", "test", "--no-install", str(source), "--reporter=junit", f"--reporter-outfile={report}"]
             if args.case is not None:
-                command.extend(["--test-name-pattern", "^" + re.escape(args.case) + "$"])
+                command.extend(["--test-name-pattern", selected])
         elif args.runner == "mocha":
             launcher = args.launcher.resolve() if args.launcher is not None else cwd / "node_modules/.bin/mocha"
             command = [str(launcher), "--no-config", "--no-package", "--fail-zero", "--forbid-only", "--timeout", "30000", "--reporter", "xunit", "--reporter-option", f"output={report}"]
@@ -193,16 +195,16 @@ def main() -> int:
                 command.extend(["--require", module])
             command.append(str(source))
             if args.case is not None:
-                command.extend(["--grep", "^" + re.escape(args.case) + "$"])
+                command.extend(["--grep", selected])
         elif args.runner == "vitest":
             Path(f"{report}.json").unlink(missing_ok=True)
             command = ["bun", "run", "--no-install", "vitest", "run", str(source), "--no-file-parallelism", "--maxWorkers=1", "--reporter=default", "--reporter=junit", "--reporter=json", f"--outputFile.junit={report}", f"--outputFile.json={report}.json"]
             if args.case is not None:
-                command.extend(["--testNamePattern", "^" + re.escape(args.case) + "$"])
+                command.extend(["--testNamePattern", selected])
         elif args.runner == "playwright":
             command = ["bun", "run", "--no-install", "playwright", "test", "^" + re.escape(str(source)) + "$", "--workers=1", "--retries=0", "--repeat-each=1", "--reporter=line,junit", "--trace=on", f"--output={run / 'artifacts'}"]
             if args.case is not None:
-                command.extend(["--grep", "^" + re.escape(args.case) + "$"])
+                command.extend(["--grep", selected])
         else:
             command = ["node"]
             for module in args.node_import:
@@ -232,7 +234,8 @@ def main() -> int:
         print(f"JUnit: {report}; reported non-skipped cases {count}; failure elements {failures}; errors {errors}")
         if count == 0:
             print("The selector executed no tests. Supply one existing file and an exact case name.", file=sys.stderr)
-            return status or 5
+            # Bun and Mocha exit as failed when a selector matches nothing; the report tells that from a file that did not load.
+            return status or 2 if errors else 5
         if errors or (failures and status == 0):
             return status or 2
         return status
