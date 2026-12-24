@@ -1,0 +1,32 @@
+name: Watch
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch: {}
+permissions:
+  contents: write
+  issues: write
+concurrency:
+  group: watch
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out this repository
+        uses: actions/checkout@v4
+      - name: Check out dzackgarza/ai at main outside this tree
+        run: git clone --quiet --depth 1 --branch main https://github.com/dzackgarza/ai.git "$RUNNER_TEMP/ai"
+      - name: Compare the guarded repositories with the pins
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 scripts/watch.py all --checkout "ai=$RUNNER_TEMP/ai"
+      - name: Publish the pin of each new suite tag
+        if: ${{ !cancelled() }}
+        run: git push origin "HEAD:$GITHUB_REF"
