@@ -390,7 +390,8 @@ def compare(findings: list[Finding], root: Path, base: str | None, changed: dict
 
 def examine(
     root: Path, tree: Path, version: str, base: str | None, changed: dict[str, str | None], removed: list[str], deadline: float, *, transitive: bool
-) -> tuple[list[Finding], str]:
+) -> tuple[list[Finding], str, int]:
+    """Compile the changed Lean files and their importers; return the findings, why they were not compared, and the steps without a result."""
     sources = [path for path in changed if path.endswith(".lean") and PurePosixPath(path).name != "lakefile.lean" and not excluded(path)]
     users = importing([*sources, *(path for path in removed if path.endswith(".lean"))], import_graph(root, version), transitive)
     configured = {package_of(path, tree) for path in [*changed, *removed] if PurePosixPath(path).name in CONFIGURATION}
@@ -402,6 +403,7 @@ def examine(
         else:
             grouped.setdefault(package, []).append(path)
     findings = []
+    unfinished = 0
     for package, paths in grouped.items():
         require_dependencies(tree, package)
         started = time.monotonic()
@@ -414,19 +416,21 @@ def examine(
             queued = f", of which {build.queued} s waiting for another heavy gate" if build.queued else ""
             print(f"Lean: Lake compiled {scope} in {time.monotonic() - started:.1f} s{queued}")
         elif build.waited:
+            unfinished += 1
             print(f"No result: Lean: another heavy gate held the machine for the whole time budget; {scope} not compiled")
         else:
+            unfinished += 1
             kept = "; compiled modules are kept for the next run" if tree == root else ""
             print(f"No result: Lean: the time budget ended before Lake compiled {scope}{kept}")
     if not findings:
-        return [], ""
-    return compare(findings, root, base, changed, deadline)
+        return [], "", unfinished
+    return *compare(findings, root, base, changed, deadline), unfinished
 
 
 def check(ranges: list[tuple[str, str | None]], scope: Literal["staged", "push"], other_paths: list[str], deadline: float) -> int:
     """Print the Lean findings that each candidate introduces; return the number that blocks it."""
     root = Path(subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=True).stdout.strip()).resolve()
-    defects = unavailable = 0
+    defects = unavailable = unfinished = 0
     edited = list(other_paths)
     for version, base in ranges:
         changed, removed = lean_changes(root, version, base)
@@ -435,15 +439,16 @@ def check(ranges: list[tuple[str, str | None]], scope: Literal["staged", "push"]
         edited.extend([*changed, *removed])
         try:
             if same_sources(root, version):
-                findings, uncompared = examine(root, root, version, base, changed, removed, deadline, transitive=scope == "push")
+                findings, uncompared, stopped = examine(root, root, version, base, changed, removed, deadline, transitive=scope == "push")
             else:
                 print("Lean: the worktree differs from the candidate, so Lake builds a snapshot of the candidate")
                 with snapshot(root, version) as tree:
-                    findings, uncompared = examine(root, tree, version, base, changed, removed, deadline, transitive=scope == "push")
+                    findings, uncompared, stopped = examine(root, tree, version, base, changed, removed, deadline, transitive=scope == "push")
         except Unavailable as failure:
             print(f"ERROR: check unavailable: {failure}", file=sys.stderr)
             unavailable += 1
             continue
+        unfinished += stopped
         if uncompared:
             print(f"Not compared with the base, because {uncompared}. In the files that the base has, only errors and sorry block.")
         for item in sorted(findings, key=lambda item: (item.path, item.line, item.code)):
@@ -454,4 +459,6 @@ def check(ranges: list[tuple[str, str | None]], scope: Literal["staged", "push"]
     if defects and all(supports_tests(path) for path in edited):
         print("This change edits only tests, so a Lean failure is a reproduction and does not block it.")
         defects = 0
-    return defects + unavailable
+    if unfinished:
+        print(f"{unfinished} Lean step(s) without a result refuse the change")
+    return defects + unavailable + unfinished

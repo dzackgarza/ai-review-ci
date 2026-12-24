@@ -228,11 +228,33 @@ def test_slow_build_ends_at_the_budget_and_refuses(project: Path, monkeypatch: p
     assert "Demo/Wrong.lean:1: error" in output
     git(project, "rm", "-qf", "Demo/Wrong.lean")
     status, output = gate(project, LOCAL_COMMIT)
+    print(output)
     assert "No result: Lean: the time budget ended" in output
+    assert "1 Lean step(s) without a result refuse the change" in output
     assert status == 1, output
     commit(project, {})
     status, output = gate(project, LOCAL_PUSH)
     assert "No result: Lean: the time budget ended" in output
+    assert "1 Lean step(s) without a result refuse the change" in output
+    assert status == 1, output
+
+
+def test_held_machine_refuses(project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    locks = tmp_path / "locks"
+    locks.mkdir()
+    monkeypatch.setenv("AI_REVIEW_CI_HEAVY_GATE_LOCK_DIR", str(locks))
+    monkeypatch.setenv("AI_REVIEW_CI_LOCAL_BUDGET", "5")
+    put(project, {"Demo/Base.lean": "def base (n : Nat) : Nat := 1 + n\n"})
+    holder = subprocess.Popen(["flock", str(locks / "slot-1.lock"), "sh", "-c", "echo held; sleep 20"], stdout=subprocess.PIPE, text=True)
+    assert holder.stdout is not None
+    assert holder.stdout.readline() == "held\n"
+    try:
+        status, output = gate(project, LOCAL_COMMIT)
+    finally:
+        holder.kill()
+        holder.wait()
+    assert "No result: Lean: another heavy gate held the machine" in output
+    assert "1 Lean step(s) without a result refuse the change" in output
     assert status == 1, output
 
 

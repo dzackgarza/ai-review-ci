@@ -37,7 +37,7 @@ A worker changes one line of a Lean file in a project that imports Mathlib and h
 
 1. **Given** a prepared project, **When** the recipe runs, **Then** it prints the median of three runs of each tier and adds six rows to `records/tier-timing.tsv`, and the project's own files are unchanged.
 2. **Given** a Lean change whose push check takes longer than 60 seconds and less than the push budget, **When** `just test-push` runs, **Then** it reports the compile result.
-3. **Given** a budget that ends, **When** a tier stops, **Then** its line contains `No result`, the elapsed seconds of the step that stopped and the limit.
+3. **Given** a budget that ends, **When** a tier stops, **Then** its line contains `No result`, the elapsed seconds of the step that stopped and the limit, and the tier exits non-zero.
 
 4. **Given** a nested package that locks the repository by git, **When** a module that it imports is pushed, **Then** the tier checks the importers of the repository's own package, names the files of the nested package on a line that begins with `Not checked`, and does not ask for its dependencies.
 

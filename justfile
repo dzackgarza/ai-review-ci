@@ -49,6 +49,7 @@ _accept-005-v1-1a:
     just test-file tests/test_measure_lean_tiers.py
     just test-file tests/test_local_feedback.py
     just measure-lean-tiers tests/fixtures/mathlib-project
+    uv run --no-project --python 3.14 --with pytest==9.1.1 python -m pytest -q -rP tests/test_local_lean.py -m lean_boundary -k "slow_build or held"
 
 [doc("Run one literal test file or exact case (pytest for .py, bun test for .ts) with a 60-second default budget.")]
 test-file file test_case="":
