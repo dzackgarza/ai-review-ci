@@ -401,3 +401,41 @@ def test_caller_owned_ci_check_is_reported_in_nonblocking_burndown(tmp_path: Pat
         command + ["--enforcement", "all"], env=env, cwd=tmp_path, text=True, capture_output=True,
     )
     assert enforced.returncode == 1
+
+
+def test_ci_shows_the_output_of_a_check_in_the_job_log_while_the_check_runs(tmp_path: Path) -> None:
+    """A job that the runner stops before the report is uploaded still shows what the check printed."""
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    executable = fake_bin / "just"
+    executable.write_text(
+        "#!/bin/sh\n"
+        "if [ \"$1\" = slow-suite ]; then\n"
+        "  echo 'story 1 of 2 passed'\n"
+        "  sleep 30\n"
+        "fi\n"
+        "exit 0\n"
+    )
+    executable.chmod(0o755)
+    env = os.environ | {"PATH": str(fake_bin) + os.pathsep + os.environ["PATH"]}
+    report = tmp_path / "report"
+    triage = subprocess.Popen(
+        [
+            sys.executable, TRIAGE, "docs-and-configs", "--report-dir", str(report),
+            "--caller-check", "research-slow-suite", "slow-suite",
+        ],
+        env=env, cwd=tmp_path, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    )
+    try:
+        shown = []
+        assert triage.stdout is not None
+        for line in triage.stdout:
+            shown.append(line)
+            if "research-slow-suite" in line:
+                break
+        assert triage.stdout.readline() == "story 1 of 2 passed\n", "".join(shown)
+        assert triage.poll() is None
+        assert "story 1 of 2 passed" in (report / "research-slow-suite.log").read_text()
+    finally:
+        triage.kill()
+        triage.wait()
