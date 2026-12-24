@@ -18,6 +18,7 @@ Everything is public and owned by one account. The guard therefore detects; it d
 | Commit tier | Keeps its 60 seconds for all checks together. | A larger limit from the measurement: feedback at a commit must stay fast, and the push tier covers all importers. |
 | Push tier for Lean | Its own budget, set once from the measurement: twice the median, rounded up to 10 seconds, at least 60 and at most 600. | One variable for each consumer: every consumer would maintain a number. No limit: a push could hang behind a full rebuild. |
 | What a change must look like when it is timed | A new theorem at the end of the file. | A comment: Lake compares the compiled output, a comment leaves it equal, and no importer is built again. |
+| Declaration linters, such as the one for the normal form of `simp` lemmas | On the changed modules at the commit, in the shared tier. Linting one module costs little more than importing it: the audit of the whole of lean-categories, 20130 declarations with thirteen linters, takes 17 to 39 seconds in the recorded builds. | Only at the push: pushes happen at the end of a milestone, so a fault would stay unseen for days. The whole library at the commit: it needs all importers of the changed module compiled. A copy in each consumer: the linters are the same for all. |
 | Where the append-only check lives | One script here, used by a reusable workflow and by the hourly watch. | A copy in cas-dsl: a commit could change the check and the suite together. |
 | What it compares with | The state before the push, and the latest `suite-*` tag. | The merge base with `main`: work happens on `main`, so the merge base is the pushed commit itself. |
 | How a finding is reported | The job fails and opens one issue in this repository. | An issue or a commit status in another repository: that needs a stored token with write access to all repositories, which is a new secret worth stealing. |
@@ -69,6 +70,7 @@ A commit removes the guard's caller from cas-dsl, an account setting removes a r
 - **FR-007**: `watch.yml` MUST compare, every hour, the workflow files of the four repositories, the programs that judge the work in them, their rulesets and the suite tags of cas-dsl with the pins in `pins/`, MUST report a new suite tag that is not on `main` or that lacks a line of the preceding one, and MUST check the roles of all new commits of the four repositories and the append-only property of the suite.
 - **FR-008**: Each finding of the watch MUST fail the job and MUST appear in one open issue of this repository; a finding that is already in an open issue MUST NOT open another.
 - **FR-009**: A pin MUST change only by a commit in this repository that names the task that changed the guarded object. The one exception is the first sight of a new suite tag that passes its checks, which the watch records itself.
+- **FR-010**: The commit tier and the push tier MUST run the declaration linters `simpNF`, `simpComm`, `checkType`, `synTaut`, `unusedHavesSuffices`, `impossibleInstance` and `nonClassInstance` on every changed module of a package that depends on Batteries, after the compilation and within the same time limit. An introduced finding MUST block. When the time ends before the linters have finished, the line MUST say `No result`.
 
 ## Success Criteria *(mandatory)*
 
@@ -76,6 +78,7 @@ A commit removes the guard's caller from cas-dsl, an account setting removes a r
 - **SC-002**: Each of the changes in User Story 2 makes the guard fail with a message that names the file or row.
 - **SC-003**: Each of the changes in User Story 3 is reported by the first watch run after it.
 - **SC-004**: On the unchanged repositories the watch reports nothing.
+- **SC-005**: A staged `simp` lemma that is not in normal form is refused by `just test-commit` on the fixture project within 60 seconds.
 
 ## Already in place
 

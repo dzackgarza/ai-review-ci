@@ -4,7 +4,7 @@
 
 ## Summary
 
-Five pushes. `v1.1a` measures the Lean tiers and sets the push budget. `v1.1b` adds the append-only check, the reusable workflow and the hourly watch. `v1.2` writes the first pins, after cas-dsl has its workflow files. `v1.13` and `v1.16` pin the programs with which cas-dsl judges its own work, each after the last task that changes them.
+Five pushes. `v1.1a` measures the Lean tiers, sets the push budget and adds the declaration linters to both tiers. `v1.1b` adds the append-only check, the reusable workflow and the hourly watch. `v1.2` writes the first pins, after cas-dsl has its workflow files. `v1.13` and `v1.16` pin the programs with which cas-dsl judges its own work, each after the last task that changes them.
 
 ## Technical context
 
@@ -23,6 +23,10 @@ The checks are central and the consumers stay thin (R2). No consumer can silence
 `scripts/measure_lean_tiers.py DIR` copies the project without `.lake/packages`, links the packages directory, and commits the copy as the base in a scratch repository with a local bare `origin`. For each run it appends a new theorem to the leaf file, so that the compiled output differs, and times `just test-commit` with the change staged. For the push tier it commits the change and times `just test-push` with the largest budget, 600 seconds, so that the work is measured and not the present limit. The original directory is only read.
 
 The budget is a constant in `justfiles/lean.just`, set by the same task from the recorded medians. The recipe exports `AI_REVIEW_CI_LOCAL_BUDGET` for the push tier when the caller has not set it. `src/ai_review_ci/local_feedback.py` reads that variable already.
+
+### Declaration linters (T009)
+
+After a finished build, `local_lean.py` writes a temporary Lean file that imports the changed modules and calls `#lint- only … in <module>` for each. The command takes every declaration of the environment whose module name begins with the given name, so no other declaration is examined. The findings go through the same comparison with the base as those of the compiler.
 
 ### Append-only check (T004)
 
@@ -45,4 +49,4 @@ The job has the permissions `contents: write` (the pin of a new suite tag) and `
 
 ## Order
 
-T003; T004, T005; T006 after the workflow files of cas-dsl exist; T007 after cas-dsl v1.13; T008 after cas-dsl v1.16.
+T003, T009; T004, T005; T006 after the workflow files of cas-dsl exist; T007 after cas-dsl v1.13; T008 after cas-dsl v1.16.
