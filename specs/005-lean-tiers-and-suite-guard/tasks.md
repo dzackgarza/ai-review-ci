@@ -56,7 +56,7 @@ Acceptance: just _accept-005-v1-2a
 Paths: src/ai_review_ci/local_lean.py, justfile, tests/test_local_lean.py, README.md, specs/005-lean-tiers-and-suite-guard/tasks.md
 Focused preparation: just _prepare-test
 Budget: 2h
-- [ ] T010 id = "T010"
+- [x] T010 id = "T010"
     order = 3
     prerequisites = ["T013"]
     requirements = ["FR-011", "SC-006"]

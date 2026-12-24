@@ -319,10 +319,11 @@ That distinction does not exempt the infrastructure from its own tests or CI.
 
 | Recipe | What Lake compiles | What blocks |
 | --- | --- | --- |
-| `test-commit` | the staged Lean files and their direct importers | errors, `sorry`, deprecated names and linter warnings that the change introduces |
-| `test-push` | the outgoing Lean files and all their importers | the same |
+| `test-commit` | the staged Lean files and their direct importers that see the change | errors, `sorry`, deprecated names and linter warnings that the change introduces |
+| `test-push` | the outgoing Lean files and all their importers that see the change | the same |
 | `test-ci` | the default targets from the locked dependencies | a failed build or axiom audit; every linter warning, `sorry` and semgrep finding is recorded as debt |
 
+An importing file sees the change when it lies in the Lake package of the module that it imports, or when the `lake-manifest.json` of its package takes that package by path; a package without a manifest that requires packages is unprepared and refused. A package that locks this repository by git compiles against a published revision, so its files are checked when they change themselves. Each importing file that is left out is named on a line that begins with `Not checked` and gives the reason, and importing files in a directory that the shared exclusions name are counted for each such directory; a Lake configuration file in such a directory changes nothing.
 The local gates use Lake's own build, so a file whose inputs are unchanged is not compiled again. A change of the Lake configuration also builds the default targets.
 When the Lean files of the working tree equal the candidate, the gate builds in the working tree, and the build serves the next edit. Otherwise it builds a snapshot of the candidate that starts from the working tree's build.
 Lean's linters run during compilation; a project enables more of them in its Lake configuration (`weak.linter.*` options). A finding that the base already has is not reported. `linter.style.*` findings are printed as `advice` and do not block.
