@@ -255,10 +255,17 @@ def run(
         with logfile.open("w", encoding="utf-8") as stream:
             try:
                 env = {**os.environ, "AI_REVIEW_CI_FAILURE_MODE": "triage"}
-                exit_code = subprocess.run(
-                    command, env=env, stdout=stream,
-                    stderr=subprocess.STDOUT, check=False,
-                ).returncode
+                process = subprocess.Popen(
+                    command, env=env, stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT, text=True, errors="replace",
+                )
+                assert process.stdout is not None
+                for line in process.stdout:
+                    stream.write(line)
+                    stream.flush()
+                    sys.stdout.write(line)
+                    sys.stdout.flush()
+                exit_code = process.wait()
             except OSError as error:
                 stream.write(f"Unable to launch check: {error}\n")
                 exit_code = 127
