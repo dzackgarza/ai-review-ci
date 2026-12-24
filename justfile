@@ -51,9 +51,9 @@ _accept-005-v1-1a:
     just measure-lean-tiers tests/fixtures/mathlib-project
     uv run --no-project --python 3.14 --with pytest==9.1.1 python -m pytest -q -rP tests/test_local_lean.py -m lean_boundary -k "slow_build or held"
 
-[doc("Run one literal test file or exact case (pytest for .py, bun test for .ts) with a 60-second default budget.")]
+[doc("Run one literal test file or exact case (pytest for .py, bun test for .ts) with a 60-second default budget. A file whose every case has a boundary mark runs with that mark.")]
 test-file file test_case="":
-    @python3 "{{repo}}/scripts/test-focus.py" --runner {{if file =~ '\.ts$' { "bun" } else { "pytest" } }} --file {{quote(file)}} {{if test_case == "" { "" } else { "--case " + quote(test_case) }}}
+    @{{if shell('grep -cE "^pytestmark = pytest\.mark\.\w+_boundary$" "$1" || true', file) == "1" { "PYTEST_ADDOPTS='-m \"\"' " } else { "" } }}python3 "{{repo}}/scripts/test-focus.py" --runner {{if file =~ '\.ts$' { "bun" } else { "pytest" } }} --file {{quote(file)}} {{if test_case == "" { "" } else { "--case " + quote(test_case) }}}
 
 [doc("Prepare the locked .venv that test-file runs pytest with.")]
 [private]

@@ -9,9 +9,9 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+pytestmark = pytest.mark.gh_boundary
 
 
-@pytest.mark.gh_boundary
 def test_database_topic_exempts_only_field_defaults(tmp_path: Path) -> None:
     subprocess.run(["git", "init", "--quiet", str(tmp_path)], check=True)
     subprocess.run(["git", "remote", "add", "origin", "https://github.com/dzackgarza/lattice-database.git"], cwd=tmp_path, check=True)
@@ -37,7 +37,6 @@ def test_database_topic_exempts_only_field_defaults(tmp_path: Path) -> None:
     assert "HTTP 404" in unavailable.stdout + unavailable.stderr
     assert "exempts no-field-default" not in unavailable.stdout + unavailable.stderr
 
-@pytest.mark.gh_boundary
 def test_tokenless_hosted_scanner_uses_scoped_live_topic_metadata(tmp_path: Path) -> None:
     repository = "dzackgarza/lattice-database"
     checkout = tmp_path / "checkout"

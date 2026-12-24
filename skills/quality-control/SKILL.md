@@ -70,7 +70,7 @@ The three QC gate recipes keep their existing names:
 Local syntax parsers cover Python, Sage, JSON and TOML. Sage requires the prepared
 Sage runtime when a changed Sage blob needs parsing. Files that no check examines,
 such as Rust source, are reported as not checked. One gate has a budget of 60
-seconds, and so have the tests of one push. A check that does not finish is printed as `No result` and refuses the change;
+seconds, and so have the tests of one push. A check that does not finish, or a test that does not run, is printed as `No result` and refuses the change;
 it is not evidence. `ERROR: check unavailable` for Lean names the command that
 prepares the locked dependencies; run it, then repeat the gate. A line that starts with `advice:` names a policy finding that the
 change introduces; it does not block, but correct it when the policy applies. No local result claims that types or the full suite pass.

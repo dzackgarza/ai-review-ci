@@ -34,8 +34,7 @@ BIOME_RULES = (
 )
 ADVICE = ("BLE001", "no-")
 NO_TEST = 5
-TIMED_OUT = 124
-NO_RESULT = {NO_TEST, 75, TIMED_OUT, 127}
+NO_RESULT = {NO_TEST, 75, 124, 127}
 GITHUB_ERROR = re.compile(r"^::error title=(?P<code>[^,]*),file=(?P<file>[^,]*),line=(?P<line>\d+),[^:]*::(?P<message>.*)$", re.MULTILINE)
 
 
@@ -235,7 +234,6 @@ def test_changes(changes: list[Change], root: Path) -> int:
             ends = budget()
             status, output, error = run(["just", "test-file", test.path, *([test.case] if test.case else [])], root, ends)
             if status == NO_TEST and test.case:
-                # The runner gives this case another name than the source does.
                 test = Case(test.path, "")
                 status, output, error = run(["just", "test-file", test.path], root, ends)
         except NoResult:
@@ -244,11 +242,9 @@ def test_changes(changes: list[Change], root: Path) -> int:
             continue
         if status == 0:
             print(f"Test passed: {test}")
-        elif status == TIMED_OUT:
+        elif status in NO_RESULT:
             print(f"No result: {test}: exit {status}\n{error}", file=sys.stderr)
             unfinished += 1
-        elif status in NO_RESULT:
-            print(f"No result: {test}: exit {status}\n{error}")
         else:
             print(f"Test failed: {test}\n{output}{error}", file=sys.stderr)
             failed += 1
@@ -262,7 +258,7 @@ def test_changes(changes: list[Change], root: Path) -> int:
     if late or left_out:
         print(f"Tests: {len(chosen) - len(late)} test(s) ran, from {len(ran - {test.path for test in late})} of {len(ran | set(left_out))} related test files. CI runs the rest; this push says nothing about them.")
     if unfinished:
-        print(f"{unfinished} check(s) without a result: a test that does not finish refuses the push.", file=sys.stderr)
+        print(f"{unfinished} check(s) without a result: a test without a result refuses the push.", file=sys.stderr)
     if failed and proof_only:
         print("This push changes only tests, so a failing test is a reproduction and does not block it.")
         return unfinished
