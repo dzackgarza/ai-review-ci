@@ -51,7 +51,30 @@ def test_the_parts_of_a_split_run_hold_every_check(tmp_path: Path, profile: str)
         assert repeated == (suites if len(split) > 2 else set())
 
 
-@pytest.mark.parametrize(("profile", "part"), [("python", "tests-3-of-2"), ("python", "test"), ("docs-and-configs", "tests")])
+def test_the_checks_of_a_sage_run_split_by_their_need_of_sage(tmp_path: Path) -> None:
+    whole = checks_run(tmp_path, "sage", "checks")
+    static = checks_run(tmp_path, "sage", "checks-static")
+    with_sage = checks_run(tmp_path, "sage", "checks-sage")
+    assert sorted(static + with_sage) == sorted(whole)
+
+    def needs_sage(part: str) -> list[bool]:
+        records = json.loads((tmp_path / f"report-{part}" / "results.json").read_text())["checks"]
+        commands = [record["command"] for record in records if record["command"][1] == "-f"]
+        shown = [subprocess.run([*command[:3], "--show", command[5]], capture_output=True, text=True, check=True) for command in commands]
+        return ["_sage-python" in recipe.stdout for recipe in shown]
+
+    assert not any(needs_sage("checks-static"))
+    assert all(needs_sage("checks-sage"))
+
+
+def test_a_profile_without_sage_holds_every_check_in_its_static_part(tmp_path: Path) -> None:
+    assert checks_run(tmp_path, "python", "checks-static") == checks_run(tmp_path, "python", "checks")
+
+
+@pytest.mark.parametrize(
+    ("profile", "part"),
+    [("python", "tests-3-of-2"), ("python", "test"), ("docs-and-configs", "tests"), ("python", "checks-sage")],
+)
 def test_a_part_that_would_run_nothing_is_refused(tmp_path: Path, profile: str, part: str) -> None:
     result = subprocess.run(
         [sys.executable, str(TRIAGE), profile, "--report-dir", str(tmp_path / "report"), "--part", part],
@@ -140,6 +163,11 @@ def test_the_workflow_runs_one_job_unless_the_caller_asks_for_parts() -> None:
     for name in ("Provision project CI environment", "Run QC tier"):
         step = next(step for step in qc["steps"] if step.get("name") == name)
         assert step["env"]["QC_PART"] == "${{ matrix.part }}"
+    checkouts = [
+        step["with"] for job in workflow["jobs"].values() for step in job["steps"]
+        if step.get("uses", "").startswith("actions/checkout@")
+    ]
+    assert [(checkout["fetch-depth"], checkout["filter"]) for checkout in checkouts] == [(0, "tree:0")] * 2
     coverage = workflow["jobs"]["coverage"]
     assert coverage["needs"] == "qc"
     assert any("--part coverage" in step.get("run", "") for step in coverage["steps"])

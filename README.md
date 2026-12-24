@@ -35,6 +35,7 @@ with:
 ```
 
 `tests` holds the test suites with their coverage reports and `checks` holds every other check. `tests-I-of-N` runs shard I of N of each suite, and a last job then reports the coverage of the changed lines from all the shards together, so the parts run the same checks as one job.
+In a Sage repository, `checks-static` and `checks-sage` split `checks` once more: `checks-static` holds the checks that need no Sage installation and runs on the plain runner, without the container; `checks-sage` holds the four that preparse or import Sage code.
 [pytest-split](https://jerry-git.github.io/pytest-split/) selects the tests of a Python or Sage shard, and `--shard` those of [bun test](https://bun.com/docs/test) and [Vitest](https://vitest.dev/guide/improving-performance.html#sharding). A `test:ci`, `coverage` or `test` package script reads its shard as `INDEX/COUNT` from `QC_TEST_SHARD`.
 The caller's `test-ci` and `setup_recipe` get the part's name in `QC_PART`, so a repository can add parts of its own that its recipe handles.
 `sage_image` replaces the container of the Sage profile, for example with a smaller tag.

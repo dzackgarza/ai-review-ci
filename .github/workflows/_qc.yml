@@ -49,6 +49,7 @@ on:
         description: |
           JSON list of the parts to run in parallel jobs; one job runs everything by default.
           `checks` and `tests` split the central checks from the test suites.
+          In the sage profile, `checks-static` holds the checks that need no Sage and runs outside the container; `checks-sage` holds the rest.
           `tests-1-of-N` ... `tests-N-of-N` split the suites themselves, and a last job then reads their joint coverage.
           The tier recipe receives the name in QC_PART, so a caller can add parts that its own recipe handles.
         required: false
@@ -85,6 +86,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          filter: tree:0
           submodules: true
       - name: Trust the CI checkout
         if: job.container.id != ''
@@ -170,9 +172,9 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pandoc ripgrep unzip jq gh
       - name: Install pandoc-flowmark (pinned)
         run: |
-          tag=flowmark-3.10.2-4
+          tag=flowmark-3.10.2-8
           curl -sSL -o /tmp/pandoc-flowmark.tar.gz "https://github.com/dzackgarza/pandoc/releases/download/$tag/$tag-linux-amd64.tar.gz"
-          echo "50ce56aa651ce19e94a7c9f2d0376f3b09510396659f5e39a56fff9f3a83d2a9  /tmp/pandoc-flowmark.tar.gz" | sha256sum -c -
+          echo "32994040e7f7f9d419afa213781ae4e8373ef778ec438f1c0dfb9b745073899a  /tmp/pandoc-flowmark.tar.gz" | sha256sum -c -
           tar xzf /tmp/pandoc-flowmark.tar.gz -C /tmp
           sudo install -m755 "/tmp/$tag-linux-amd64/pandoc-flowmark" /usr/local/bin/pandoc-flowmark
           pandoc-flowmark --version | head -1
@@ -231,7 +233,7 @@ jobs:
           cache-on-failure: true
       - name: Install project dependencies
         run: just -f "$HOME/ai-review-ci/ci/runner.just" setup-profile "$QC_PROFILE"
-        if: inputs.tier != 'ambient' || inputs.profile != 'sage'
+        if: inputs.profile != 'sage' || job.container.id != ''
       - name: Restore prior branch diagnostic snapshot
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
@@ -276,7 +278,7 @@ jobs:
           path: .qc-triage/previous-results.json
           key: qc-triage${{ env.QC_PART_SUFFIX }}-${{ github.ref }}-${{ inputs.profile }}-${{ inputs.tier }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Retain development diagnostic triage
-        if: always() && (matrix.part == 'all' || matrix.part == 'checks' || startsWith(matrix.part, 'tests'))
+        if: always() && (contains(fromJSON('["all", "checks", "checks-static", "checks-sage"]'), matrix.part) || startsWith(matrix.part, 'tests'))
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: qc-triage-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.tier }}-${{ inputs.profile }}${{ env.QC_PART_SUFFIX }}
@@ -305,12 +307,12 @@ jobs:
           name: semgrep-review-${{ github.sha }}
           path: .git/ai-review-ci/semgrep/
           include-hidden-files: true
-          if-no-files-found: ${{ (matrix.part == 'all' || matrix.part == 'checks') && 'warn' || 'ignore' }}
+          if-no-files-found: ${{ contains(fromJSON('["all", "checks", "checks-static"]'), matrix.part) && 'warn' || 'ignore' }}
       - name: Run gh-boundary tests
         env:
           GH_TOKEN: ${{ github.token }}
         run: just -f "$HOME/ai-review-ci/justfiles/python.just" -d . test-gh-boundary
-        if: inputs.run_gh_boundary && (matrix.part == 'all' || matrix.part == 'checks')
+        if: inputs.run_gh_boundary && contains(fromJSON('["all", "checks", "checks-static"]'), matrix.part)
       - name: Retain python pytest history
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -329,7 +331,7 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 90
-    container: ${{ inputs.profile == 'sage' && inputs.tier == 'test-ci' && inputs.sage_image || '' }}
+    container: ${{ inputs.profile == 'sage' && inputs.tier == 'test-ci' && matrix.part != 'checks-static' && inputs.sage_image || '' }}
     defaults:
       run:
         shell: bash
@@ -348,6 +350,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          filter: tree:0
       - name: Clone QC infrastructure
         run: git clone --depth 1 --branch "$QC_INFRA_REF" https://github.com/dzackgarza/ai-review-ci.git "$HOME/ai-review-ci"
       - name: Install uv
