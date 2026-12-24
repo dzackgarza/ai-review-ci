@@ -117,7 +117,7 @@ def test_push_runs_the_tests_that_use_the_changed_source(tmp_path: Path) -> None
     assert status == 1, output
     assert "area is wrong" in output
     assert "unrelated test ran" not in output
-    commit(tmp_path, {"area.py": "def area(a, b):\n    return b * a\n"})
+    commit(tmp_path, {"area.py": "def area(a, b):\n    product = b * a\n    return product\n"})
     status, output = gate(tmp_path, LOCAL_PUSH)
     assert status == 0, output
     assert "Test passed: tests/test_area.py" in output

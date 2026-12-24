@@ -3,7 +3,7 @@
 Each linter reads the changed files at the base and at the candidate. Only findings that
 the base does not have are reported, so older debt never blocks a change. The push gate
 also runs the tests of the changed files; local_lean compiles Lean files in both gates.
-A check that exceeds the budget is named as a check without a result; it does not block.
+A check that exceeds the budget is named as a check without a result and refuses the change.
 """
 
 import json
@@ -34,7 +34,8 @@ BIOME_RULES = (
     "suspicious/noDuplicateObjectKeys", "suspicious/noDuplicateParameters", "suspicious/noFunctionAssign",
 )
 ADVICE = ("BLE001", "no-")
-NO_RESULT = {5, 75, 124, 127}
+TIMED_OUT = 124
+NO_RESULT = {5, 75, TIMED_OUT, 127}
 GITHUB_ERROR = re.compile(r"^::error title=(?P<code>[^,]*),file=(?P<file>[^,]*),line=(?P<line>\d+),[^:]*::(?P<message>.*)$", re.MULTILINE)
 TEST_NAME = re.compile(r"(^test_.*\.py|_test\.py|\.(test|spec)\.[cm]?[jt]sx?)$")
 
@@ -178,8 +179,7 @@ def lint(changes: list[Change], read: Callable[[str, str], bytes | None], deadli
             try:
                 status, output, error = run(linter.command, tree, deadline)
             except NoResult:
-                print(f"No result: {name}: the time budget ended")
-                return [], ""
+                return [], f"No result: {name}: the time budget ended"
             except OSError as failure:
                 return [], f"{name}: {failure}"
             findings = linter.read(output)
@@ -234,24 +234,30 @@ def test_changes(paths: list[str], root: Path, deadline: float) -> int:
         print(f"No result: {len(chosen)} test file(s) of this change; the repository has no test-file recipe")
         return 0
     proof_only = all(supports_tests(path) for path in paths)
-    failed = 0
+    failed = unfinished = 0
     for path in chosen:
         try:
-            status, output, error = run(["just", "test-file", path], root, deadline)
+            status, output, error = run(["just", "test-file", path], root, budget())
         except NoResult:
-            print(f"No result: {path}: the time budget ended")
+            print(f"No result: {path}: the time budget ended", file=sys.stderr)
+            unfinished += 1
             continue
         if status == 0:
             print(f"Test passed: {path}")
+        elif status == TIMED_OUT:
+            print(f"No result: {path}: exit {status}\n{error}", file=sys.stderr)
+            unfinished += 1
         elif status in NO_RESULT:
             print(f"No result: {path}: exit {status}\n{error}")
         else:
             print(f"Test failed: {path}\n{output}{error}", file=sys.stderr)
             failed += 1
+    if unfinished:
+        print(f"{unfinished} check(s) without a result: a test that does not finish refuses the push.", file=sys.stderr)
     if failed and proof_only:
         print("This push changes only tests, so a failing test is a reproduction and does not block it.")
-        return 0
-    return failed
+        return unfinished
+    return failed + unfinished
 
 
 def verify(changes: list[Change], deadline: float) -> int:

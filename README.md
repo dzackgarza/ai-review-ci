@@ -151,7 +151,7 @@ The complete log and JUnit report remain under `<git-common-dir>/ai-review-ci/re
 Land the green fix next.
 
 The hook lists each file that it parsed and each file that it did not examine, such as Rust source.
-A successful hook makes no claim about the full suite, type checking or a check that it printed as `No result`.
+A successful hook makes no claim about the full suite or type checking. A linter or a test of the change that does not finish within its budget is printed as `No result` and refuses the commit or push.
 Complete suites and broad diagnostics remain in CI.
 
 ## Focused development tests
@@ -215,7 +215,7 @@ The tiers are:
   Both parse Python, Sage, JSON and TOML files, then run Ruff (undefined names, invalid calls, swallowed exceptions), the ast-grep house rules, and Biome's correctness rules for TypeScript and JavaScript. They report only the findings that the change introduces; older findings in a changed file do not block. Findings of the ast-grep house rules and broad exception handlers are printed as `advice` and do not block, because CI also reports them as debt.
   Both compile the changed Lean files with Lake, incrementally, and report Lean's errors and linter warnings (see "Lean QC").
   test-push then runs, through the repository's `test-file` recipe, the changed test files and the test files that import or name a changed source file. A push that changes only tests may contain a failing test, because it reproduces a defect.
-  The budget is 60 seconds for all checks of one gate (`AI_REVIEW_CI_LOCAL_BUDGET` sets another number of seconds). A check that does not finish is printed as `No result` and does not block.
+  The budget is 60 seconds for the syntax checks and linters of one gate, and 60 seconds for each test file of a push (`AI_REVIEW_CI_LOCAL_BUDGET` sets another number of seconds). A linter or test that does not finish is printed as `No result` and refuses the change: a hook never accepts code that it did not finish checking. A test file that needs more than its budget is split.
   This repository's own test-commit also runs test-host-boundary when a staged file is one that the host-boundary tests guard (see AGENTS.md "Hook and CI boundaries").
   Changed .sage blobs are preparsed and syntax-compiled (never executed) using the installed Sage launcher: SAGE_BIN if set, otherwise sage on PATH. No Sage invocation is needed when no .sage blob changed.
   If the Sage launcher fails or the syntax helper does not complete, the gate fails with a runtime diagnostic, marks the Sage blobs unexamined, and asks the operator to repair the environment or wait for its rebuild and retry. A runtime failure is not a source syntax error.
