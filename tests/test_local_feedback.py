@@ -131,7 +131,7 @@ def test_push_publishes_a_failing_test_that_comes_before_its_fix(tmp_path: Path)
     assert "the defect" in output
 
 
-def test_push_stops_at_its_budget_and_names_the_tests_without_a_result(tmp_path: Path) -> None:
+def test_push_refuses_a_test_that_does_not_finish_and_still_runs_the_next_test(tmp_path: Path) -> None:
     published(tmp_path, {"justfile": TEST_FILE_RECIPE, "slow.py": "VALUE = 1\n"})
     commit(tmp_path, {
         "slow.py": "VALUE = 2\n",
@@ -141,6 +141,8 @@ def test_push_stops_at_its_budget_and_names_the_tests_without_a_result(tmp_path:
     started = time.monotonic()
     result = subprocess.run(["env", "AI_REVIEW_CI_LOCAL_BUDGET=5", *LOCAL_PUSH], cwd=tmp_path, capture_output=True, text=True)
     assert time.monotonic() - started < 20
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "No result: tests/test_slow.py" in result.stdout
-    assert "No result: tests/test_unreached.py" in result.stdout
+    output = result.stdout + result.stderr
+    assert result.returncode == 1, output
+    assert "No result: tests/test_slow.py" in output
+    assert "Test passed: tests/test_unreached.py" in output
+    assert "1 check(s) without a result" in output
