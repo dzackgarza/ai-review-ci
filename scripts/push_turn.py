@@ -12,15 +12,14 @@ as long as the commit says takes the turn, so the turn of a process that is gone
 
 import argparse
 import contextlib
-import hashlib
 import json
 import os
 import signal
-import socket
 import subprocess
 import sys
 import threading
 import time
+import uuid
 from pathlib import Path
 
 BRANCH = "refs/heads/push-turn"
@@ -46,13 +45,19 @@ def say(text: str) -> None:
     print(f"ai-review-ci push turn: {text}", file=sys.stderr, flush=True)
 
 
+def own_name(place: Path) -> str:
+    """The name of this clone, kept in its Git directory. Containers can share host name and path, so neither tells clones apart."""
+    with contextlib.suppress(FileExistsError), place.open("x") as file:
+        file.write(uuid.uuid4().hex)
+    return place.read_text()
+
+
 class Turn:
     """The turn of one remote as this clone sees it."""
 
     def __init__(self, remote: str) -> None:
         self.remote = remote
-        place = f"{socket.gethostname()}:{out('rev-parse', '--show-toplevel')}"
-        self.clone = hashlib.sha256(place.encode()).hexdigest()[:12]
+        self.clone = own_name(Path(out("rev-parse", "--git-path", "push-turn-clone")))
         self.tip = ABSENT
 
     def look(self) -> dict | None:

@@ -152,6 +152,20 @@ def test_a_long_check_keeps_its_turn(clones: Clones) -> None:
     assert clones.landed() == ["one", "base"]
 
 
+def test_a_clone_at_the_same_path_on_a_host_of_the_same_name_is_another_clone(clones: Clones) -> None:
+    clones.open()
+    clones.commit(clones.first, "one")
+    first = clones.push(clones.first, lasts="3")
+    clones.until("first starts")
+    clones.first.rename(clones.base / "container")
+    again = clones.clone("first")
+    clones.commit(again, "two")
+    second = clones.push(again)
+    assert first.wait() == 0
+    second.wait()
+    assert clones.lines()[:2] == ["first starts", "first ends"]
+
+
 def test_no_turn_for_another_branch_or_without_the_branch_of_turns(clones: Clones) -> None:
     clones.commit(clones.first, "one")
     assert clones.push(clones.first).wait(timeout=60) == 0
