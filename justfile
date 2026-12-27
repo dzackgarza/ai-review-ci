@@ -5,6 +5,11 @@ repo_hooks_source_dir := repo / "repo-hooks"
 scaffold_source_dir := repo / "src" / "ai_review_ci" / "scaffolds"
 skills_source_dir := repo / "skills"
 
+[doc("Show available recipes.")]
+[private]
+default:
+    @just --list
+
 [doc("Normalize infrastructure files before parse checks inspect them")]
 _normalize:
     just -f {{repo}}/justfiles/shared.just -d . _format-structured-text
@@ -40,6 +45,7 @@ check-skill-links:
     uv run tool-artifacts/scripts/check_skill_links.py
 
 [doc("Time the Lean commit and push tiers of this checkout on a copy of a prepared Lake project; record each run and print the push budget.")]
+[private]
 measure-lean-tiers dir:
     python3 "{{repo}}/scripts/measure_lean_tiers.py" {{quote(dir)}}
 

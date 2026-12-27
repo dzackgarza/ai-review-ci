@@ -334,6 +334,12 @@ That distinction does not exempt the infrastructure from its own tests or CI.
 
 ### Lean QC
 
+For feedback on one working file, use `just -f ~/ai-review-ci/justfiles/lean.just -d . check-file path/to/Module.lean` in the consumer repository.
+This public check runs Lean with the package options and prepared imports. It shows the native diagnostics and exit status.
+A missing toolchain or dependency and an import that needs rebuilding stop the check. The workflow prepares those inputs separately.
+A standalone source uses Lean directly. A `lakefile.lean` uses the installed Lake plugin to check its declarations without fetching its packages.
+The file check does not score warnings or visit importers. The following private tiers run at their own boundaries.
+
 | Recipe | What Lake compiles | What blocks |
 | --- | --- | --- |
 | `test-commit` | the staged Lean files and their direct importers that see the change | errors, `sorry`, deprecated names and linter warnings that the change introduces |
@@ -347,7 +353,7 @@ Lean's linters run during compilation; a project enables more of them in its Lak
 The dependencies must be prepared: every Git package at its locked revision and Mathlib with its compiled files. If they are not, or `lake` is missing, the gate stops with `check unavailable` and names the command that prepares them, `just -f ~/ai-review-ci/justfiles/lean.just -d . _lean-build`. The gate itself never downloads or compiles a dependency.
 A push that changes only tests may contain a Lean failure, because it reproduces a defect. Compilation that exceeds the budget, or that waits for another heavy gate for the whole budget, is `No result`, and the Lean step refuses the change; the messages printed before the limit still count. A build of a snapshot (the Lean files of the worktree differ from the candidate) keeps nothing, so a retry from such a checkout needs a larger `AI_REVIEW_CI_LOCAL_BUDGET` or the other edits set aside.
 
-`test-commit` keeps the budget of 60 seconds. The Lean `test-push` uses 180 seconds when `AI_REVIEW_CI_LOCAL_BUDGET` is unset, and that budget also bounds each test file of the push. `just measure-lean-tiers DIR` times both tiers of this checkout on a copy of a prepared project, appends each run to `records/tier-timing.tsv`, and derives the push budget as `min(600, max(60, 10 * ceil(2 * median / 10)))` of the push median. The 180 seconds come from `lean-cas-dsl-leaf-contracts`, whose push median was 86 s (its commit median, 56 s, is close to the commit limit); the Mathlib fixture `tests/fixtures/mathlib-project` gives 60.
+`test-commit` keeps the budget of 60 seconds. The Lean `test-push` uses 180 seconds when `AI_REVIEW_CI_LOCAL_BUDGET` is unset, and that budget also bounds each test file of the push. The private `measure-lean-tiers` recipe times both tiers of this checkout on a copy of a prepared project, appends each run to `records/tier-timing.tsv`, and derives the push budget as `min(600, max(60, 10 * ceil(2 * median / 10)))` of the push median. The 180 seconds come from `lean-cas-dsl-leaf-contracts`, whose push median was 86 s (its commit median, 56 s, is close to the commit limit). The Mathlib fixture `tests/fixtures/mathlib-project` gives 60.
 
 Lean CI builds the target, runs Lean's linters and the lint driver that the project configures, and runs the shared no-sorry, semgrep and target-supplied kernel-axiom audit.
 The target provides `_lean-axiom-audit` for its root modules and rejects declarations outside the standard kernel axiom budget.

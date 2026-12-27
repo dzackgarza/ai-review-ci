@@ -266,14 +266,40 @@ def pinned_toolchain(package: Path) -> str:
         return str(programs)
     found = shutil.which("lake")
     elan = shutil.which("elan")
-    if elan:
-        beside = Path(elan).with_name("lake")
-        found = str(beside) if beside.exists() and beside.resolve() == Path(elan).resolve() else None
-    if found:
-        version = subprocess.run([found, "--version"], capture_output=True, text=True, check=False, cwd=package).stdout
+    if found and not (elan and Path(found).samefile(elan)):
+        version = subprocess.run([found, "--version"], capture_output=True, text=True, check=False, cwd=package, timeout=5).stdout
         if f"Lean version {toolchain.rpartition(':')[2].removeprefix('v')})" in version:
             return str(Path(found).parent)
     raise Unavailable(f"the pinned Lean toolchain is not installed; install it with: elan toolchain install {toolchain}")
+
+
+def focused_command(root: Path, source: Path) -> tuple[Path, list[str]]:
+    """Resolve Elan offline and ask Lake to refuse imports that need a build."""
+    package = package_of(source.relative_to(root).as_posix(), root)
+    directory = root / package if package is not None else source.parent
+    pinned = pinned_toolchain(directory)
+    programs = Path(pinned)
+    elan, lean_path = shutil.which("elan"), shutil.which("lean")
+    if not pinned and elan and lean_path and Path(lean_path).samefile(elan):
+        state = subprocess.check_output([elan, "dump-state", "--no-net"], cwd=directory, text=True, timeout=5)
+        toolchains = json.loads(state)["toolchains"]
+        active = (toolchains["resolved_active"] or {}).get("cached")
+        installed = {item["resolved_name"]: item["path"] for item in toolchains["installed"]}
+        if active not in installed:
+            raise Unavailable("Elan has no installed toolchain for this file")
+        programs = Path(installed[active]) / "bin"
+    if source.name == "lakefile.lean":
+        lean = str(programs / "lean")
+        libraries = subprocess.check_output([lean, "--print-libdir"], cwd=directory, text=True, timeout=5).strip()
+        suffix = "dylib" if sys.platform == "darwin" else "so"
+        plugin = Path(libraries) / f"libLake_shared.{suffix}"
+        return directory, [lean, f"--plugin={plugin}", str(source)]
+    if package is None:
+        return directory, [str(programs / "lean"), str(source)]
+    require_dependencies(root, package)
+    if not (directory / "lake-manifest.json").is_file():
+        raise Unavailable(f"{directory} has no prepared Lake manifest")
+    return directory, [str(programs / "lake"), "--no-build", "--no-cache", "lean", str(source)]
 
 
 def lake(arguments: list[str], package: Path, deadline: float) -> tuple[int, str]:
@@ -495,8 +521,6 @@ def compare(findings: list[Finding], root: Path, version: str, base: str | None,
         return findings, f"the base did not build: {failure}"
     fresh = introduced(findings, known, renamed)
     older = [item for item in fresh if repeats_base(item, root, version, stale.get(renamed.get(item.path, item.path)))]
-    # Nothing that compiled is lost when such an importer has an error of its own, and a series of repairs
-    # that goes through the files one by one needs each step to pass.
     hidden = [item for item in fresh if item.code == "error" and item.path in stale and item.path not in changed]
     for items, what in ((older, "warning(s) on unchanged lines of"), (hidden, "error(s) in unchanged")):
         if items:
