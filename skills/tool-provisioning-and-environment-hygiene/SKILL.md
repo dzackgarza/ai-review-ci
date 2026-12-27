@@ -13,7 +13,7 @@ Use the right provisioning mechanism for the intended lifetime:
 | --- | --- | --- |
 | Generic tool / QC tool / inspection tool | Ephemeral runner, usually from global QC | `uvx`, `npx -y`, `bunx`; see [[quality-control/SKILL|quality-control]] |
 | Python CLI one-off | Ephemeral runner | `uvx`, `uvx --from package` |
-| Project dependency (repo-owned runtime/build/plugin/domain-test only) | Project package manager | `uv add`, `npm install --save-dev`, `bun add --dev` |
+| Project dependency (repo-owned runtime/build/plugin/domain-test only) | Project package manager | `uv add`, `bun add --dev` |
 | Agent-authored Python script with deps | PEP 723 + `uv run` | See self-contained scripts policy below |
 | Persistent Python user tool (exceptional) | Isolated tool manager | `uv tool install` only |
 | OS-level package | OS package manager | `apt install`, only when authorized |
@@ -29,11 +29,9 @@ Only reach for the OS package manager when the task requires it and the user has
 > [!IMPORTANT]
 > All code produced under this skill must adhere to the [[policy-index/SKILL#policy-registry|Bridge-Burning Policies]] in `policy-index/SKILL.md`. These are non-negotiable hard constraints that eliminate runtime defaults, fallbacks, mocks, optional critical dependencies, and other agent validation-evasion pathways.
 
-- Never use `pip install --break-system-packages`.
 - Never install into system Python.
 - Never use `pipx`.
-- Never use `pip` in any context.
-- Never install globally (`npm install -g`, `cargo install`, `go install`) just to avoid using an ephemeral runner or declaring a project dependency.
+- Reserve persistent installs for tools that need to remain available across tasks.
 - Never install generic QC tools (ruff, mypy, pytest, pytest-cov, coverage, basedpyright, etc.) as per-repo dev dependencies.
   These belong in global QC at `~/ai-review-ci`. Project dev dependencies are for repo-owned runtime/build/plugin/domain-test dependencies.
 - Never decide against a better dependency because it is not currently installed.
@@ -68,7 +66,6 @@ Skill examples that normalize home-directory paths or file-based operations must
 
 Any Python script created by an agent that imports non-stdlib packages must be self-contained with PEP 723 inline script metadata and run through `uv`. No separate install step.
 No implicit environment assumption.
-No `pip install` prelude.
 
 ### Canonical Template
 
@@ -122,7 +119,6 @@ But if the script is written to disk, checked in, handed to another agent, docum
 ### Forbidden Pathways
 
 ```
-No pip install.
 No python -m pip install.
 No pipx (already prohibited above).
 No ad hoc venv.
