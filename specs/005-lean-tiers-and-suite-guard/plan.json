@@ -94,59 +94,27 @@
   "milestones": [
     {
       "id": "v1.1a",
-      "title": "The Lean tiers finish on a project that imports Mathlib",
-      "deliverable": "A recipe that times both local tiers on a prepared Lean project, its recorded measurements, and a push budget derived from them.",
-      "inspect": "just measure-lean-tiers tests/fixtures/mathlib-project prints both medians and the push budget; records/tier-timing.tsv holds every run; `just _accept-005-v1-1a` ends with the T013 test run with -rP, which shows a staged slow Lean file refused with its No result: Lean line. A person can judge whether the waiting time at a push is acceptable, and that an unfinished check does not pass",
-      "acceptance_cmd": "just _accept-005-v1-1a",
-      "budget_hours": 5
+      "title": "A Lean maintainer gets bounded, trustworthy checks on a changed library",
+      "deliverable": "The local Lean tiers measure their cost, check changed modules and the importing files that see them, explain omitted files, and refuse faulty finished declarations before the maintainer continues.",
+      "inspect": "Measure both tiers on the prepared Mathlib fixture. Change a module used by a nested package and inspect which importers are checked or named as omitted. Stage a faulty simp lemma and confirm the commit tier refuses it with the declaration named.",
+      "acceptance_cmd": "just _accept-005-v1-2b",
+      "budget_hours": 9
     },
     {
       "id": "v1.2a",
-      "title": "A nested package does not stop the check of its repository",
-      "deliverable": "Local Lean tiers that check the importing files that see a change, and print the name of every importing file that they leave out with the reason.",
-      "inspect": "`just _accept-005-v1-2a` prints the output of a push in a repository with a nested package that locks it by git. It has one line that begins with `Not checked`. A person can judge from the line whether something was left out that should have been checked",
-      "acceptance_cmd": "just _accept-005-v1-2a",
-      "budget_hours": 2
-    },
-    {
-      "id": "v1.2b",
-      "title": "The commit tier refuses faults of finished declarations",
-      "deliverable": "Local Lean tiers that also run the linters for finished declarations on the changed modules, with new measurements of both tiers.",
-      "inspect": "a staged simp lemma that is not in normal form is refused with a line that names it, and `just test-file tests/test_declaration_lint.py` shows the cases; records/tier-timing.tsv has the times of both tiers with the linters. A person can judge whether the line says enough to correct the lemma",
-      "acceptance_cmd": "just _accept-005-v1-2b",
-      "budget_hours": 2
-    },
-    {
-      "id": "v1.1b",
-      "title": "Changes of a sealed suite and of its guards are reported",
-      "deliverable": "A reusable workflow that fails when a sealed test changes, and an hourly watch that reports a changed guard, ruleset, suite tag or role violation in the four repositories.",
-      "inspect": "python3 scripts/watch.py all --dry-run prints one line for each check; the run list of the workflow watch shows an hourly run. A person can judge from the lines whether a way to weaken a sealed test is missing",
+      "title": "A maintainer learns when sealed tests or their guards are weakened",
+      "deliverable": "The suite guard refuses changed sealed tests, and the scheduled watch reports removal of a guard, ruleset, suite tag, role rule or history in the four repositories.",
+      "inspect": "Change a sealed test in a fixture repository and see the reusable guard refuse it. Remove a guard in the watch fixture, inspect the named finding and the scheduled run, then restore the fixture.",
       "acceptance_cmd": "just _accept-005-v1-1b",
       "budget_hours": 7
     },
     {
-      "id": "v1.2c",
-      "title": "The guard files of all four repositories and the first judging programs are pinned",
-      "deliverable": "A pin for every workflow file of the four repositories, the new continuous-integration and guard callers of cas-dsl included, and for the four programs with which cas-dsl judges its tests and its kernel.",
-      "inspect": "cut -f1,2 pins/workflows.tsv lists cas-dsl .github/workflows/ci.yml and cas-dsl .github/workflows/suite-guard.yml, and further cas-dsl AxiomAudit.lean, scripts/check_corpus.py, scripts/check_kernel_generic.py and scripts/run_corpus.py; the latest run of the workflow watch is green. A person can compare the list with the directories .github/workflows of the four repositories and see that no workflow file is missing",
-      "acceptance_cmd": "just _watch-dry-run",
-      "budget_hours": 1
-    },
-    {
-      "id": "v1.13",
-      "title": "The programs that judge cas-dsl are pinned outside it",
-      "deliverable": "A pin for each program with which cas-dsl accepts its own work and for the role table and role check of the ai repository, so that a commit that weakens one of them is reported within the watch interval.",
-      "inspect": "cut -f1,2 pins/workflows.tsv lists cas-dsl scripts/accept.py, cas-dsl scripts/check_kernel_generic.py and ai spec-kit/workflows/roles.toml among other files; the latest run of the workflow watch is green. A person can compare the list with the programs that the recipe accept of cas-dsl runs and judge whether one is missing",
-      "acceptance_cmd": "just _watch-dry-run",
-      "budget_hours": 1
-    },
-    {
       "id": "v1.16b",
-      "title": "The program that shows an unchanged kernel is pinned",
-      "deliverable": "A pin for the program with which cas-dsl shows that its kernel and its contract library did not change.",
-      "inspect": "grep check_frozen pins/workflows.tsv prints one row; the latest run of the workflow watch is green. A person can open scripts/check_frozen.py of cas-dsl at main and judge whether it compares every kernel file",
+      "title": "A maintainer is alerted when the programs judging published work change",
+      "deliverable": "The watch detects weakening of the workflows, acceptance programs and kernel comparison used by cas-dsl and its companion repositories after those programs are published.",
+      "inspect": "Compare pins/workflows.tsv with the published judging programs. Change a pinned program in a fixture repository, run the watch and inspect its named finding and scheduled run.",
       "acceptance_cmd": "just _watch-dry-run",
-      "budget_hours": 1
+      "budget_hours": 2.5
     }
   ],
   "units": [
@@ -169,7 +137,8 @@
       "agent_class": "frontier",
       "task_ids": [
         "T003"
-      ]
+      ],
+      "focused_preparation": "just _prepare-test"
     },
     {
       "id": "U02",
@@ -187,7 +156,8 @@
       "agent_class": "frontier",
       "task_ids": [
         "T011"
-      ]
+      ],
+      "focused_preparation": "just _prepare-mathlib-fixture"
     },
     {
       "id": "U03",
@@ -206,11 +176,12 @@
       "agent_class": "frontier",
       "task_ids": [
         "T013"
-      ]
+      ],
+      "focused_preparation": "just _prepare-test"
     },
     {
       "id": "U04",
-      "milestone_id": "v1.2a",
+      "milestone_id": "v1.1a",
       "paths": [
         "src/ai_review_ci/local_lean.py",
         "justfile",
@@ -222,11 +193,12 @@
       "agent_class": "frontier",
       "task_ids": [
         "T010"
-      ]
+      ],
+      "focused_preparation": "just _prepare-test"
     },
     {
       "id": "U05",
-      "milestone_id": "v1.2b",
+      "milestone_id": "v1.1a",
       "paths": [
         "src/ai_review_ci/local_lean.py",
         "scripts/measure_lean_tiers.py",
@@ -245,11 +217,12 @@
       "agent_class": "frontier",
       "task_ids": [
         "T009"
-      ]
+      ],
+      "focused_preparation": "just _prepare-mathlib-fixture"
     },
     {
       "id": "U06",
-      "milestone_id": "v1.1b",
+      "milestone_id": "v1.2a",
       "paths": [
         "scripts/append_only.py",
         ".github/workflows/suite-guard.yml",
@@ -268,7 +241,7 @@
     },
     {
       "id": "U07",
-      "milestone_id": "v1.1b",
+      "milestone_id": "v1.2a",
       "paths": [
         "scripts/watch.py",
         ".github/workflows/watch.yml",
@@ -286,7 +259,7 @@
     },
     {
       "id": "U08",
-      "milestone_id": "v1.2c",
+      "milestone_id": "v1.16b",
       "paths": [
         "pins/workflows.tsv",
         "pins/suites.tsv",
@@ -301,7 +274,7 @@
     },
     {
       "id": "U09",
-      "milestone_id": "v1.13",
+      "milestone_id": "v1.16b",
       "paths": [
         "pins/workflows.tsv",
         "scripts/watch.py",
@@ -322,7 +295,7 @@
         "pins/workflows.tsv",
         "specs/005-lean-tiers-and-suite-guard/tasks.md"
       ],
-      "budget_hours": 1,
+      "budget_hours": 0.5,
       "agent_class": "weaker",
       "task_ids": [
         "T008"
@@ -392,7 +365,7 @@
     },
     {
       "id": "T009",
-      "description": "Run the declaration linters on the changed modules. Role: integration. Agent: frontier. Proves: a declaration with a known fault does not reach a later task. Full text: [records/v1.2.md](records/v1.2.md), section T009.",
+      "description": "Run the declaration linters on the changed modules. Role: integration. Agent: frontier. Proves: a declaration with a known fault does not reach a later task. Full text: [records/v1.2.md](records/v1.2.md), section T009. Define the composite milestone recipe _accept-005-v1-2b in justfile. It reruns the measured-tier, nested-importer and declaration-lint cases when the whole capability is ready.",
       "prerequisites": [
         "T003",
         "T013"
@@ -425,7 +398,7 @@
     },
     {
       "id": "T005",
-      "description": "Watch guards, rulesets, suite tags and roles from a schedule. Role: integration. Agent: frontier. Proves: removing a guard in one repository is reported from another. Full text: [records/v1.1.md](records/v1.1.md), section T005.",
+      "description": "Watch guards, rulesets, suite tags and roles from a schedule. Role: integration. Agent: frontier. Proves: removing a guard in one repository is reported from another. Full text: [records/v1.1.md](records/v1.1.md), section T005. Define _accept-005-v1-1b in justfile to prove sealed-suite rejection and the scheduled guard watch. Also define _watch-dry-run for later pins; it compares every then-current pinned workflow and judging program. Later pin tasks extend that input set.",
       "prerequisites": [
         "T004",
         {

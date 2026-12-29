@@ -2,9 +2,20 @@
 
 **Spec**: [spec.md](spec.md) | **Records**: [records/v1.1.md](records/v1.1.md), [records/v1.2.md](records/v1.2.md), [records/v1.13.md](records/v1.13.md), [records/v1.16.md](records/v1.16.md)
 
+The first protected CAS suite (v1.2a) needs both the append-only guard and its external watch. The later comparison of published judging programs (v1.16b) uses the frozen-kernel check. Old record labels identify the original work and its checks. [The task list](tasks.md) sets the delivery order.
+
 ## Summary
 
-Seven pushes. `v1.1a` measures the Lean tiers and sets the push budget. `v1.1b` adds the append-only check, the reusable workflow and the hourly watch. `v1.2a` limits the Lean tiers to the importing files that see a change. The push of `lean-categories` 010 T042 waits for it, so it is done directly after `v1.1a`. `v1.2b` follows it and adds the declaration linters to both tiers. `v1.2c` writes the first pins, after cas-dsl has its workflow files. `v1.13` and `v1.16` pin the programs with which cas-dsl judges its own work, each after the last task that changes them.
+Three deliverables serve the maintainer. The first provides bounded Lean checks for changed modules and their actual importers, including measured cost and declaration lint. The second refuses changes to sealed tests and reports missing guards or role rules. The third watches the acceptance programs and kernel comparison after cas-dsl publishes them. Task prerequisites retain implementation order and cross-repository inputs. T009 defines the first milestone recipe to run the timing, nested-package and declaration-lint cases together. T005 defines the guard acceptance and watch recipes. T006, T007 and T008 extend the watch's pinned inputs before the last milestone is delivered.
+
+The guard milestone has only T004 and T005 because their combined result is
+already useful to a maintainer: a changed sealed test is refused and a lost
+guard produces a named alert. The later pin work depends on programs that
+cas-dsl has not yet published. Putting those pin tasks in the guard milestone
+would make cas-dsl wait for a milestone that waits for cas-dsl itself. Once
+those programs exist, the last milestone lets the maintainer detect their
+alteration from another repository. Task count is a prompt for this review,
+not its conclusion.
 
 ## Technical context
 
