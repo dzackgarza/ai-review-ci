@@ -72,10 +72,14 @@ _accept-005-v1-2a:
 test-file file test_case="":
     @python3 "{{repo}}/scripts/test-focus.py" --runner {{if file =~ '\.ts$' { "bun" } else { "pytest" } }} --file {{quote(file)}} {{if test_case == "" { "" } else { "--case " + quote(test_case) }}}
 
+[private]
+_check-venv:
+    @if test -L "{{repo}}/.venv"; then echo "This command can change a shared .venv. Prepare a separate environment for this checkout." >&2; exit 1; fi
+
 [doc("Prepare the locked .venv that test-file runs pytest with.")]
 [private]
-_prepare-test:
-    uv sync --locked --project "{{repo}}"
+_prepare-test: _check-venv
+    UV_PROJECT_ENVIRONMENT="{{repo}}/.venv" uv sync --locked --project "{{repo}}"
 
 [doc("Commit gate: syntax, correctness and slop checks of the staged change; the host-boundary tests when a staged file is one that they guard.")]
 [private]
@@ -90,7 +94,7 @@ test-commit:
 
 [doc("Host-boundary gate: run the tests of this host's Sage launchers and host tools, which CI runners cannot provide.")]
 [private]
-test-host-boundary:
+test-host-boundary: _check-venv
     "{{repo}}/.venv/bin/python" -m pytest -q -m host_boundary
 
 [doc("Push gate: the commit checks on the outgoing commits, then the tests of the change within the time budget.")]
@@ -145,7 +149,7 @@ install-global-hooks:
         exit 1
     fi
     global_hooks_dir="$GIT_GLOBAL_HOOKS_DIR"
-    uv sync --locked --project "{{repo}}"
+    just --justfile "{{repo}}/justfile" _prepare-test
 
     for hook in pre-commit pre-push post-checkout post-commit post-merge; do
         source="{{ global_hooks_source_dir }}/$hook"
@@ -231,7 +235,7 @@ install-repo-hooks target=".":
     set -euo pipefail
 
     target_repo="{{target}}"
-    uv sync --locked --project "{{repo}}"
+    just --justfile "{{repo}}/justfile" _prepare-test
     hooks_dir="$(git -C "$target_repo" rev-parse --git-path hooks)"
     case "$hooks_dir" in
         /*) ;;
