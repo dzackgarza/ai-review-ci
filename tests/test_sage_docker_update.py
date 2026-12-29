@@ -70,6 +70,18 @@ def test_update_runs_the_container_on_the_resolved_release(tmp_path: Path) -> No
     assert git("rev-parse", "HEAD", cwd=sage.tree) == sage.revisions[1]
 
 
+def test_rootless_update_reads_mathlib_from_the_image(tmp_path: Path) -> None:
+    sage = SageHome(tmp_path, {})
+    (sage.state / "rootless").touch()
+    result = sage.update()
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = sage_runtime.calls(sage.state)
+    launch = next(call for call in calls if call[0] == "run" and "-d" in call)
+    assert "--user" not in launch
+    assert not any("chmod" in call for call in calls)
+    assert sage_runtime.containers(sage.state)["sage-research"]["running"] == "true"
+
+
 def test_update_clones_the_checkouts_that_the_image_imports_from(tmp_path: Path) -> None:
     sage = SageHome(tmp_path, {})
     repos = sage.tree.parent

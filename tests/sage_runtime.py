@@ -48,7 +48,7 @@ def _split(args: list[str]) -> tuple[dict[str, list[str]], list[str]]:
 
 def _main(state: Path, args: list[str]) -> int:
     if args[0] == "info":
-        print("[name=seccomp,profile=builtin]")
+        print("[name=rootless]" if (state / "rootless").exists() else "[name=seccomp,profile=builtin]")
         return 0
     with (state / "calls.jsonl").open("a") as record:
         record.write(json.dumps(args) + "\n")

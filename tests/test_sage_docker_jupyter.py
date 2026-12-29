@@ -1,6 +1,7 @@
 """The JupyterLab server on 127.0.0.1:8888 runs cells in the research container's Sage and Julia kernels."""
 
 import json
+import os
 import urllib.request
 import uuid
 
@@ -12,9 +13,14 @@ pytestmark = pytest.mark.host_boundary
 SERVER = "127.0.0.1:8888"
 
 
+def _headers() -> dict[str, str]:
+    token = os.environ.get("JUPYTER_TOKEN")
+    return {"Authorization": f"token {token}"} if token else {}
+
+
 def _request(method: str, path: str, body: dict[str, str] | None = None) -> dict[str, str]:
     data = None if body is None else json.dumps(body).encode()
-    request = urllib.request.Request(f"http://{SERVER}{path}", data=data, method=method)
+    request = urllib.request.Request(f"http://{SERVER}{path}", data=data, method=method, headers=_headers())
     with urllib.request.urlopen(request, timeout=60) as response:
         payload = response.read()
     return json.loads(payload) if payload else {}
@@ -24,7 +30,7 @@ def _cell_stdout(kernel_name: str, code: str) -> str:
     kernel_id = _request("POST", "/api/kernels", {"name": kernel_name})["id"]
     try:
         channel = websocket.create_connection(
-            f"ws://{SERVER}/api/kernels/{kernel_id}/channels", timeout=900,
+            f"ws://{SERVER}/api/kernels/{kernel_id}/channels", timeout=900, header=_headers(),
         )
         msg_id = uuid.uuid4().hex
         channel.send(json.dumps({

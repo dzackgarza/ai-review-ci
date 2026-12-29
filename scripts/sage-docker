@@ -158,8 +158,10 @@ if [[ "$mode" == sage-docker-update ]]; then
         fi
         "${runtime[@]}" run -d --name "$candidate" --label "sage.config=$config" --label "sage.image=$image" \
             "${options[@]}" "$image" infinity
-        "${runtime[@]}" exec --user 0:0 "$candidate" find /opt/mathlib/.lake \
-            -path '*/build/lib/lean/*' -type f ! -perm -004 -exec chmod a+r {} +
+        if (( ${#identity[@]} )); then
+            "${runtime[@]}" exec --user 0:0 "$candidate" find /opt/mathlib/.lake \
+                -path '*/build/lib/lean/*' -type f ! -perm -004 -exec chmod a+r {} +
+        fi
         "${runtime[@]}" exec "$candidate" /bin/sh -ec '
             test -x /sage/.venv/bin/sage
             test -w "$HOME"
