@@ -134,3 +134,71 @@ def test_resolver_checks_docker_space_before_export(tmp_path: Path) -> None:
     result = develop.resolve()
     assert result.returncode == 1
     assert "GiB free" in result.stderr
+
+
+def test_mounted_import_skips_the_layers_already_in_docker(tmp_path: Path) -> None:
+    import hashlib
+    import io
+    import tarfile
+
+    develop = Develop(tmp_path)
+    layer = tmp_path / "layer"
+    with tarfile.open(layer, "w") as archive:
+        for name in ("repos/sample/.git/config", "repos/sample/duplicate"):
+            entry = tarfile.TarInfo(name)
+            entry.size = 4
+            archive.addfile(entry, io.BytesIO(b"data"))
+    digest = "sha256:" + hashlib.sha256(layer.read_bytes()).hexdigest()
+    shared = "sha256:" + "1" * 64
+    labels = {"org.opencontainers.image.revision": develop.revision}
+    config = {"config": {"Labels": labels}, "rootfs": {"diff_ids": [shared, digest]},
+              "history": [{"created_by": "FROM base"}, {"created_by": "RUN just research-environment-repositories"}]}
+    manifest = {"layers": [{"size": 2**60, "digest": shared}, {"size": layer.stat().st_size, "digest": digest}]}
+    registry = develop.home / ".local/libexec/sage/regctl"
+    registry.parent.mkdir(parents=True)
+    registry.write_text(
+        "#!/bin/sh\n"
+        f'case "$1 $2" in\n"image digest") echo {IMAGE.split("@")[1]} ;;\n'
+        f'"image inspect") echo \'{json.dumps(config)}\' ;;\n'
+        f'"manifest get") echo \'{json.dumps(manifest)}\' ;;\n'
+        f'"blob get") test "$4" = {digest} || exit 96\ncat {layer} ;;\n'
+        "*) exit 98 ;;\nesac\n"
+    )
+    registry.chmod(0o755)
+    labels.update({"local.sage.source": IMAGE, "local.sage.mount": "/repos"})
+    prior = [{"RootFS": {"Layers": [shared]}}]
+    imported = tmp_path / "import.tar"
+    (develop.bin_dir / "docker").write_text(
+        "#!/bin/sh\n"
+        'case "$*" in\n'
+        f'info*) echo {tmp_path} ;;\n'
+        'inspect*) echo active ;;\n'
+        f'"image inspect active") echo \'{json.dumps(prior)}\' ;;\n'
+        f'load) cat > {imported} ;;\n'
+        f'"image inspect localhost/"*) test -s {imported} || exit 1\n'
+        f"echo '{json.dumps([{'Config': {'Labels': labels}}])}' ;;\n"
+        "*) exit 97 ;;\nesac\n"
+    )
+    result = develop.resolve()
+    assert result.returncode == 0, result.stdout + result.stderr
+    with tarfile.open(imported) as archive:
+        record, = json.load(archive.extractfile("manifest.json"))
+        assert record["Layers"][0] not in archive.getnames()
+        updated = json.load(archive.extractfile(record["Config"]))
+        assert updated["rootfs"]["diff_ids"][0] == shared
+        body = archive.extractfile(record["Layers"][1]).read()
+        with tarfile.open(fileobj=io.BytesIO(body)) as filtered:
+            assert filtered.getnames() == ["repos/sample/.git/config"]
+
+
+def test_missing_regctl_cannot_replace_a_mounted_image_with_a_full_pull(tmp_path: Path) -> None:
+    develop = Develop(tmp_path)
+    pulled = tmp_path / "pulled"
+    (develop.bin_dir / "docker").write_text(
+        '#!/bin/sh\ncase "$1" in\ninspect) echo /repos ;;\n'
+        f'pull) touch {pulled} ;;\n*) exit 97 ;;\nesac\n'
+    )
+    result = develop.resolve()
+    assert result.returncode == 1
+    assert "needs regctl" in result.stderr
+    assert not pulled.exists()

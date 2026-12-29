@@ -11,8 +11,11 @@ REPO = "ghcr.io/dzackgarza/sage"
 REGCTL = Path.home() / ".local/libexec/sage/regctl"
 
 
-def check_load_space(image: str, layers: list[str]) -> None:
-    """Docker stages the export on disk while unpacking the new layer suffix."""
+def import_mounted_image(image: str, config: dict) -> None:
+    """Docker can reuse the active image's consecutive matching layers."""
+    from sage_mounted import checkout_layer, load
+
+    layers = config["rootfs"]["diff_ids"]
     root = subprocess.check_output(["docker", "info", "--format", "{{.DockerRootDir}}"], text=True).strip()
     manifest = json.loads(subprocess.check_output([
         REGCTL, "manifest", "get", "--platform", "linux/amd64", image, "--format", "raw-body",
@@ -21,16 +24,18 @@ def check_load_space(image: str, layers: list[str]) -> None:
     current = subprocess.run(["docker", "inspect", "--format", "{{.Image}}", "sage-research"],
                              capture_output=True, text=True)
     shared = 0
+    history = [entry for entry in config.get("history", []) if not entry.get("empty_layer")]
     if current.returncode == 0:
         record, = json.loads(subprocess.check_output(["docker", "image", "inspect", current.stdout.strip()]))
-        for old, new in zip(record["RootFS"]["Layers"], layers):
-            if old != new:
+        for old, new, entry in zip(record["RootFS"]["Layers"], layers, history):
+            if old != new or checkout_layer(entry):
                 break
             shared += 1
-    estimate = sum(sizes) + sum(sizes[shared:])
+    estimate = 2 * sum(sizes[shared:])
     free = shutil.disk_usage(root).free
     if free < estimate:
         sys.exit(f"Sage import needs about {estimate / 2**30:.1f} GiB or more, {free / 2**30:.1f} GiB free at {root}")
+    load(REGCTL, image, config, manifest["layers"], shared)
 
 
 def mounted_release(tag: str, git: list[str], head: str) -> None:
@@ -44,13 +49,7 @@ def mounted_release(tag: str, git: list[str], head: str) -> None:
     inspect = ["docker", "image", "inspect", local]
     cached = subprocess.run(inspect, capture_output=True)
     if cached.returncode:
-        check_load_space(image, config["rootfs"]["diff_ids"])
-        converter = Path(__file__).with_name("sage_mounted.py")
-        subprocess.run([
-            "bash", "-eo", "pipefail", "-c",
-            '"$1" image export --platform linux/amd64 "$2" | "$3" "$4" "$2" | docker load >&2',
-            "sage-mount", REGCTL, image, sys.executable, converter,
-        ], check=True)
+        import_mounted_image(image, config)
         cached = subprocess.run(inspect, capture_output=True, check=True)
     record, = json.loads(cached.stdout)
     labels = record["Config"]["Labels"]
@@ -72,6 +71,10 @@ def prepare() -> None:
     if REGCTL.is_file():
         mounted_release(tag, git, head)
         return
+    active = subprocess.run(["docker", "inspect", "--format", '{{index .Config.Labels "local.sage.mount"}}',
+                             "sage-research"], capture_output=True, text=True)
+    if active.stdout.strip() == "/repos":
+        sys.exit("The mounted Sage image needs regctl for updates")
     subprocess.run(["docker", "pull", "--quiet", tag], stdout=sys.stderr, check=True)
     record, = json.loads(subprocess.check_output(["docker", "image", "inspect", tag]))
     revision = record["Config"]["Labels"]["org.opencontainers.image.revision"]

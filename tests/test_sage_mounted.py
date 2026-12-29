@@ -4,8 +4,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
-import subprocess
-import sys
+import runpy
 import tarfile
 
 
@@ -33,15 +32,12 @@ def test_mounted_archive_preserves_the_setup_files(tmp_path: Path) -> None:
         "config": {"Labels": {"org.opencontainers.image.revision": "revision"}},
         "history": [{"empty_layer": True}, {"created_by": "RUN just research-environment-repositories"}],
     }
-    with tarfile.open(tmp_path / "input.tar", "w") as archive:
-        for name, value in [("manifest.json", [{"Config": "config", "Layers": ["layer"]}]), ("config", config)]:
-            data = json.dumps(value).encode()
-            info = tarfile.TarInfo(name)
-            info.size = len(data)
-            archive.addfile(info, io.BytesIO(data))
-        archive.add(layer, arcname="layer")
-    with (tmp_path / "input.tar").open("rb") as before, (tmp_path / "result.tar").open("wb") as after:
-        subprocess.run([sys.executable, ROOT / "scripts/sage_mounted.py", source], stdin=before, stdout=after, check=True)
+    registry = tmp_path / "registry"
+    registry.write_text(f"#!/bin/sh\ncat {layer}\n")
+    registry.chmod(0o755)
+    convert = runpy.run_path(str(ROOT / "scripts/sage_mounted.py"))["convert"]
+    with tarfile.open(tmp_path / "result.tar", "w") as archive:
+        convert(registry, archive, source, config, [{"digest": digest, "size": layer.stat().st_size}], 0)
     with tarfile.open(tmp_path / "result.tar") as archive:
         record, = json.load(archive.extractfile("manifest.json"))
         assert record["RepoTags"] == ["localhost/sage-mounted:" + digest[7:]]
