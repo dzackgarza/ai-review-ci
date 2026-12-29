@@ -83,24 +83,31 @@ if [[ "$mode" == sage-docker-update ]]; then
     if [[ $("${runtime[@]}" info --format '{{.SecurityOptions}}') == *rootless* ]]; then
         identity=()
     fi
-    read -r image revision <<< "$release"
+    read -r image revision mounted <<< "$release"
+    runtime_image=${mounted:-$image}
+    retire=$old_image
+    if [[ -n "$mounted" && -n "$active" ]]; then
+        retire=$("${runtime[@]}" inspect --format '{{.Config.Image}}' "$container")
+    fi
     previous=$(git -C "$tree" rev-parse HEAD)
     metadata="$state/environments/${image##*@sha256:}"
     bridge=/repos/sage-julia-bridge/src/sage_julia_bridge/julia_env
     if [[ "$old_image" != "$image" || ! -d "$metadata/lean" ]]; then
-        "${runtime[@]}" pull --quiet "$image"
-        "${runtime[@]}" run --rm --net none --entrypoint /bin/sh "$image" -ec '
+        if [[ -z "$mounted" ]]; then
+            "${runtime[@]}" pull --quiet "$image"
+        fi
+        "${runtime[@]}" run --rm --net none --entrypoint /bin/sh "$runtime_image" -ec '
             cd /repos
             for checkout in */.git; do
                 name=${checkout%/.git}
-                printf "%s %s\n" "$name" "$(git -C "$name" remote get-url origin)"
+                printf "%s %s\n" "$name" "$(git config --file "$checkout/config" --get remote.origin.url)"
             done
         ' | while read -r name url; do
             [[ -d "$repos/$name/.git" ]] || git clone --quiet --recurse-submodules "$url" "$repos/$name"
         done
         mkdir -p "$metadata"
         "${runtime[@]}" run --rm --net none "${identity[@]}" --entrypoint /bin/sh \
-            -v "$repos:/workspace" -v "$metadata:/release" "$image" -ec '
+            -v "$repos:/workspace" -v "$metadata:/release" "$runtime_image" -ec '
                 cp -a /opt/julia-depot/environments "$1" /release/
                 cd /repos
                 for build in */build/__editable__*; do
@@ -112,7 +119,7 @@ if [[ "$mode" == sage-docker-update ]]; then
             ' _ "$bridge"
         if [[ ! -d "$metadata/lean" ]]; then
             mkdir -p "$metadata/projects"
-            "${runtime[@]}" run --rm --net none --entrypoint /bin/sh "$image" -ec '
+            "${runtime[@]}" run --rm --net none --entrypoint /bin/sh "$runtime_image" -ec '
                 cd /repos
                 tar -cf - */lake-manifest.json */lakefile.* */lean-toolchain */.lake/packages
             ' | tar -xf - -C "$metadata/projects"
@@ -143,8 +150,8 @@ if [[ "$mode" == sage-docker-update ]]; then
         --entrypoint /bin/sleep --publish "127.0.0.1:$jupyter_port:$jupyter_port"
         "${run_options[@]}" "${mounts[@]}")
     config=$(printf '%s\n' "$image" "${options[@]}" | sha256sum | cut -d' ' -f1)
-    if [[ "$active" != "$config" ]]; then
-        "${runtime[@]}" run --rm --net none "${run_options[@]}" "$image" "$sage_bin/sage" -c 'print(1)'
+    if [[ "$active" != "$config" || "$retire" != "$runtime_image" ]]; then
+        "${runtime[@]}" run --rm --net none "${run_options[@]}" "$runtime_image" "$sage_bin/sage" -c 'print(1)'
         candidate="$container-$$"
         recover_sage() {
             "${runtime[@]}" rm -f "$candidate" || true
@@ -157,7 +164,7 @@ if [[ "$mode" == sage-docker-update ]]; then
             "${runtime[@]}" stop "$container"
         fi
         "${runtime[@]}" run -d --name "$candidate" --label "sage.config=$config" --label "sage.image=$image" \
-            "${options[@]}" "$image" infinity
+            "${options[@]}" "$runtime_image" infinity
         if (( ${#identity[@]} )); then
             "${runtime[@]}" exec --user 0:0 "$candidate" find /opt/mathlib/.lake \
                 -path '*/build/lib/lean/*' -type f ! -perm -004 -exec chmod a+r {} +
@@ -183,8 +190,8 @@ if [[ "$mode" == sage-docker-update ]]; then
         fi
         trap - EXIT
         "${runtime[@]}" rename "$candidate" "$container"
-        if [[ -n "$old_image" && "$old_image" != "$image" ]]; then
-            "${runtime[@]}" rmi "$old_image"
+        if [[ -n "$retire" && "$retire" != "$runtime_image" ]]; then
+            "${runtime[@]}" rmi "$retire"
         fi
     else
         if [[ $("${runtime[@]}" inspect --format '{{.State.Running}}' "$container") != true ]]; then
@@ -198,6 +205,10 @@ if [[ "$mode" == sage-docker-update ]]; then
     exit
 fi
 
+if [[ -f "$state/update.lock" ]]; then
+    exec 9<"$state/update.lock"
+    flock --shared 9
+fi
 if [[ $("${runtime[@]}" inspect --format '{{.State.Running}}' "$container") != true ]]; then
     printf 'Sage container is not running; run sage-docker-update first.\n' >&2
     exit 1
