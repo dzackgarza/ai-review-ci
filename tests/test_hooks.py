@@ -331,6 +331,20 @@ def test_hooks_still_gate_dzackgarza_repos(hook_source_repo: pathlib.Path, tmp_p
     assert "owned-ran" in result.stdout
 
 
+@pytest.mark.parametrize(("hook_dir", "hook", "recipe"), BYPASS_HOOKS)
+def test_hooks_run_the_recipe_of_the_repository_despite_inherited_just_settings(
+    hook_source_repo: pathlib.Path, tmp_path: pathlib.Path, hook_dir: str, hook: str, recipe: str
+) -> None:
+    """An agent session exports the justfile of the project that it started in."""
+    other = _init_repo(tmp_path / "other", recipe, "@echo other-ran")
+    owned = _init_downstream(tmp_path / "owned", recipe, "@echo owned-ran", remote="https://github.com/dzackgarza/foo.git")
+    env = git_test_env(JUST_JUSTFILE=str(other / "justfile"), JUST_WORKING_DIRECTORY=str(other))
+    result = subprocess.run(hook_command(hook_source_repo / hook_dir / hook, owned), cwd=owned, env=env, text=True, capture_output=True, check=False)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "owned-ran" in result.stdout
+    assert "other-ran" not in result.stdout
+
+
 @pytest.mark.parametrize("delegated", [False, True])
 def test_commit_failure_recommends_reasoning_skills(
     hook_source_repo: pathlib.Path, tmp_path: pathlib.Path, delegated: bool
