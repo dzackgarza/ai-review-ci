@@ -56,7 +56,9 @@ reproducible runs. See the working
 
 Run `sage-docker-update` to select the current Linux amd64 release. The command pulls the image and reads the develop revision it was built from. It refuses an image whose revision is not in the history of develop, and fast-forwards the Sage checkout to that revision, so the source matches the compiled products. After a successful update, run `sage`, `sage-docker-python`, `jupyter`, `lean`, `julia`, `pandoc` and the other [host commands](scripts/sage-docker) as usual.
 
-The [release resolver](scripts/sage-cloud.py) pulls `ghcr.io/dzackgarza/sage:develop` and names the pulled digest. An update removes the previous image only after the replacement starts. A failed candidate leaves the previous environment available.
+The [release resolver](scripts/sage-cloud.py) records the digest of `ghcr.io/dzackgarza/sage:develop`. On a Linux amd64 host with the Docker overlay2 image store, install regctl at `~/.local/libexec/sage/regctl` to use the host checkouts. The updater reuses matching base layers, verifies the remaining downloads and filters the repository layer before Docker stores it. The workstation image keeps the files needed to prepare the mounts. Standalone CI jobs use the published image with its checkouts.
+
+The updater checks free space before the import. Compressed layer sizes give an estimate. Docker can use more space while unpacking the layers. The running release stays available until the replacement starts. A host that already uses a mounted image needs regctl for subsequent updates.
 
 ## Set up another host
 
@@ -67,6 +69,7 @@ The launcher binds these host directories. A bind mount hides the image contents
 | `~/Dropbox/repos/sage` | Editable source directories under `/sage`. The image supplies `.venv`, `builddir` and the build records. |
 | `~/Dropbox/repos` | `/repos` |
 | `~/.local/share/sage-julia` | Writable depot `/julia`, ahead of `/opt/julia-depot` |
+| `~/.ssh` | `/root/.ssh`. Under rootless Docker, `ssh` and Git over SSH use the keys, aliases and known hosts of the invoking user. |
 
 The host needs Docker, uv, yq and Git, and free disk space for the complete image (39 GB uncompressed in December 2026). Judge the space after every superseded image store is removed, not beside it. Under rootless Docker the container's root is the invoking user, so the launcher passes no `--user`; under rootful Docker it passes the caller's UID and GID. The container user's Git configuration trusts the image's Mathlib checkout and its dependency directories.
 

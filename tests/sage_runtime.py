@@ -48,7 +48,7 @@ def _split(args: list[str]) -> tuple[dict[str, list[str]], list[str]]:
 
 def _main(state: Path, args: list[str]) -> int:
     if args[0] == "info":
-        print("[name=seccomp,profile=builtin]")
+        print("[name=rootless]" if (state / "rootless").exists() else "[name=seccomp,profile=builtin]")
         return 0
     with (state / "calls.jsonl").open("a") as record:
         record.write(json.dumps(args) + "\n")
@@ -65,6 +65,9 @@ def _main(state: Path, args: list[str]) -> int:
     if verb == "inspect":
         container = known[operands[0]]
         template = options["--format"][0]
+        if template == "{{.Config.Image}}":
+            print(container["image"])
+            return 0
         print(container["running"] if template == "{{.State.Running}}" else container[template.split('"')[1]])
         return 0
     if verb in {"start", "stop"}:
@@ -75,8 +78,8 @@ def _main(state: Path, args: list[str]) -> int:
         known.pop(operands[0], None)
     elif verb == "run" and "-d" in options:
         labels = dict(label.split("=", 1) for label in options["--label"])
-        known[options["--name"][0]] = {"running": "true", **labels}
-    elif verb == "run" and "remote get-url" in " ".join(operands):
+        known[options["--name"][0]] = {"running": "true", "image": operands[0], **labels}
+    elif verb == "run" and "remote.origin.url" in " ".join(operands):
         checkouts = state / "checkouts.txt"
         if checkouts.exists():
             print(checkouts.read_text(), end="")

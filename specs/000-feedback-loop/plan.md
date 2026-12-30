@@ -147,9 +147,18 @@ tests to publish observations. Concurrent runs use distinct files and preserve
 their own caller inputs. Existing history remains readable as legacy evidence
 with its actual missing context, never retroactively upgraded measurements.
 
-## Milestones
+## Outcomes
 
-| Milestone | Tasks | Complete result |
+| Outcome | Tasks | What the user can verify |
+| --- | --- | --- |
+| v1.1 Record and read a complete command history | T001, T002, T018 | The common recorder, context and reader preserve feedback evidence through publication. |
+| v1.2 Observe an entire native process tree through interruption | T011 | The observer reports descendants, commands, inputs, clocks and results even when a native build is interrupted. |
+| v1.3 Recover the first real Lean and Sage runs in a fresh checkout | T013, T003, T006, T014, T008, T009 | The same history reader accounts for every selected core operation from its first invocation, including preparation and nested calls. |
+| v1.4 Follow a test through every supported feedback profile | T015, T012, T016, T017, T004, T005, T007, T010 | The history covers the full profile matrix, including native libtest, Bun, mixed builds, configuration and tooling. |
+
+## Work and dependencies
+
+| Capability or input | Tasks | Complete result |
 | --- | --- | --- |
 | Complete common base | T001–T002 | Fixed complete acceptance matrix and independent common-interface controls; published recorder/context/reader/durable-publication interface |
 | Native process observer | Complete T011, after published T002 and before native Lean T001 | Actual descendant observation clocks/results/commands and relevant native input context, interruption controls and tested publication; Cargo reuses it after T172 |
@@ -174,3 +183,63 @@ The [checked dependency graph](https://github.com/dzackgarza/ai/blob/main/specs/
 
 [native-tasks]: https://github.com/dzackgarza/lean4/blob/cas-native-build-observations/specs/001-native-build-observations/tasks.md
 [cargo-tasks]: https://github.com/dzackgarza/cargo/blob/cas-native-build-observations/specs/001-native-build-observations/tasks.md
+
+## Acceptance by unit
+
+Apply the focused controls below as well as the repository checks. The unit numbers identify the original records. Work on a shared outcome stays together through acceptance.
+
+### 1: T001, T002
+
+The whole current profile matrix is specified, actual first-core counterexamples are reproduced, and the complete common command/native-event recorder, context, reader and ordinary durable publication interface passes its independent base acceptance and is published before any dependent native source bootstrap.
+
+### 2: T018
+
+The Lean/Lake and Python/Sage core-path counterexamples of T001 run on prepared runtimes and fail for the actual missing behavior; the T001 focused case is shown red against the pre-T002 implementation; every Unit 1 acceptance command is recorded durably with its selector, result, log and revision; a failed worktree listing fails publication.
+
+### 3: T011
+
+The complete native owned-tree lifecycle and publication pass all six fixed controls before the separate Lean source bootstrap consumes this adapter; Cargo consumes the same release after CAS T172.
+
+### 4: T013
+
+The tested native Lean feature001 T007 interface/source/tag/archive release is published on the dzackgarza/lean4 `cas-native-build-observations` branch, and its revision is this task's evidence.
+
+A separate implementer in [dzackgarza/lean4 feature001][native-tasks] completes T001–T007/T011 from upstream97c12b4b3a30da846df0acb6ea9bedffa21428ea. Native T001 consumes the complete independently published QC T002 base and QC T011 observer for the supported non-Lake CMake/Unix Make OFF bootstrap. Native T011 publishes the complete tag-policy producer before native T002–T005, which are one complete assignable producer unit with combined acceptance before any Lake invocation, including workspace-free TOML lake env or a focused wrapper. T006 qualifies the complete candidate; T007 publishes its tested interface/source/tag/archive before QC T006. The initial qualified compiler is Lean4.37.0-rc2 with Mathlib9f5e3ee2890d150b4b0cd169c90365256c03287b. After CAS T172, native T009 supplies the complete4.32 archive to Notebook001 T003 and hence the exact current G12 closure. Native T010 supplies the separate4.36.0-rc2 historical Notebook001 T004/T012/T014 branch. Native T008 retains complete historical aggregate acceptance without becoming an extra current-G12 or initial-core prerequisite. QC consumes that real release and does not edit an installed toolchain.
+
+### 5: T003
+
+Real Python/Sage/libgap preparation, fixtures, construction and nested native calls satisfy the complete T001 contract through the independently published T002 base.
+
+### 6: T006
+
+Actual Lean/Lake preparation, build, check and nested computation events preserve their complete native outcomes and shared context.
+
+### 7: T014
+
+ai feature000 T004, the native-checkpoint publication that consumes this feature's published T002 finalization interface, is on ai main, and its revision is this task's evidence.
+
+### 8: T008, T009
+
+The exact shared recorder/reader/publication release covers all actual selected core work from its first invocation and survives fresh checkout; every original full-profile obligation remains due at T010.
+
+### 9: T015
+
+cas-dsl feature001 T172, the core transport gate, is complete on cas-dsl main, and its revision is this task's evidence.
+
+### 10: T012, T016
+
+The existing public focused entry executes exactly one prepared native libtest case. Both public and private execution attach native sources before invocation and retain actual first-use case/fixture/nested observations through the existing reader. The same pure report validator supplies private exact-case checks without changing that owner's execution policy or writing history. After published T002/T011 and CAS T172, separately allocated QC and Cargo implementers co-develop this complete T012 with the existing Cargo feature001 T001–T004 aggregate. Install all real ingress, normalization, test-support/nested hooks and native producer sources before the first affected Cargo invocation. Close both owners only after all of their existing acceptance succeeds; Cargo T005 publication then precedes QC T005.
+
+### 11: T017
+
+The tested native Cargo feature001 T005 release is published on the dzackgarza/cargo `cas-native-build-observations` branch, and its revision is this task's evidence.
+
+### 12: T004, T005, T007
+
+Every remaining current native profile and actual preparation/build/construction/nested path satisfies the complete record contract and consumes the same publication interface.
+
+### 13: T010
+
+The entire original profile/work-kind matrix passes independent acceptance and is published for the full downstream integrations.
+
+[ai-contract]: https://github.com/dzackgarza/ai/blob/05d4145/specs/000-feedback-loop/spec.md#storage-retention-coverage-and-owners

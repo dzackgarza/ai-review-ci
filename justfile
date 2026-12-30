@@ -8,6 +8,11 @@ skills_source_dir := repo / "skills"
 import "justfiles/agent-temps.just"
 import "justfiles/graphify.just"
 
+[doc("Show available recipes.")]
+[private]
+default:
+    @just --list
+
 [doc("Normalize infrastructure files before parse checks inspect them")]
 _normalize:
     just -f {{repo}}/justfiles/shared.just -d . _format-structured-text
@@ -43,6 +48,7 @@ check-skill-links:
     uv run tool-artifacts/scripts/check_skill_links.py
 
 [doc("Time the Lean commit and push tiers of this checkout on a copy of a prepared Lake project; record each run and print the push budget.")]
+[private]
 measure-lean-tiers dir:
     python3 "{{repo}}/scripts/measure_lean_tiers.py" {{quote(dir)}}
 
@@ -57,22 +63,26 @@ _accept-005-v1-1a:
     just test-file tests/test_measure_lean_tiers.py
     just test-file tests/test_local_feedback.py
     just measure-lean-tiers tests/fixtures/mathlib-project
-    uv run --no-project --python 3.14 --with pytest==9.1.1 python -m pytest -q -rP tests/test_local_lean.py -m lean_boundary -k "slow_build or held"
+    uv run --no-project --python 3.14 --with pytest==9.1.1 python -m pytest -q -rP tests/test_local_lean_environment.py -m lean_boundary -k "slow_build or held"
 
 [doc("Acceptance of milestone 005 v1.2a: the Lean boundary tests, then the push output of a nested consumer package.")]
 [private]
 _accept-005-v1-2a:
-    uv run --no-project --python 3.14 --with pytest==9.1.1 python -m pytest -q tests/test_local_lean.py -m lean_boundary
-    uv run --no-project --python 3.14 --with pytest==9.1.1 python -m pytest -q -rP tests/test_local_lean.py -m lean_boundary -k test_nested_consumer_is_named
+    uv run --no-project --python 3.14 --with pytest==9.1.1 python -m pytest -q tests/test_local_lean*.py -m lean_boundary
+    uv run --no-project --python 3.14 --with pytest==9.1.1 python -m pytest -q -rP tests/test_local_lean_packages.py -m lean_boundary -k test_nested_consumer_is_named
 
 [doc("Run one literal test file or exact case (pytest for .py, bun test for .ts) with a 60-second default budget.")]
 test-file file test_case="":
     @python3 "{{repo}}/scripts/test-focus.py" --runner {{if file =~ '\.ts$' { "bun" } else { "pytest" } }} --file {{quote(file)}} {{if test_case == "" { "" } else { "--case " + quote(test_case) }}}
 
+[private]
+_check-venv:
+    @if test -L "{{repo}}/.venv"; then echo "This command can change a shared .venv. Prepare a separate environment for this checkout." >&2; exit 1; fi
+
 [doc("Prepare the locked .venv that test-file runs pytest with.")]
 [private]
-_prepare-test:
-    uv sync --locked --project "{{repo}}"
+_prepare-test: _check-venv
+    UV_PROJECT_ENVIRONMENT="{{repo}}/.venv" uv sync --locked --project "{{repo}}"
 
 [doc("Commit gate: syntax, correctness and slop checks of the staged change; the host-boundary tests when a staged file is one that they guard.")]
 [private]
@@ -87,7 +97,7 @@ test-commit:
 
 [doc("Host-boundary gate: run the tests of this host's Sage launchers and host tools, which CI runners cannot provide.")]
 [private]
-test-host-boundary:
+test-host-boundary: _check-venv
     "{{repo}}/.venv/bin/python" -m pytest -q -m host_boundary
 
 [doc("Push gate: the commit checks on the outgoing commits, then the tests of the change within the time budget.")]
@@ -142,7 +152,7 @@ install-global-hooks:
         exit 1
     fi
     global_hooks_dir="$GIT_GLOBAL_HOOKS_DIR"
-    uv sync --locked --project "{{repo}}"
+    just --justfile "{{repo}}/justfile" _prepare-test
 
     for hook in pre-commit pre-push post-checkout post-commit post-merge; do
         source="{{ global_hooks_source_dir }}/$hook"
@@ -165,6 +175,8 @@ install-global-hooks:
     done
 
     git config --global core.hooksPath "$global_hooks_dir"
+    git config --global merge.generated.name "Generated file: take the upstream side of a conflict, then generate it again"
+    git config --global merge.generated.driver "git merge-file --ours %A %O %B"
     git config --global core.hooksPath
 
 [doc("Link current skills and prune dangling links owned by this checkout.")]
@@ -226,7 +238,7 @@ install-repo-hooks target=".":
     set -euo pipefail
 
     target_repo="{{target}}"
-    uv sync --locked --project "{{repo}}"
+    just --justfile "{{repo}}/justfile" _prepare-test
     hooks_dir="$(git -C "$target_repo" rev-parse --git-path hooks)"
     case "$hooks_dir" in
         /*) ;;

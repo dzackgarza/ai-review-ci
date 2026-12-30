@@ -158,6 +158,20 @@ Other ordinary comments in source, including upstream explanatory prose, remain 
 
 At push, the hook sets `AI_REVIEW_CI_PRE_PUSH_REMOTE` and passes Git's ref list on stdin for that recipe.
 
+### One push to main at a time
+
+The checks of a push take a while, and a push that lands meanwhile makes Git refuse the first one, so two clones that push often can keep each other from landing.
+A repository opts in with a branch `push-turn` on its remote: `python3 scripts/push_turn.py open origin`, run in a clone of that repository, makes it.
+From then on the pre-push hook takes the turn before the checks of a push to main and gives it back after them, also when they fail.
+A push that finds the turn taken waits. When main moved meanwhile, the hook runs no check, keeps the turn for that clone, and names the commands that bring it up to date.
+The turn is the one commit of that branch, and Git's `--force-with-lease` lets one of two clones replace it. The holder renews it while its checks run, so the turn of a process that is gone ends by itself.
+A program that pushes without this hook takes a turn with `python3 scripts/push_turn.py run origin COMMAND`.
+
+### Conflicts in generated files
+
+`just install-global-hooks` also defines the Git merge driver `generated`. A repository names it for a file that a program writes, with `PATH merge=generated` in `.gitattributes`.
+A merge or rebase then takes the upstream side where both sides changed the same lines, because no hand can settle such a conflict. Generate the file again afterwards; the check that compares it with its sources refuses a push without this.
+
 Global hooks also preserve Git LFS behavior.
 When Git LFS is installed, the pre-push hook gives the unchanged ref list and original remote arguments to `git lfs pre-push` after QC succeeds (or immediately in a QC-exempt repo).
 Failure in either check prevents publishing refs.
@@ -272,9 +286,11 @@ The tiers are:
   - The recipe `test-file FILE CASE` receives the native name of the case. A whole file runs when its cases have no literal name in the source, when the new lines are in none of its named cases, or when the recipe takes no case.
   - Each related test file or number of cases that is not needed for this, and each test that is not started because the time ended, is printed as `Not run`. That line is no evidence: only CI has the result.
 
-  A push that changes only tests may contain a failing test, because it reproduces a defect. A timing record that a workflow checkpoint publishes with the tests (`records/timing/*.jsonl` at the root of the repository) reports runs and changes no behaviour, so such a push still changes only tests; any other file of that directory is a change like any other. The Lean rule of "Lean QC" reads "only tests" the same way.
+  - A test that passed is not run again while nothing that it reads has changed, so a push that is repeated after a rebase runs only the tests that the new base can affect. The gate keeps one empty file for each test that passed, named by the digest of its inputs, in `<git-common-dir>/ai-review-ci/passed`, and prints `Test passed earlier`. The inputs are all tracked files, or, where the repository has a recipe `test-inputs FILE`, the files that match the Git pathspecs that it prints (one on a line), with the test file and the justfile. Such a recipe may leave out only files that the test does not read; CI runs the test in any case. A result is kept only when the worktree equals the commit in these files before and after the test. A failed test or a test without a result is always run again.
+
+  A push that changes only tests may contain a failing test, because it reproduces a defect. A timing record that a workflow checkpoint publishes with the tests (a `.jsonl` file below `records/timing/` at the root of the repository) reports runs and changes no behaviour, so such a push still changes only tests; any other file of that directory is a change like any other. The Lean rule of "Lean QC" reads "only tests" the same way.
   The recipe belongs to the repository, because only the repository knows the environment of its tests. A repository whose test-push calls a shared profile therefore has a `test-file` recipe that runs every kind of test file it tracks (`test_*.py`, `*_test.py`, `*.test.*`, `*.spec.*`), for example with the shared selector of "Focused development tests" and an interpreter that exists there. A recipe that refuses a tracked test file makes every push that touches the file fail. A recipe that exits 0 without running the tests lets a push pass that nobody tested. A test that does not run gives no evidence, so its exit status refuses the push: 5 when every test is deselected (name one that runs), 127 when the interpreter is missing (prepare it), 75 when another focused test runs (wait, then push again). A repository without a `test-file` recipe has no push tests, because constitution R2 requires only `test-commit`, `test-push` and `test-ci`; the gate prints `Not run` with the number of tests that it left out, and CI is their only run. A marker that keeps tests out of the default suite (`lean_boundary`, `sage_boundary`) says that they need a prepared tool, not that a change may go without them: the shared selector runs a file or case that is named to it also when the default pytest options deselect it, and a missing tool then fails the test by name.
-  The budget is 60 seconds for the syntax checks and linters of one gate, 60 seconds for each test of a push, and no further test starts when the tests of the push have used 60 seconds (`AI_REVIEW_CI_LOCAL_BUDGET` sets another number of seconds for all three). A linter or test that does not finish is printed as `No result` and refuses the change: a hook never accepts code that it did not finish checking. The line ends with `(<elapsed> s of <limit> s)`, the time of the step that stopped from its own start and the budget; such a line is not evidence, and a task then names a focused command that gives a result. A test file that needs more than its budget is split.
+  The budget is 60 seconds for the syntax checks, linters and Lean compilation of one gate, which run before the tests, 60 seconds for each test of a push, and no further test starts when the tests of the push have used 60 seconds (`AI_REVIEW_CI_LOCAL_BUDGET` sets another number of seconds for all three). A linter or test that does not finish is printed as `No result` and refuses the change: a hook never accepts code that it did not finish checking. The line ends with `(<elapsed> s of <limit> s)`, the time of the step that stopped from its own start and the budget; such a line is not evidence, and a task then names a focused command that gives a result. A test file that needs more than its budget is split.
   This repository's own test-commit also runs test-host-boundary when a staged file is one that the host-boundary tests guard (see AGENTS.md "Hook and CI boundaries").
   Changed .sage blobs are preparsed and syntax-compiled (never executed) using the installed Sage launcher: SAGE_BIN if set, otherwise sage on PATH. No Sage invocation is needed when no .sage blob changed.
   If the Sage launcher fails or the syntax helper does not complete, the gate fails with a runtime diagnostic, marks the Sage blobs unexamined, and asks the operator to repair the environment or wait for its rebuild and retry. A runtime failure is not a source syntax error.
@@ -354,6 +370,12 @@ That distinction does not exempt the infrastructure from its own tests or CI.
 
 ### Lean QC
 
+For feedback on one working file, use `just -f ~/ai-review-ci/justfiles/lean.just -d . check-file path/to/Module.lean` in the consumer repository.
+This public check runs Lean with the package options and prepared imports. It shows the native diagnostics and exit status.
+A missing toolchain or dependency and an import that needs rebuilding stop the check. The workflow prepares those inputs separately.
+A standalone source uses Lean directly. A `lakefile.lean` uses the installed Lake plugin to check its declarations without fetching its packages.
+The file check does not score warnings or visit importers. The following private tiers run at their own boundaries.
+
 | Recipe | What Lake compiles | What blocks |
 | --- | --- | --- |
 | `test-commit` | the staged Lean files and their direct importers that see the change | errors, `sorry`, deprecated names and linter warnings that the change introduces |
@@ -367,7 +389,7 @@ Lean's linters run during compilation; a project enables more of them in its Lak
 The dependencies must be prepared: every Git package at its locked revision and Mathlib with its compiled files. If they are not, or `lake` is missing, the gate stops with `check unavailable` and names the command that prepares them, `just -f ~/ai-review-ci/justfiles/lean.just -d . _lean-build`. The gate itself never downloads or compiles a dependency.
 A push that changes only tests may contain a Lean failure, because it reproduces a defect. Compilation that exceeds the budget, or that waits for another heavy gate for the whole budget, is `No result`, and the Lean step refuses the change; the messages printed before the limit still count. A build of a snapshot (the Lean files of the worktree differ from the candidate) keeps nothing, so a retry from such a checkout needs a larger `AI_REVIEW_CI_LOCAL_BUDGET` or the other edits set aside.
 
-`test-commit` keeps the budget of 60 seconds. The Lean `test-push` uses 180 seconds when `AI_REVIEW_CI_LOCAL_BUDGET` is unset, and that budget also bounds each test file of the push. `just measure-lean-tiers DIR` times both tiers of this checkout on a copy of a prepared project, appends each run to `records/tier-timing.tsv`, and derives the push budget as `min(600, max(60, 10 * ceil(2 * median / 10)))` of the push median. The 180 seconds come from `lean-cas-dsl-leaf-contracts`, whose push median was 86 s (its commit median, 56 s, is close to the commit limit); the Mathlib fixture `tests/fixtures/mathlib-project` gives 60.
+`test-commit` keeps the budget of 60 seconds. The Lean `test-push` uses 180 seconds when `AI_REVIEW_CI_LOCAL_BUDGET` is unset, and that budget also bounds each test file of the push. The private `measure-lean-tiers` recipe times both tiers of this checkout on a copy of a prepared project, appends each run to `records/tier-timing.tsv`, and derives the push budget as `min(600, max(60, 10 * ceil(2 * median / 10)))` of the push median. The 180 seconds come from `lean-cas-dsl-leaf-contracts`, whose push median was 86 s (its commit median, 56 s, is close to the commit limit). The Mathlib fixture `tests/fixtures/mathlib-project` gives 60.
 
 Lean CI builds the target, runs Lean's linters and the lint driver that the project configures, and runs the shared no-sorry, semgrep and target-supplied kernel-axiom audit.
 The target provides `_lean-axiom-audit` for its root modules and rejects declarations outside the standard kernel axiom budget.

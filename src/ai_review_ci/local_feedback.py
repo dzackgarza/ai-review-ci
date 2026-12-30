@@ -6,6 +6,7 @@ also runs the fewest test cases that can refute the change; local_lean compiles 
 A check that exceeds the budget is named as a check without a result and refuses the change.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -34,8 +35,7 @@ BIOME_RULES = (
 )
 ADVICE = ("BLE001", "no-")
 NO_TEST = 5
-TIMED_OUT = 124
-NO_RESULT = {NO_TEST, 75, TIMED_OUT, 127}
+NO_RESULT = {NO_TEST, 75, 124, 127}
 GITHUB_ERROR = re.compile(r"^::error title=(?P<code>[^,]*),file=(?P<file>[^,]*),line=(?P<line>\d+),[^:]*::(?P<message>.*)$", re.MULTILINE)
 
 
@@ -224,30 +224,58 @@ def recipe_parameters(name: str, root: Path) -> int:
     return len(json.loads(dump or "{}").get("recipes", {}).get(name, {}).get("parameters", []))
 
 
+def inputs(test: Case, root: Path) -> str:
+    """The digest of what a test can read, or nothing when the worktree differs from the commit there.
+
+    The repository's `test-inputs FILE` recipe prints one Git pathspec per line; without it, a test can read every tracked file.
+    """
+    named = ["."]
+    if recipe_parameters("test-inputs", root):
+        listed = subprocess.run(["just", "test-inputs", test.path], cwd=root, capture_output=True, text=True, check=True).stdout.splitlines()
+        named = [*filter(None, listed), test.path, "justfile"]
+    if subprocess.run(["git", "status", "--porcelain", "--", *named], cwd=root, capture_output=True, text=True, check=True).stdout:
+        return ""
+    files = subprocess.run(["git", "ls-files", "--stage", "--", *named], cwd=root, capture_output=True, text=True, check=True).stdout
+    return hashlib.sha256(json.dumps([test.path, test.case, files]).encode()).hexdigest()
+
+
+def passed(root: Path) -> Path:
+    """The directory with one empty file for each test that passed, named by the digest of its inputs."""
+    common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=root, capture_output=True, text=True, check=True).stdout.strip()
+    return Path(common, "ai-review-ci", "passed")
+
+
 def test_changes(changes: list[Change], root: Path) -> int:
+    """Run the chosen tests, and the whole file of a case that the runner names in another way than the source."""
     chosen, left_out = proof_of(changes, root)
     if not chosen:
         return 0
     parameters = recipe_parameters("test-file", root)
     if not parameters:
-        print(f"No result: {len(chosen)} test(s) of this change; the repository has no test-file recipe")
+        print(f"Not run: {len(chosen)} test(s) of this change: the repository has no test-file recipe, so only CI runs them (README, Hook timing)")
         return 0
     if parameters == 1:
         chosen = list(dict.fromkeys(Case(test.path, "") for test in chosen))
     proof_only = all(supports_tests(change.path) for change in changes)
     failed = unfinished = 0
     late: list[Case] = []
+    known = passed(root)
+    digests = {test: inputs(test, root) for test in chosen}
+    earlier = [test for test in chosen if digests[test] and (known / digests[test]).exists()]
+    for test in earlier:
+        print(f"Test passed earlier: {test}: nothing that it reads has changed since")
+    fresh = [test for test in chosen if test not in earlier]
     deadline = budget()
-    for test in chosen:
+    for test in fresh:
         started = time.monotonic()
-        if late or (test != chosen[0] and started >= deadline):
+        if late or (test != fresh[0] and started >= deadline):
             late.append(test)
             continue
+        digest, asked = digests[test], test
         try:
             ends = budget()
             status, output, error = run(["just", "test-file", test.path, *([test.case] if test.case else [])], root, ends)
             if status == NO_TEST and test.case:
-                # The runner gives this case another name than the source does.
                 test = Case(test.path, "")
                 status, output, error = run(["just", "test-file", test.path], root, ends)
         except NoResult:
@@ -256,11 +284,12 @@ def test_changes(changes: list[Change], root: Path) -> int:
             continue
         if status == 0:
             print(f"Test passed: {test}")
-        elif status == TIMED_OUT:
+            if digest and digest == inputs(asked, root):
+                known.mkdir(parents=True, exist_ok=True)
+                (known / digest).touch()
+        elif status in NO_RESULT:
             print(f"No result: {test}: exit {status}\n{error}", file=sys.stderr)
             unfinished += 1
-        elif status in NO_RESULT:
-            print(f"No result: {test}: exit {status}\n{error}")
         else:
             print(f"Test failed: {test}\n{output}{error}", file=sys.stderr)
             failed += 1
@@ -272,9 +301,9 @@ def test_changes(changes: list[Change], root: Path) -> int:
         if path not in whole:
             print(f"Not run: {path}{f': {count} other case(s)' if path in ran else ''}: the chosen tests cover its changed lines and names")
     if late or left_out:
-        print(f"Tests: {len(chosen) - len(late)} test(s) ran, from {len(ran - {test.path for test in late})} of {len(ran | set(left_out))} related test files. CI runs the rest; this push says nothing about them.")
+        print(f"Tests: {len(fresh) - len(late)} test(s) ran{f' and {len(earlier)} passed earlier' if earlier else ''}, from {len(ran - {test.path for test in late})} of {len(ran | set(left_out))} related test files. CI runs the rest; this push says nothing about them.")
     if unfinished:
-        print(f"{unfinished} check(s) without a result: a test that does not finish refuses the push.", file=sys.stderr)
+        print(f"{unfinished} check(s) without a result: a test that did not run or did not finish proves nothing about the change, so it refuses the push (README, Hook timing).", file=sys.stderr)
     if failed and proof_only:
         print("This push changes only tests, so a failing test is a reproduction and does not block it.")
         return unfinished

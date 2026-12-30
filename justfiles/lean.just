@@ -1,3 +1,12 @@
+[doc("Show available Lean checks.")]
+[private]
+default:
+    @just -f {{quote(justfile())}} -d . --list
+
+[doc("Elaborate one Lean file against prepared imports without building them.")]
+check-file file:
+    @python3 {{quote(infra / "scripts/test-focus.py")}} --runner lean --file {{quote(file)}}
+
 [doc("Compile and lint the staged Lean files and their direct importers, incrementally and within 60 seconds. A `No result` line is not evidence: a task then names a focused command that gives a result.")]
 [private]
 test-commit:

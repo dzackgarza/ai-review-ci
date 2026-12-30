@@ -16,7 +16,7 @@ import time
 import xml.etree.ElementTree as ET
 from contextlib import suppress
 from pathlib import Path
-from tempfile import mkdtemp
+from tempfile import TemporaryDirectory, mkdtemp
 
 
 def junit_counts(report: Path) -> tuple[int, int, bool]:
@@ -58,7 +58,8 @@ def run_logged(command: list[str], cwd: Path, timeout: float, log: Path, env: di
 
     native_env = dict(os.environ if env is None else env)
     run = timing.Run(cwd, native_env)
-    with log.open("wb") as output:
+    with log.open("wb") as output, TemporaryDirectory(prefix="qc-", dir=native_env.get("TMPDIR")) as scratch:
+        native_env.update(TMPDIR=scratch, TMP=scratch, TEMP=scratch)
         output.write(f"Command: {shlex.join(command)}\nWorking directory: {cwd}\nProcess bound: {timeout:g}s\n\n".encode())
         output.flush()
         try:
@@ -127,10 +128,11 @@ def _prepared_interpreter() -> None:
 
 
 def main() -> int:
+    started = time.monotonic()
     _prepared_interpreter()
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--runner", choices=["bun", "pytest", "mocha", "vitest", "playwright", "node-script"], required=True)
-    parser.add_argument("--file", type=Path, required=True, help="One literal test file in the current repository.")
+    parser.add_argument("--runner", choices=["bun", "pytest", "mocha", "vitest", "playwright", "node-script", "lean"], required=True)
+    parser.add_argument("--file", type=Path, required=True, help="One literal test or Lean source file in the current repository.")
     parser.add_argument("--case", help="One literal test title, with as many of its group titles before it as identify it, or a pytest node suffix.")
     parser.add_argument("--launcher", type=Path, help="Prepared Mocha wrapper that preserves project setup.")
     parser.add_argument("--require", action="append", default=[], help="Mocha setup module; repeat for multiple modules.")
@@ -150,7 +152,11 @@ def main() -> int:
         parser.error("--file must identify one existing file inside this repository")
     if args.runner == "pytest" and source.suffix != ".py":
         parser.error("pytest --file requires a Python test file")
-    if args.runner != "pytest" and source.suffix not in {".js", ".jsx", ".ts", ".tsx", ".mjs", ".mts", ".cjs", ".cts"}:
+    if args.runner == "lean" and (
+        source.suffix != ".lean" or re.search(r"[*?\[]", str(args.file)) or args.case is not None or args.junit_report is not None
+    ):
+        parser.error("Lean checks one literal .lean file without a test case or JUnit report")
+    if args.runner not in {"pytest", "lean"} and source.suffix not in {".js", ".jsx", ".ts", ".tsx", ".mjs", ".mts", ".cjs", ".cts"}:
         parser.error("--file requires a JavaScript or TypeScript test file for this runner")
     if args.runner != "pytest" and args.python is not None:
         parser.error("--python applies only to pytest")
@@ -171,11 +177,21 @@ def main() -> int:
         runs = state / "test-focus"
         runs.mkdir(exist_ok=True)
         run = Path(mkdtemp(prefix="run-", dir=runs))
+        if args.runner == "lean":
+            from ai_review_ci import local_lean
+
+            try:
+                package, command = local_lean.focused_command(root, source)
+                remaining = min(60, args.timeout) - (time.monotonic() - started)
+                if remaining <= 0:
+                    parser.error("Lean check timed out before elaboration")
+                return run_logged(command, package, remaining, run / "output.log")
+            except (local_lean.Unavailable, OSError, subprocess.SubprocessError, json.JSONDecodeError) as error:
+                parser.error(f"Lean check unavailable: {error}")
         configured_report = args.junit_report or os.environ.get("AI_REVIEW_CI_JUNIT_REPORT")
         report = Path(configured_report).resolve() if configured_report else run / "junit.xml"
         report.parent.mkdir(parents=True, exist_ok=True)
         report.unlink(missing_ok=True)
-        # A script runner joins the titles of the groups and the test with spaces, and a repeated group's title differs per value.
         selected = f"(^| ){re.escape(args.case or '')}$"
         if args.runner == "pytest":
             python = args.python or os.environ.get("AI_REVIEW_CI_TEST_PYTHON") or str(cwd / ".venv/bin/python")
@@ -221,7 +237,6 @@ def main() -> int:
             status = run_logged(command, cwd, args.timeout, run / "output.log", environment)
             remaining = args.timeout - (time.monotonic() - started)
             if args.runner == "pytest" and status == 5 and remaining > 0:
-                # The repository's default marker expression selects its suite. A test that is named here is wanted, whatever its marker.
                 print("The default options deselect every test of this selector; running it without their marker expression.", flush=True)
                 status = run_logged([*command[:-1], "-m", "", command[-1]], cwd, remaining, run / "output-all-markers.log", environment)
         except OSError as error:
@@ -240,7 +255,6 @@ def main() -> int:
         print(f"JUnit: {report}; reported non-skipped cases {count}; failure elements {failures}; errors {errors}")
         if count == 0:
             print("The selector executed no tests. Supply one existing file and an exact case name.", file=sys.stderr)
-            # Bun and Mocha exit as failed when a selector matches nothing; the report tells that from a file that did not load.
             return status or 2 if errors else 5
         if errors or (failures and status == 0):
             return status or 2
