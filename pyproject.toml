@@ -22,6 +22,8 @@ dependencies = [
 [project.scripts]
 ai-review-ci = "ai_review_ci.cli:main"
 ai-test-focus = "ai_review_ci.focused_test:main"
+ai-haskell-focus = "ai_review_ci.haskell_focus:main"
+ai-haskell-toolchain = "ai_review_ci.haskell_toolchain:main"
 
 [dependency-groups]
 dev = [

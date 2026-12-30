@@ -16,7 +16,7 @@ import time
 import xml.etree.ElementTree as ET
 from contextlib import suppress
 from pathlib import Path
-from tempfile import mkdtemp
+from tempfile import TemporaryDirectory, mkdtemp
 
 
 def junit_counts(report: Path) -> tuple[int, int, bool]:
@@ -58,7 +58,8 @@ def run_logged(command: list[str], cwd: Path, timeout: float, log: Path, env: di
 
     native_env = dict(os.environ if env is None else env)
     run = timing.Run(cwd, native_env)
-    with log.open("wb") as output:
+    with log.open("wb") as output, TemporaryDirectory(prefix="qc-", dir=native_env.get("TMPDIR")) as scratch:
+        native_env.update(TMPDIR=scratch, TMP=scratch, TEMP=scratch)
         output.write(f"Command: {shlex.join(command)}\nWorking directory: {cwd}\nProcess bound: {timeout:g}s\n\n".encode())
         output.flush()
         try:

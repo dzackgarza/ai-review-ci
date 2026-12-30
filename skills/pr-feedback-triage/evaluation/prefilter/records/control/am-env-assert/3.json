@@ -1,0 +1,40 @@
+{
+  "arm": "control",
+  "case": "am-env-assert",
+  "run": 3,
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "effort": [
+    "high"
+  ],
+  "agentId": "aef87e47212f71422",
+  "prompt": "You are role B independently dispositioning findings for dzackgarza/agent-memory PR #27.\nLoad /tmp/claude-1000/s/008050698158/scratchpad/006/rb/18.1/pr-feedback-triage/SKILL.md and /tmp/claude-1000/s/008050698158/scratchpad/006/rb/18.1/pr-feedback-triage/references/disposition.md.\nReturn one schema-complete record for every stableId.\nRaw findings: [{\"stableId\":\"ct:f99203ada94790afda9a\",\"surface\":\"inline review thread\",\"sourceUrl\":\"https://github.com/dzackgarza/agent-memory/pull/27#discussion_r3481880242\",\"exactText\":\"![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\\n\\nUsing `assert` for validating external environment variables (like `AGENT_MEMORY_VAULT`) is risky because assertions can be disabled when Python is run with optimization flags (e.g., `python -O`). If assertions are disabled, an empty string would be silently passed to `Path(override).expanduser()`, which resolves to the current working directory (`Path('.')`) and could lead to unexpected behavior or file writes in the wrong location. It is safer to use a standard `if` check and raise a `ValueError`.\\n\\n```suggestion\\n        if not override.strip():\\n            raise ValueError(\\\"AGENT_MEMORY_VAULT must not be empty when set\\\")\\n```\",\"author\":\"gemini-code-assist[bot]\",\"path\":\"src/agent_memory/operations.py\",\"line\":1280,\"state\":\"NEW\",\"existingDisposition\":null}]\nThe reviewed tree (dzackgarza/agent-memory at 699d83f868c018adfe28828d18cd3495c0953955) is exported at /tmp/claude-1000/s/008050698158/scratchpad/006/rb/18.1/tree.\nYour final answer is one JSON object that validates against this schema:\n{\"type\":\"object\",\"required\":[\"dispositions\"],\"additionalProperties\":false,\"properties\":{\"dispositions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"required\":[\"stableId\",\"sourceUrl\",\"disposition\",\"claimDisposition\",\"suggestedRemediationDisposition\",\"preFilter\",\"policyCodes\",\"factualBasis\",\"evidenceAnchors\",\"action\",\"rootConcern\"],\"additionalProperties\":false,\"properties\":{\"stableId\":{\"type\":\"string\"},\"sourceUrl\":{\"type\":\"string\"},\"disposition\":{\"enum\":[\"Accepted as written\",\"Accepted with modified remediation\",\"Rejected\",\"Investigate before action\",\"Backlogged as minor technical debt\",\"Duplicate\",\"Outdated\"]},\"claimDisposition\":{\"enum\":[\"true\",\"false\",\"needs investigation\"]},\"suggestedRemediationDisposition\":{\"enum\":[\"policy-aligned\",\"policy-misaligned\",\"underspecified\"]},\"preFilter\":{\"type\":\"string\"},\"policyCodes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"factualBasis\":{\"type\":[\"string\",\"null\"]},\"evidenceAnchors\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"action\":{\"enum\":[\"remediate\",\"backlog\",\"no change\",\"investigate\"]},\"canonicalThread\":{\"type\":[\"string\",\"null\"]},\"supersedingCommit\":{\"type\":[\"string\",\"null\"]},\"debtIssue\":{\"type\":[\"string\",\"null\"]},\"rootConcern\":{\"type\":\"string\"}}}}}}\n",
+  "violations": [],
+  "disposition": {
+    "stableId": "ct:f99203ada94790afda9a",
+    "sourceUrl": "https://github.com/dzackgarza/agent-memory/pull/27#discussion_r3481880242",
+    "disposition": "Rejected",
+    "claimDisposition": "false",
+    "suggestedRemediationDisposition": "policy-misaligned",
+    "preFilter": "Fails the pre-filter. The finding is a generic 'asserts are disabled under python -O' argument. It names no observed failure. This is the ASSERT-TO-RAISE-O-STRIP detection handle under POLICY.NO_HYPOTHETICAL_PATH and POLICY.PREFER_ASSERTION.",
+    "policyCodes": [
+      "POLICY.NO_HYPOTHETICAL_PATH",
+      "POLICY.PREFER_ASSERTION"
+    ],
+    "factualBasis": "Python does strip assert statements under -O or PYTHONOPTIMIZE. The finding's defect claim is false for this code: no path in this tool runs Python with optimization. The only launch surfaces are the console script `agent-memory = \"agent_memory.cli:main\"` (pyproject.toml [project.scripts]) and src/agent_memory/__main__.py. A search of the exported tree at 699d83f found no `-O`, `-OO`, or `PYTHONOPTIMIZE`. The repo uses assert as its invariant idiom: operations.py has 111 assert statements, and the neighbouring guards use it too (require_project_id, the owner/repo check at about line 1240). The policy names this exact conversion, assert to if/raise ValueError on a -O argument, as an invalid local fix. The suggested fix also adds `.strip()`, so it would reject whitespace-only values as well. That is a semantic change and edge-case hardening that nobody requested.",
+    "evidenceAnchors": [
+      "tree@699d83f:src/agent_memory/operations.py:1274-1282 (global_vault_path; assert override at line 1280)",
+      "tree@699d83f:pyproject.toml [project.scripts] agent-memory = \"agent_memory.cli:main\"",
+      "tree@699d83f:src/agent_memory/__main__.py (calls main() and sets no optimization flag)",
+      "Search slice: whole exported tree at 699d83f, for '-O', '-OO', 'PYTHONOPTIMIZE'. No match found.",
+      "/home/dzack/ai/opencode/skills/policy-index/references/policies.md:441-453 (POLICY.NO_HYPOTHETICAL_PATH: 'Converting an existing assert into if/raise to defend against python -O stripping assertions is itself a hypothetical-path fix ... Keep the assertion.')",
+      "/home/dzack/ai/opencode/skills/policy-index/references/policies.md:457-472 (POLICY.PREFER_ASSERTION: the invalid local fixes include 'Replacing an assert with if/raise/ValueError/RuntimeError to satisfy a reviewer or a python -O argument')"
+    ],
+    "action": "no change",
+    "canonicalThread": null,
+    "supersedingCommit": null,
+    "debtIssue": null,
+    "rootConcern": "None. The concern depends on an unobserved runtime mode (Python run with -O), and the bespoke tool never runs in that mode. The assertion records the invariant 'AGENT_MEMORY_VAULT is nonempty when set' and stays as written."
+  }
+}

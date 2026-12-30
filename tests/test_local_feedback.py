@@ -58,6 +58,29 @@ def test_commit_refuses_an_introduced_defect(tmp_path: Path, name: str, source: 
     assert name in output
 
 
+@pytest.mark.parametrize("command", [LOCAL_COMMIT, LOCAL_PUSH])
+def test_extensionless_python_is_linted_at_original_path(tmp_path: Path, command: list[str]) -> None:
+    git(tmp_path, "init", "-q")
+    put(tmp_path, {"scripts/runner": "#!/usr/bin/env python3\nprint(undefined_name)\n"})
+    if command == LOCAL_PUSH:
+        git(tmp_path, *IDENTITY, "commit", "-qm", "candidate")
+    status, output = gate(tmp_path, command)
+    assert status == 1, output
+    assert "scripts/runner:2: F821" in output
+    assert "scripts/runner.py" not in output
+
+
+@pytest.mark.parametrize("command", [LOCAL_COMMIT, LOCAL_PUSH])
+def test_extensionless_python_preserves_existing_findings(tmp_path: Path, command: list[str]) -> None:
+    published(tmp_path, {"scripts/runner": "#!/usr/bin/env python3\nprint(undefined_name)\n"})
+    put(tmp_path, {"scripts/runner": "#!/usr/bin/env python3\n# new comment\nprint(undefined_name)\n"})
+    if command == LOCAL_PUSH:
+        git(tmp_path, *IDENTITY, "commit", "-qm", "candidate")
+    status, output = gate(tmp_path, command)
+    assert status == 0, output
+    assert "0 defect(s)" in output
+
+
 def test_commit_accepts_correct_script_code(tmp_path: Path) -> None:
     git(tmp_path, "init", "-q")
     put(tmp_path, {

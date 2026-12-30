@@ -1,0 +1,14 @@
+[
+  "tests/test_environment_ownership.py::test_preparation_keeps_the_active_project_environment_separate",
+  "tests/test_environment_ownership.py::test_temporary_checkout_cannot_change_the_owners_environment[_prepare-test]",
+  "tests/test_environment_ownership.py::test_temporary_checkout_cannot_change_the_owners_environment[install-global-hooks]",
+  "tests/test_environment_ownership.py::test_temporary_checkout_cannot_change_the_owners_environment[install-repo-hooks]",
+  "tests/test_environment_ownership.py::test_temporary_checkout_cannot_change_the_owners_environment[test-host-boundary]",
+  "tests/test_focused_test.py::test_command_releases_its_temporary_files_but_retains_output[0]",
+  "tests/test_focused_test.py::test_command_releases_its_temporary_files_but_retains_output[7]",
+  "tests/test_sage_docker_update.py::test_mounted_release_uses_the_local_image_and_keeps_the_digest",
+  "tests/test_sage_docker_update.py::test_rootless_update_reads_mathlib_from_the_image",
+  "tests/test_sage_docker_update.py::test_update_links_the_pandoc_data_directory_of_the_caller_into_the_container_home",
+  "tests/test_sage_docker_update.py::test_update_runs_the_container_on_the_resolved_release",
+  "tests/test_sage_docker_update.py::test_update_runs_the_release_resolver_on_the_interpreter_that_it_declares"
+]

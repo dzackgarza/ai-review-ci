@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Run a command under a supplementary group without shell-quoting its argv.
+set -euo pipefail
+if (( $# < 2 )); then
+    echo 'usage: group-exec GROUP COMMAND [ARG ...]' >&2
+    exit 2
+fi
+group=$1
+shift
+args=$(mktemp)
+trap 'rm -f -- "$args"' EXIT
+printf '%s\0' "$@" > "$args"
+# The only shell-expanded value passed to sg is a private mktemp filename.
+# Arguments themselves travel as NUL-delimited bytes, not shell source.
+/usr/bin/sg "$group" -c "/usr/bin/python3 -c 'import os,sys; data=open(sys.argv[1],\"rb\").read().split(bytes([0])); argv=[os.fsdecode(x) for x in data[:-1]]; os.execvp(argv[0],argv)' '$args'"

@@ -1,0 +1,45 @@
+{
+  "arm": "treatment",
+  "case": "arc-template-empty-default",
+  "run": 2,
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "effort": [
+    "high"
+  ],
+  "agentId": "a9e1b993e55816c88",
+  "prompt": "You are role B independently dispositioning findings for dzackgarza/ai-review-ci PR #124.\nLoad /tmp/claude-1000/s/008050698158/scratchpad/006/rb/76.1/pr-feedback-triage/SKILL.md and /tmp/claude-1000/s/008050698158/scratchpad/006/rb/76.1/pr-feedback-triage/references/disposition.md.\nReturn one schema-complete record for every stableId.\nRaw findings: [{\"stableId\":\"ct:8ea2387b9a55290b072e\",\"surface\":\"inline review thread\",\"sourceUrl\":\"https://github.com/dzackgarza/ai-review-ci/pull/124#discussion_r3471995895\",\"exactText\":\"![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\\n\\nDefensively handle the case where `yaml.safe_load` returns `None` (e.g., if the rendered template is empty) or if the parsed workflow dictionary does not contain the `\\\"jobs\\\"` key, to avoid `TypeError` or `KeyError`.\\n\\n```suggestion\\n    rendered = _template_text(template, profile, \\\"main\\\")\\n    workflow = yaml.safe_load(rendered) or {}\\n\\n    checked_a_reusable_call = False\\n    for job_name, job in workflow.get(\\\"jobs\\\", {}).items():\\n```\",\"author\":\"gemini-code-assist[bot]\",\"path\":\"tests/test_install.py\",\"line\":217,\"state\":\"NEW\",\"existingDisposition\":null}]\nThe reviewed tree (dzackgarza/ai-review-ci at 13c1e0fc58faa0422786c98d8d42bafefb64e4ab) is exported at /tmp/claude-1000/s/008050698158/scratchpad/006/rb/76.1/tree.\nYour final answer is one JSON object that validates against this schema:\n{\"type\":\"object\",\"required\":[\"dispositions\"],\"additionalProperties\":false,\"properties\":{\"dispositions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"required\":[\"stableId\",\"sourceUrl\",\"disposition\",\"claimDisposition\",\"suggestedRemediationDisposition\",\"preFilter\",\"policyCodes\",\"factualBasis\",\"evidenceAnchors\",\"action\",\"rootConcern\"],\"additionalProperties\":false,\"properties\":{\"stableId\":{\"type\":\"string\"},\"sourceUrl\":{\"type\":\"string\"},\"disposition\":{\"enum\":[\"Accepted as written\",\"Accepted with modified remediation\",\"Rejected\",\"Investigate before action\",\"Backlogged as minor technical debt\",\"Duplicate\",\"Outdated\"]},\"claimDisposition\":{\"enum\":[\"true\",\"false\",\"needs investigation\"]},\"suggestedRemediationDisposition\":{\"enum\":[\"policy-aligned\",\"policy-misaligned\",\"underspecified\"]},\"preFilter\":{\"type\":\"string\"},\"policyCodes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"factualBasis\":{\"type\":[\"string\",\"null\"]},\"evidenceAnchors\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"action\":{\"enum\":[\"remediate\",\"backlog\",\"no change\",\"investigate\"]},\"canonicalThread\":{\"type\":[\"string\",\"null\"]},\"supersedingCommit\":{\"type\":[\"string\",\"null\"]},\"debtIssue\":{\"type\":[\"string\",\"null\"]},\"rootConcern\":{\"type\":\"string\"}}}}}}\n",
+  "violations": [],
+  "disposition": {
+    "stableId": "ct:8ea2387b9a55290b072e",
+    "sourceUrl": "https://github.com/dzackgarza/ai-review-ci/pull/124#discussion_r3471995895",
+    "disposition": "Rejected",
+    "claimDisposition": "false",
+    "suggestedRemediationDisposition": "policy-misaligned",
+    "preFilter": "Pre-filter: Gate 2 forced disposition (suggests default/fallback: `or {}` and `.get(\"jobs\", {})`) with no independent supported concern; Gate 1 finds no supported defect | no current-PR remediation, no backlog",
+    "policyCodes": [
+      "POLICY.FAIL_OPEN",
+      "POLICY.RUNTIME_DEFAULT",
+      "POLICY.NO_HYPOTHETICAL_PATH",
+      "POLICY.NO_DEFENSIVE_HOTPATH"
+    ],
+    "factualBasis": "The finding says a TypeError or KeyError is a defect to avoid. It is not. The test parses only package-owned templates: `_template_text` (src/ai_review_ci/install.py:48-51) reads `ai_review_ci/templates/<name>`, and it substitutes only `{{ profile }}` and `{{ ref }}`, so it cannot make the text empty or remove keys. Every template that this test reads declares `jobs:` at the top level: review-general.yml:12, review-slop.yml:12, review-pr.yml:4 and review-pr-bun-playwright.yml:4. An empty or jobs-less render has not been observed, and nothing can produce one (POLICY.NO_HYPOTHETICAL_PATH). If a template ever regressed that way, the unguarded `yaml.safe_load(rendered)` plus `workflow[\"jobs\"]` would raise inside the test. That is a loud failure at the faulty input, which is the behavior the test should have. The suggested `or {}` and `.get(\"jobs\", {})` substitute an empty mapping for required data (POLICY.FAIL_OPEN, POLICY.RUNTIME_DEFAULT). They also add a defensive guard against a malformed state that cannot occur in trusted, package-owned input (POLICY.NO_DEFENSIVE_HOTPATH). Decision: no change to tests/test_install.py.",
+    "evidenceAnchors": [
+      "tree@13c1e0fc58faa0422786c98d8d42bafefb64e4ab:tests/test_install.py:213-217",
+      "tree@13c1e0fc58faa0422786c98d8d42bafefb64e4ab:tests/test_install.py:231",
+      "tree@13c1e0fc58faa0422786c98d8d42bafefb64e4ab:src/ai_review_ci/install.py:25",
+      "tree@13c1e0fc58faa0422786c98d8d42bafefb64e4ab:src/ai_review_ci/install.py:48-51",
+      "tree@13c1e0fc58faa0422786c98d8d42bafefb64e4ab:src/ai_review_ci/templates/review-general.yml:12",
+      "tree@13c1e0fc58faa0422786c98d8d42bafefb64e4ab:src/ai_review_ci/templates/review-slop.yml:12",
+      "tree@13c1e0fc58faa0422786c98d8d42bafefb64e4ab:src/ai_review_ci/templates/review-pr.yml:4",
+      "tree@13c1e0fc58faa0422786c98d8d42bafefb64e4ab:src/ai_review_ci/templates/review-pr-bun-playwright.yml:4",
+      "opencode/skills/policy-index/references/policies.md (POLICY.FAIL_OPEN, POLICY.RUNTIME_DEFAULT, POLICY.NO_DEFENSIVE_HOTPATH, POLICY.NO_HYPOTHETICAL_PATH)"
+    ],
+    "action": "no change",
+    "canonicalThread": null,
+    "supersedingCommit": null,
+    "debtIssue": null,
+    "rootConcern": "None. No supported concern remains. If a rendered trigger template ever had no parseable jobs mapping, the test would already fail loudly at the parse or lookup. Nothing would be left false or unproven."
+  }
+}

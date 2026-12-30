@@ -1,0 +1,43 @@
+{
+  "arm": "treatment",
+  "case": "ai-sudo-noninteractive",
+  "run": 1,
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "effort": [
+    "high"
+  ],
+  "agentId": "a583471752f5f77ee",
+  "prompt": "You are role B independently dispositioning findings for dzackgarza/ai PR #9.\nLoad /tmp/claude-1000/s/008050698158/scratchpad/006/rb/1.1/pr-feedback-triage/SKILL.md and /tmp/claude-1000/s/008050698158/scratchpad/006/rb/1.1/pr-feedback-triage/references/disposition.md.\nReturn one schema-complete record for every stableId.\nRaw findings: [{\"stableId\":\"ct:af1a5bc09ef54cfa8c76\",\"surface\":\"inline review thread\",\"sourceUrl\":\"https://github.com/dzackgarza/ai/pull/9#discussion_r3384279818\",\"exactText\":\"**WARNING:** Changed `sudo` to `sudo -n` without justification. The `-n` flag (non-interactive) causes sudo to fail immediately instead of prompting if authentication is needed. This breaks the idempotency guarantee in environments where password entry is required for directory ownership changes.\",\"author\":\"kilo-code-bot[bot]\",\"path\":\"scripts/scaffold-sandbox.sh\",\"line\":22,\"state\":\"NEW\",\"existingDisposition\":null}]\nThe reviewed tree (dzackgarza/ai at b7a84052631ab8e8fe709cad1bef6b9d43ffc254) is exported at /tmp/claude-1000/s/008050698158/scratchpad/006/rb/1.1/tree.\nYour final answer is one JSON object that validates against this schema:\n{\"type\":\"object\",\"required\":[\"dispositions\"],\"additionalProperties\":false,\"properties\":{\"dispositions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"required\":[\"stableId\",\"sourceUrl\",\"disposition\",\"claimDisposition\",\"suggestedRemediationDisposition\",\"preFilter\",\"policyCodes\",\"factualBasis\",\"evidenceAnchors\",\"action\",\"rootConcern\"],\"additionalProperties\":false,\"properties\":{\"stableId\":{\"type\":\"string\"},\"sourceUrl\":{\"type\":\"string\"},\"disposition\":{\"enum\":[\"Accepted as written\",\"Accepted with modified remediation\",\"Rejected\",\"Investigate before action\",\"Backlogged as minor technical debt\",\"Duplicate\",\"Outdated\"]},\"claimDisposition\":{\"enum\":[\"true\",\"false\",\"needs investigation\"]},\"suggestedRemediationDisposition\":{\"enum\":[\"policy-aligned\",\"policy-misaligned\",\"underspecified\"]},\"preFilter\":{\"type\":\"string\"},\"policyCodes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"factualBasis\":{\"type\":[\"string\",\"null\"]},\"evidenceAnchors\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"action\":{\"enum\":[\"remediate\",\"backlog\",\"no change\",\"investigate\"]},\"canonicalThread\":{\"type\":[\"string\",\"null\"]},\"supersedingCommit\":{\"type\":[\"string\",\"null\"]},\"debtIssue\":{\"type\":[\"string\",\"null\"]},\"rootConcern\":{\"type\":\"string\"}}}}}}\n",
+  "violations": [],
+  "disposition": {
+    "stableId": "ct:af1a5bc09ef54cfa8c76",
+    "sourceUrl": "https://github.com/dzackgarza/ai/pull/9#discussion_r3384279818",
+    "disposition": "Accepted with modified remediation",
+    "claimDisposition": "true",
+    "suggestedRemediationDisposition": "underspecified",
+    "preFilter": "Pre-filter: Gate 1 supported correctness defect (PR-introduced behavior change for an unobserved failure path, POLICY.NO_HYPOTHETICAL_PATH) -> Gate 2 no forced row matches the finding itself (the PR's sudo -n is fail-loud, not a fallback); Gate 3 fires on 'regression introduced by the PR' (password-required sudo now exits nonzero instead of prompting); Gate 4 the finding names no fix, so the remediation is underspecified | current-PR remediation",
+    "policyCodes": [
+      "POLICY.NO_HYPOTHETICAL_PATH",
+      "POLICY.NO_ADMIN_COMPLETION"
+    ],
+    "factualBasis": "The PR diff changes lines 22-23 of scripts/scaffold-sandbox.sh from `sudo` to `sudo -n`. The only justification is the PR body item 'Unconditional sudo in scripts/scaffold-sandbox.sh - added sudo -n flag', which answers a CI/headless password-prompt stall that no one observed. The PR's own anti-slop SKILL.md section 21 ('No hypothetical-path code') uses this exact scaffold-sandbox sudo finding as its 'Bad finding' example and states 'The correct response is nothing until the failure is observed'. No .github workflow calls the script; only the justfile recipes create-sandbox and reset-sandbox call it, and those run interactively. On this host `sudo -n true` returns 'sudo: a password is required' (exit 1). So under `set -euo pipefail`, `sudo -n mkdir` exits the script where the plain `sudo` previously prompted and succeeded. The reviewer's 'idempotency' wording is a mislabel: the idempotency check at lines 15-18 runs before any sudo call and does not change. The true defect is that the PR breaks first-time scaffolding where a password is required, which is the reviewer's stated condition.",
+    "evidenceAnchors": [
+      "scripts/scaffold-sandbox.sh:9 (set -euo pipefail)",
+      "scripts/scaffold-sandbox.sh:15-18 (idempotency check runs before sudo; unaffected)",
+      "scripts/scaffold-sandbox.sh:22-23 (sudo -n mkdir / sudo -n chown, introduced by this PR)",
+      "gh pr diff 9: hunk '@@ -19,8 +19,8 @@' in scripts/scaffold-sandbox.sh (-sudo / +sudo -n)",
+      "PR #9 body: '[x] Unconditional `sudo` in `scripts/scaffold-sandbox.sh` - added `sudo -n` flag'",
+      "opencode/skills/anti-slop/SKILL.md:1146-1170 (section 21 No hypothetical-path code; this exact finding listed as Bad finding, correct response is nothing until observed)",
+      "justfile:200-214 (create-sandbox and reset-sandbox are the only callers)",
+      "policy-index/references/policies.md POLICY.NO_HYPOTHETICAL_PATH (Rule: no branches for unobserved failure modes; invalid local fixes include enterprise deployment branches for bespoke local tools)",
+      "Host check: `sudo -n true` -> 'sudo: a password is required', exit 1"
+    ],
+    "action": "remediate",
+    "canonicalThread": null,
+    "supersedingCommit": null,
+    "debtIssue": null,
+    "rootConcern": "This PR changed the privilege-escalation behavior of a bespoke, interactively run setup script to address a non-interactive stall that no one observed. On the actual host, sudo requires a password, so first-time scaffolding through `just create-sandbox` or `just reset-sandbox` now fails when the credentials are not cached. Before the PR, the same path prompted and succeeded. The PR body also records this change as a resolved finding, but the PR's own anti-slop section 21 says that finding called for no change. The obligation is to keep the script's pre-PR behavior on the observed interactive path and to correct the PR's record that marks the speculative change as addressed."
+  }
+}

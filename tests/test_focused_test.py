@@ -35,6 +35,22 @@ def focus(project: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run([sys.executable, RUNNER, *args], cwd=project, text=True, capture_output=True, timeout=15)
 
 
+@pytest.mark.parametrize("status", [0, 7])
+def test_command_releases_its_temporary_files_but_retains_output(tmp_path: Path, status: int) -> None:
+    from ai_review_ci.focused_test import run_logged
+
+    log = tmp_path / "output.log"
+    program = (
+        "from pathlib import Path; import tempfile; "
+        "p = Path(tempfile.mkdtemp()) / 'payload'; p.write_text('scratch'); "
+        "Path('record').write_text(str(p)); print('result'); "
+        f"raise SystemExit({status})"
+    )
+    assert run_logged([sys.executable, "-c", program], tmp_path, 30, log) == status
+    assert "result" in log.read_text()
+    assert not Path((tmp_path / "record").read_text()).exists()
+
+
 def test_pytest_selects_one_literal_case_and_retains_native_output(project: Path) -> None:
     report = project / "selected.xml"
     result = focus(

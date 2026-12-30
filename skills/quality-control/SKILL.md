@@ -50,8 +50,9 @@ python3 ~/ai-review-ci/scripts/test-focus.py --runner pytest --file tests/test_p
 Use `--python PATH` only when selecting another prepared Python interpreter.
 Otherwise the runner uses `AI_REVIEW_CI_TEST_PYTHON` when set, or the caller's
 `.venv/bin/python`. A missing runtime fails; provision it once, then retry.
-`--case` is literal: pytest uses a node suffix and Bun escapes and anchors the full
-name. Do not turn several names into a regex union. `--junit-report PATH` selects
+`--case` is literal: pytest uses a node suffix, and the script runners match a test
+title with as many of its group titles before it as you give, so that a title inside
+`describe.each` selects its test in every repeat. Exit 5 means that nothing matched. Do not turn several names into a regex union. `--junit-report PATH` selects
 the native report destination; the default is beside the retained log in Git metadata.
 `--timeout SECONDS` changes an explicitly justified budget. Timeout terminates
 the owned process group and returns 124. Native test failure statuses stay nonzero.
@@ -69,12 +70,12 @@ The three QC gate recipes keep their existing names:
 Local syntax parsers cover Python, Sage, JSON and TOML. Sage requires the prepared
 Sage runtime when a changed Sage blob needs parsing. Files that no check examines,
 such as Rust source, are reported as not checked. One gate has a budget of 60
-seconds, and so have the tests of one push. A check that does not finish is printed as `No result` and refuses the change;
+seconds, and so have the tests of one push. A check that does not finish, or a test that does not run, is printed as `No result` and refuses the change;
 it is not evidence. `ERROR: check unavailable` for Lean names the command that
 prepares the locked dependencies; run it, then repeat the gate. A line that starts with `advice:` names a policy finding that the
 change introduces; it does not block, but correct it when the policy applies. No local result claims that types or the full suite pass.
-The tests run through the repository's `test-file` recipe; a repository without that
-recipe gets `No result` for them.
+The tests run through the repository's `test-file` recipe. In a repository without that
+recipe a push runs no test: the gate prints how many it left out, and only CI tests the change.
 
 The installed pre-commit hook also checks the staged source-comment policy using
 the prepared central interpreter. It reads the actual index, including Git's

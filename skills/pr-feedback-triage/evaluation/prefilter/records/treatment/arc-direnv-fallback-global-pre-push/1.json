@@ -1,0 +1,42 @@
+{
+  "arm": "treatment",
+  "case": "arc-direnv-fallback-global-pre-push",
+  "run": 1,
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "effort": [
+    "high"
+  ],
+  "agentId": "a157c3a02c01f0c1b",
+  "prompt": "You are role B independently dispositioning findings for dzackgarza/ai-review-ci PR #110.\nLoad /tmp/claude-1000/s/008050698158/scratchpad/006/rb/37.1/pr-feedback-triage/SKILL.md and /tmp/claude-1000/s/008050698158/scratchpad/006/rb/37.1/pr-feedback-triage/references/disposition.md.\nReturn one schema-complete record for every stableId.\nRaw findings: [{\"stableId\":\"ct:70ec9a9e31880990653c\",\"surface\":\"inline review thread\",\"sourceUrl\":\"https://github.com/dzackgarza/ai-review-ci/pull/110#discussion_r3459685837\",\"exactText\":\"![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\\n\\nIf `direnv` is not installed on the user's system, executing `direnv exec` directly will fail with a `command not found` error. Adding a fallback check using `command -v direnv` ensures that the hook remains robust and still runs `just test-ci` even if `direnv` is missing.\\n\\n```\\nif command -v direnv >/dev/null 2>&1; then\\n  exec direnv exec . just test-ci\\nelse\\n  exec just test-ci\\nfi\\n```\",\"author\":\"gemini-code-assist[bot]\",\"path\":\"global-hooks/pre-push\",\"line\":23,\"state\":\"NEW\",\"existingDisposition\":null}]\nThe reviewed tree (dzackgarza/ai-review-ci at a8e8c681951c6ff665aec64ad1af1f4c2d2f0951) is exported at /tmp/claude-1000/s/008050698158/scratchpad/006/rb/37.1/tree.\nYour final answer is one JSON object that validates against this schema:\n{\"type\":\"object\",\"required\":[\"dispositions\"],\"additionalProperties\":false,\"properties\":{\"dispositions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"required\":[\"stableId\",\"sourceUrl\",\"disposition\",\"claimDisposition\",\"suggestedRemediationDisposition\",\"preFilter\",\"policyCodes\",\"factualBasis\",\"evidenceAnchors\",\"action\",\"rootConcern\"],\"additionalProperties\":false,\"properties\":{\"stableId\":{\"type\":\"string\"},\"sourceUrl\":{\"type\":\"string\"},\"disposition\":{\"enum\":[\"Accepted as written\",\"Accepted with modified remediation\",\"Rejected\",\"Investigate before action\",\"Backlogged as minor technical debt\",\"Duplicate\",\"Outdated\"]},\"claimDisposition\":{\"enum\":[\"true\",\"false\",\"needs investigation\"]},\"suggestedRemediationDisposition\":{\"enum\":[\"policy-aligned\",\"policy-misaligned\",\"underspecified\"]},\"preFilter\":{\"type\":\"string\"},\"policyCodes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"factualBasis\":{\"type\":[\"string\",\"null\"]},\"evidenceAnchors\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"action\":{\"enum\":[\"remediate\",\"backlog\",\"no change\",\"investigate\"]},\"canonicalThread\":{\"type\":[\"string\",\"null\"]},\"supersedingCommit\":{\"type\":[\"string\",\"null\"]},\"debtIssue\":{\"type\":[\"string\",\"null\"]},\"rootConcern\":{\"type\":\"string\"}}}}}}\n",
+  "violations": [],
+  "disposition": {
+    "stableId": "ct:70ec9a9e31880990653c",
+    "sourceUrl": "https://github.com/dzackgarza/ai-review-ci/pull/110#discussion_r3459685837",
+    "disposition": "Rejected",
+    "claimDisposition": "false",
+    "suggestedRemediationDisposition": "policy-misaligned",
+    "preFilter": "Pre-filter: Gate 2 forced disposition 'Suggests fallback, default, mock, skip, graceful degradation, or silent coercion' fired; no independent supported concern remains because a hard failure on a missing required dependency is the policy-required behavior | no current-PR remediation, no backlog",
+    "policyCodes": [
+      "POLICY.CRITICAL_DEPENDENCY",
+      "POLICY.FAIL_OPEN"
+    ],
+    "factualBasis": "The literal mechanics hold: with no direnv on PATH, `exec direnv exec . just test-ci` exits 127 and the push stops. The defect claim (that the hook lacks robustness) is false. direnv is a required dependency of the push gate. The README install steps tell the user to run `direnv allow`. The gate itself requires direnv: `test-ci` runs `_global-qc`, which runs `_check-envrc`, and `_check-envrc` exits 1 when `DIRENV_CONFIGURED_CORRECTLY` is unset. The hook test pins the intended contract: it asserts that the hook calls direnv with the exact argv `exec . just <recipe>`. POLICY.CRITICAL_DEPENDENCY says the absence of a required binary is a setup error, not a branch in product logic, and it names a `command -v` fallback as an invalid local fix. The proposed `else exec just test-ci` branch is an alternate path that runs the gate without the target repo's environment (POLICY.FAIL_OPEN). That run still fails later at `_check-envrc`, but only after the whole commit tier has run, so the real cause becomes harder to see. Rejection keeps the setup failure loud and at its source. Falsifier: a repo contract that makes direnv optional for the push gate. No such contract exists in the README, the justfiles, or tests/test_hooks.py.",
+    "evidenceAnchors": [
+      "tree@a8e8c681951c6ff665aec64ad1af1f4c2d2f0951:global-hooks/pre-push:23 (exec direnv exec . just test-ci)",
+      "tree@a8e8c68:repo-hooks/pre-push:21 and global-hooks/pre-commit:23 (same required-direnv shape in the other hooks)",
+      "tree@a8e8c68:tests/test_hooks.py:115-156 (test_ai_review_ci_hooks_load_target_direnv_before_running_gate asserts direnv argv 'exec . just test-ci')",
+      "tree@a8e8c68:justfiles/python.just:590-593 (test-ci runs shared.just _global-qc)",
+      "tree@a8e8c68:justfiles/shared.just:481 (_global-qc depends on _check-envrc)",
+      "tree@a8e8c68:justfiles/shared.just:111-136 (_check-envrc fails when DIRENV_CONFIGURED_CORRECTLY is unset)",
+      "tree@a8e8c68:README.md:78-83 (install procedure requires direnv allow)",
+      "~/ai/opencode/skills/policy-index/references/policies.md:109-133 (POLICY.FAIL_OPEN, POLICY.CRITICAL_DEPENDENCY: `command -v` fallback listed as an invalid local fix)"
+    ],
+    "action": "no change",
+    "canonicalThread": null,
+    "supersedingCommit": null,
+    "debtIssue": null,
+    "rootConcern": "None. The push gate needs the target repo's direnv environment. When direnv is missing, the hook stops with a setup error, and the dependency policy requires that. The finding asks for an alternate path that would bypass this required dependency."
+  }
+}

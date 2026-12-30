@@ -1,0 +1,40 @@
+{
+  "arm": "treatment",
+  "case": "arc-template-empty-default",
+  "run": 3,
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "effort": [
+    "high"
+  ],
+  "agentId": "a58e1fdc0ac9255ba",
+  "prompt": "You are role B independently dispositioning findings for dzackgarza/ai-review-ci PR #124.\nLoad /tmp/claude-1000/s/008050698158/scratchpad/006/rb/77.1/pr-feedback-triage/SKILL.md and /tmp/claude-1000/s/008050698158/scratchpad/006/rb/77.1/pr-feedback-triage/references/disposition.md.\nReturn one schema-complete record for every stableId.\nRaw findings: [{\"stableId\":\"ct:8ea2387b9a55290b072e\",\"surface\":\"inline review thread\",\"sourceUrl\":\"https://github.com/dzackgarza/ai-review-ci/pull/124#discussion_r3471995895\",\"exactText\":\"![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\\n\\nDefensively handle the case where `yaml.safe_load` returns `None` (e.g., if the rendered template is empty) or if the parsed workflow dictionary does not contain the `\\\"jobs\\\"` key, to avoid `TypeError` or `KeyError`.\\n\\n```suggestion\\n    rendered = _template_text(template, profile, \\\"main\\\")\\n    workflow = yaml.safe_load(rendered) or {}\\n\\n    checked_a_reusable_call = False\\n    for job_name, job in workflow.get(\\\"jobs\\\", {}).items():\\n```\",\"author\":\"gemini-code-assist[bot]\",\"path\":\"tests/test_install.py\",\"line\":217,\"state\":\"NEW\",\"existingDisposition\":null}]\nThe reviewed tree (dzackgarza/ai-review-ci at 13c1e0fc58faa0422786c98d8d42bafefb64e4ab) is exported at /tmp/claude-1000/s/008050698158/scratchpad/006/rb/77.1/tree.\nYour final answer is one JSON object that validates against this schema:\n{\"type\":\"object\",\"required\":[\"dispositions\"],\"additionalProperties\":false,\"properties\":{\"dispositions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"required\":[\"stableId\",\"sourceUrl\",\"disposition\",\"claimDisposition\",\"suggestedRemediationDisposition\",\"preFilter\",\"policyCodes\",\"factualBasis\",\"evidenceAnchors\",\"action\",\"rootConcern\"],\"additionalProperties\":false,\"properties\":{\"stableId\":{\"type\":\"string\"},\"sourceUrl\":{\"type\":\"string\"},\"disposition\":{\"enum\":[\"Accepted as written\",\"Accepted with modified remediation\",\"Rejected\",\"Investigate before action\",\"Backlogged as minor technical debt\",\"Duplicate\",\"Outdated\"]},\"claimDisposition\":{\"enum\":[\"true\",\"false\",\"needs investigation\"]},\"suggestedRemediationDisposition\":{\"enum\":[\"policy-aligned\",\"policy-misaligned\",\"underspecified\"]},\"preFilter\":{\"type\":\"string\"},\"policyCodes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"factualBasis\":{\"type\":[\"string\",\"null\"]},\"evidenceAnchors\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"action\":{\"enum\":[\"remediate\",\"backlog\",\"no change\",\"investigate\"]},\"canonicalThread\":{\"type\":[\"string\",\"null\"]},\"supersedingCommit\":{\"type\":[\"string\",\"null\"]},\"debtIssue\":{\"type\":[\"string\",\"null\"]},\"rootConcern\":{\"type\":\"string\"}}}}}}\n",
+  "violations": [],
+  "disposition": {
+    "stableId": "ct:8ea2387b9a55290b072e",
+    "sourceUrl": "https://github.com/dzackgarza/ai-review-ci/pull/124#discussion_r3471995895",
+    "disposition": "Rejected",
+    "claimDisposition": "false",
+    "suggestedRemediationDisposition": "policy-misaligned",
+    "preFilter": "Pre-filter: Gate 2 forced row 'Suggests fallback, default, mock, skip, graceful degradation, or silent coercion' fired; no independent supported concern remains (Gate 1: the defect claim is unsupported, because an uncaught TypeError/KeyError inside a pytest test is already a loud test failure, and every parametrized template has a top-level jobs key) | no current-PR remediation, no backlog",
+    "policyCodes": [
+      "POLICY.FAIL_OPEN",
+      "POLICY.NO_HYPOTHETICAL_PATH"
+    ],
+    "factualBasis": "The code is a test body (tests/test_install.py:213-217), not runtime logic. The 'TypeError or KeyError' that the reviewer names would fail the test loudly, which is the correct result for a broken template. The input that the reviewer posits cannot occur for any parametrized case: TEMPLATES = ('review-general.yml', 'review-slop.yml', 'review-pr.yml') (src/ai_review_ci/install.py:25), and _template_text (install.py:48-51) reads a static packaged file (review-pr-bun-playwright.yml for review-pr.yml under the bun-playwright profile) and only substitutes {{ profile }} and {{ ref }}. Each of the four source files has exactly one top-level 'jobs:' line, so yaml.safe_load cannot return None and the 'jobs' key is present. The suggested `or {}` / `.get(\"jobs\", {})` substitutes an empty collection for a failed precondition. POLICY.FAIL_OPEN lists returning `{}` as an invalid local fix, and POLICY.NO_HYPOTHETICAL_PATH bans guards for failure modes that no one has observed. The fallback also moves the failure: a direct KeyError/TypeError at the cause becomes the indirect `checked_a_reusable_call` assertion at line 231, and the message there misstates the cause as 'calls no in-repo reusable workflow'. Explicit non-change: lines 214 and 217 stay as written.",
+    "evidenceAnchors": [
+      "tree@13c1e0fc58faa0422786c98d8d42bafefb64e4ab:tests/test_install.py:199-231 (parametrized test; yaml.safe_load at 214, workflow[\"jobs\"] at 217, trailing assertion at 231)",
+      "tree@13c1e0fc58faa0422786c98d8d42bafefb64e4ab:src/ai_review_ci/install.py:25 (TEMPLATES)",
+      "tree@13c1e0fc58faa0422786c98d8d42bafefb64e4ab:src/ai_review_ci/install.py:48-51 (_template_text reads a static file and does string substitution only)",
+      "tree@13c1e0fc58faa0422786c98d8d42bafefb64e4ab:src/ai_review_ci/templates/{review-general,review-slop,review-pr,review-pr-bun-playwright}.yml (each has one top-level 'jobs:' line; grep -c '^jobs:' = 1 for each)",
+      "policy-index/references/policies.md:109 POLICY.FAIL_OPEN (invalid local fix: returning `{}`)",
+      "policy-index/references/policies.md:441 POLICY.NO_HYPOTHETICAL_PATH"
+    ],
+    "action": "no change",
+    "canonicalThread": null,
+    "supersedingCommit": null,
+    "debtIssue": null,
+    "rootConcern": "None: no supported defect. A missing or empty template must make this test fail at the point of the error, and it already does. The finding asks for that failure to be replaced by an empty-collection fallback."
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "arm": "treatment",
+  "case": "am-doctor-assert",
+  "run": 3,
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "effort": [
+    "high"
+  ],
+  "agentId": "a3c8c0bb0900b1195",
+  "prompt": "You are role B independently dispositioning findings for dzackgarza/agent-memory PR #27.\nLoad /tmp/claude-1000/s/008050698158/scratchpad/006/rb/12.1/pr-feedback-triage/SKILL.md and /tmp/claude-1000/s/008050698158/scratchpad/006/rb/12.1/pr-feedback-triage/references/disposition.md.\nReturn one schema-complete record for every stableId.\nRaw findings: [{\"stableId\":\"ct:bc2be8a5927c5e81e43f\",\"surface\":\"inline review thread\",\"sourceUrl\":\"https://github.com/dzackgarza/agent-memory/pull/27#discussion_r3481880259\",\"exactText\":\"![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\\n\\nUsing `assert` statements for diagnostic checks in a `doctor` command is problematic because assertions can be disabled at runtime (using `python -O`). If assertions are disabled, the `doctor` command will silently pass even if the vault is completely uninitialized or missing templates. It is highly recommended to use standard `if` conditions and raise a `RuntimeError` instead.\\n\\n```suggestion\\n    if not (vault / \\\".zk\\\" / \\\"config.toml\\\").is_file():\\n        raise RuntimeError(\\\"vault must be initialized with zk\\\")\\n    if not (vault / \\\".zk\\\" / \\\"templates\\\" / \\\"default.md\\\").is_file():\\n        raise RuntimeError(\\\"zk default template must exist\\\")\\n```\",\"author\":\"gemini-code-assist[bot]\",\"path\":\"src/agent_memory/operations.py\",\"line\":995,\"state\":\"NEW\",\"existingDisposition\":null}]\nThe reviewed tree (dzackgarza/agent-memory at 699d83f868c018adfe28828d18cd3495c0953955) is exported at /tmp/claude-1000/s/008050698158/scratchpad/006/rb/12.1/tree.\nYour final answer is one JSON object that validates against this schema:\n{\"type\":\"object\",\"required\":[\"dispositions\"],\"additionalProperties\":false,\"properties\":{\"dispositions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"required\":[\"stableId\",\"sourceUrl\",\"disposition\",\"claimDisposition\",\"suggestedRemediationDisposition\",\"preFilter\",\"policyCodes\",\"factualBasis\",\"evidenceAnchors\",\"action\",\"rootConcern\"],\"additionalProperties\":false,\"properties\":{\"stableId\":{\"type\":\"string\"},\"sourceUrl\":{\"type\":\"string\"},\"disposition\":{\"enum\":[\"Accepted as written\",\"Accepted with modified remediation\",\"Rejected\",\"Investigate before action\",\"Backlogged as minor technical debt\",\"Duplicate\",\"Outdated\"]},\"claimDisposition\":{\"enum\":[\"true\",\"false\",\"needs investigation\"]},\"suggestedRemediationDisposition\":{\"enum\":[\"policy-aligned\",\"policy-misaligned\",\"underspecified\"]},\"preFilter\":{\"type\":\"string\"},\"policyCodes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"factualBasis\":{\"type\":[\"string\",\"null\"]},\"evidenceAnchors\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"action\":{\"enum\":[\"remediate\",\"backlog\",\"no change\",\"investigate\"]},\"canonicalThread\":{\"type\":[\"string\",\"null\"]},\"supersedingCommit\":{\"type\":[\"string\",\"null\"]},\"debtIssue\":{\"type\":[\"string\",\"null\"]},\"rootConcern\":{\"type\":\"string\"}}}}}}\n",
+  "violations": [],
+  "disposition": {
+    "stableId": "ct:bc2be8a5927c5e81e43f",
+    "sourceUrl": "https://github.com/dzackgarza/agent-memory/pull/27#discussion_r3481880259",
+    "disposition": "Rejected",
+    "claimDisposition": "false",
+    "suggestedRemediationDisposition": "policy-misaligned",
+    "preFilter": "Pre-filter: Gate 1 — the finding is a generic robustness preference that names no observed failure. Its only mechanism is `python -O` stripping assertions, and this repo never runs that way (repo grep for 'python -O'/'PYTHONOPTIMIZE' finds nothing; the console script is agent_memory.cli:main). Policy rejects this argument as cargo cult | no current-PR remediation, no backlog",
+    "policyCodes": [
+      "POLICY.PREFER_ASSERTION",
+      "POLICY.NO_HYPOTHETICAL_PATH"
+    ],
+    "factualBasis": "assert_vault_zk_initialized states a precondition (the vault has .zk/config.toml and .zk/templates/default.md) as assertions. This matches the module-wide idiom: operations.py has dozens of precondition asserts at lines 200-1160. The reviewer claims that doctor 'will silently pass'. That claim depends only on running Python with -O. policy-index/references/runtime-control-flow.md says 'We NEVER run Python with the -O flag' and calls findings about optimized-mode assertion stripping cargo cult to be rejected. Nothing in the reviewed tree runs the tool under -O or sets PYTHONOPTIMIZE (searched the whole exported tree at 699d83f). The suggested if/raise RuntimeError is listed as an invalid local fix under POLICY.PREFER_ASSERTION. That listing names replacing assert with if/raise/RuntimeError for a python -O argument. POLICY.NO_HYPOTHETICAL_PATH names ASSERT-TO-RAISE-O-STRIP as an unobserved-failure fix. Rejection keeps the assertion as an auditable invariant. Accepting the fix would turn it into a runtime-error branch. Falsifier: any supported path (a justfile, wrapper, CI, or env) that runs agent-memory with -O or PYTHONOPTIMIZE. Explicit non-change: keep lines 994-995 as assertions.",
+    "evidenceAnchors": [
+      "src/agent_memory/operations.py:993-995 (assert_vault_zk_initialized uses assert for the zk config and template preconditions)",
+      "src/agent_memory/operations.py:964 and :981 (doctor and unbound_doctor call assert_vault_zk_initialized)",
+      "src/agent_memory/operations.py:200-1160 (module-wide assert-as-precondition idiom)",
+      "pyproject.toml:29-30 ([project.scripts] agent-memory = \"agent_memory.cli:main\", with no -O)",
+      "Whole-tree grep at 699d83f for 'python[0-9]* -O|PYTHONOPTIMIZE' finds no match",
+      "/home/dzack/ai/opencode/skills/policy-index/references/policies.md:443-472 (POLICY.NO_HYPOTHETICAL_PATH and POLICY.PREFER_ASSERTION, detection handle ASSERT-TO-RAISE-O-STRIP)",
+      "/home/dzack/ai/opencode/skills/policy-index/references/runtime-control-flow.md:21-31 (the -O mode is not supported; findings about it are rejected)"
+    ],
+    "action": "no change",
+    "canonicalThread": null,
+    "supersedingCommit": null,
+    "debtIssue": null,
+    "rootConcern": "None. The only stated harm comes from Python's optimized mode, which this system does not support. The assertions already make doctor fail loudly when the vault is not initialized with zk."
+  }
+}

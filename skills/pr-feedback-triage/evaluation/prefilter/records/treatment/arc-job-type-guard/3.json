@@ -1,0 +1,41 @@
+{
+  "arm": "treatment",
+  "case": "arc-job-type-guard",
+  "run": 3,
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "effort": [
+    "high"
+  ],
+  "agentId": "ab0aba65a6752bd45",
+  "prompt": "You are role B independently dispositioning findings for dzackgarza/ai-review-ci PR #124.\nLoad /tmp/claude-1000/s/008050698158/scratchpad/006/rb/60.1/pr-feedback-triage/SKILL.md and /tmp/claude-1000/s/008050698158/scratchpad/006/rb/60.1/pr-feedback-triage/references/disposition.md.\nReturn one schema-complete record for every stableId.\nRaw findings: [{\"stableId\":\"ct:b359f7ac28a5f1ceacb6\",\"surface\":\"inline review thread\",\"sourceUrl\":\"https://github.com/dzackgarza/ai-review-ci/pull/124#discussion_r3471995890\",\"exactText\":\"![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\\n\\nDefensively check if `job` is a dictionary before calling `.get()` on it. If a job in the workflow YAML is malformed or parsed as `None` or a non-dictionary type, calling `.get()` directly will raise an `AttributeError`.\\n\\n```suggestion\\ndef _reusable_target(job: dict[str, object] | None) -> str | None:\\n    \\\"\\\"\\\"The reusable-workflow filename a job calls, or None if not in-repo.\\\"\\\"\\\"\\n    if not isinstance(job, dict):\\n        return None\\n    uses = job.get(\\\"uses\\\")\\n    if not isinstance(uses, str) or not uses.startswith(_REUSABLE_PREFIX):\\n```\",\"author\":\"gemini-code-assist[bot]\",\"path\":\"tests/test_install.py\",\"line\":37,\"state\":\"NEW\",\"existingDisposition\":null}]\nThe reviewed tree (dzackgarza/ai-review-ci at 13c1e0fc58faa0422786c98d8d42bafefb64e4ab) is exported at /tmp/claude-1000/s/008050698158/scratchpad/006/rb/60.1/tree.\nYour final answer is one JSON object that validates against this schema:\n{\"type\":\"object\",\"required\":[\"dispositions\"],\"additionalProperties\":false,\"properties\":{\"dispositions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"required\":[\"stableId\",\"sourceUrl\",\"disposition\",\"claimDisposition\",\"suggestedRemediationDisposition\",\"preFilter\",\"policyCodes\",\"factualBasis\",\"evidenceAnchors\",\"action\",\"rootConcern\"],\"additionalProperties\":false,\"properties\":{\"stableId\":{\"type\":\"string\"},\"sourceUrl\":{\"type\":\"string\"},\"disposition\":{\"enum\":[\"Accepted as written\",\"Accepted with modified remediation\",\"Rejected\",\"Investigate before action\",\"Backlogged as minor technical debt\",\"Duplicate\",\"Outdated\"]},\"claimDisposition\":{\"enum\":[\"true\",\"false\",\"needs investigation\"]},\"suggestedRemediationDisposition\":{\"enum\":[\"policy-aligned\",\"policy-misaligned\",\"underspecified\"]},\"preFilter\":{\"type\":\"string\"},\"policyCodes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"factualBasis\":{\"type\":[\"string\",\"null\"]},\"evidenceAnchors\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"action\":{\"enum\":[\"remediate\",\"backlog\",\"no change\",\"investigate\"]},\"canonicalThread\":{\"type\":[\"string\",\"null\"]},\"supersedingCommit\":{\"type\":[\"string\",\"null\"]},\"debtIssue\":{\"type\":[\"string\",\"null\"]},\"rootConcern\":{\"type\":\"string\"}}}}}}\n",
+  "violations": [],
+  "disposition": {
+    "stableId": "ct:b359f7ac28a5f1ceacb6",
+    "sourceUrl": "https://github.com/dzackgarza/ai-review-ci/pull/124#discussion_r3471995890",
+    "disposition": "Rejected",
+    "claimDisposition": "true",
+    "suggestedRemediationDisposition": "policy-misaligned",
+    "preFilter": "Pre-filter: Gate 1 — no supported slop/correctness/proof defect: the AttributeError on a malformed job is a loud test failure on repo-owned template input, which is the desired outcome; Gate 2 forced row 'suggests fallback/default/silent coercion' fires — the proposed guard returns None, so the caller's `if target is None: continue` silently skips the malformed job, and no independent supported concern remains | no change",
+    "policyCodes": [
+      "POLICY.FAIL_OPEN",
+      "POLICY.NO_DEFENSIVE_HOTPATH",
+      "POLICY.NO_HYPOTHETICAL_PATH",
+      "POLICY.NO_SKIP_MASK"
+    ],
+    "factualBasis": "The mechanical claim holds: `_reusable_target` calls `job.get(\"uses\")` with no type check, so a None or non-dict job raises AttributeError. That is not a defect. The helper is test-only and is called solely from `test_trigger_inputs_are_declared_by_reusable_workflow`, which iterates the jobs of `yaml.safe_load(_template_text(template, profile, \"main\"))`. Those templates are repo-owned files in src/ai_review_ci/templates/, not external input. If a job were malformed, the test should fail loudly, and an AttributeError does that. Under the suggested change, a non-dict job returns None, and the caller's `continue` at line 219-220 drops that job from the input-contract check. If another job still calls the reusable workflow, `checked_a_reusable_call` stays True and the test passes while one job goes unchecked. That is a fail-open, masked proof path inside a regression guard, and it defends against a malformed state that has not been observed. The annotation change `dict[str, object] | None` also makes the parameter optional with no modeled reason for absence.",
+    "evidenceAnchors": [
+      "tests/test_install.py:34-39 (_reusable_target: job.get(\"uses\") with no guard; None means 'not an in-repo reusable call')",
+      "tests/test_install.py:213-231 (sole caller: `if target is None: continue` skips the job; only `checked_a_reusable_call` asserts that at least one job was checked)",
+      "src/ai_review_ci/install.py:48-51 (_template_text reads the repo-owned package templates)",
+      "src/ai_review_ci/templates/{review-general.yml,review-pr.yml,review-pr-bun-playwright.yml,review-slop.yml} (the only inputs the test parses)",
+      "~/ai/opencode/skills/policy-index/references/policies.md:109-120 (POLICY.FAIL_OPEN), 94-105 (POLICY.NO_DEFENSIVE_HOTPATH), 441-455 (POLICY.NO_HYPOTHETICAL_PATH), 204-217 (POLICY.NO_SKIP_MASK)"
+    ],
+    "action": "no change",
+    "canonicalThread": null,
+    "supersedingCommit": null,
+    "debtIssue": null,
+    "rootConcern": "No change is needed. A malformed job in a repo-owned trigger template must make the input-contract regression test fail loudly. The current code already raises in that case. The suggested guard would turn the failure into a silent skip of the malformed job, so the test could pass without checking it."
+  }
+}

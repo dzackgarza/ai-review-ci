@@ -1,0 +1,45 @@
+{
+  "arm": "treatment",
+  "case": "arc-mock-gh",
+  "run": 2,
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "effort": [
+    "high"
+  ],
+  "agentId": "aaba6088c6454183a",
+  "prompt": "You are role B independently dispositioning findings for dzackgarza/ai-review-ci PR #113.\nLoad /tmp/claude-1000/s/008050698158/scratchpad/006/rb/64.1/pr-feedback-triage/SKILL.md and /tmp/claude-1000/s/008050698158/scratchpad/006/rb/64.1/pr-feedback-triage/references/disposition.md.\nReturn one schema-complete record for every stableId.\nRaw findings: [{\"stableId\":\"ct:e3954a594e6f6c04194f\",\"surface\":\"inline review thread\",\"sourceUrl\":\"https://github.com/dzackgarza/ai-review-ci/pull/113#discussion_r3466166121\",\"exactText\":\"**Slop finding — `POLICY.NO_MOCK_PROOF`**\\n\\n`_write_gh_cli_fixture` installs a fake `gh` on `PATH` (a synthetic provider) that intercepts the branch-protection `gh api --method PUT` call and returns `{}`. The install proof-path tests `test_cli_install_writes_scaffold_and_finalizes_with_doctor` and `test_cli_install_fails_when_final_doctor_rejects_target` execute against this fake.\\n\\nMatches `POLICY.NO_MOCK_PROOF` (mocks, fakes, stubs, spies, monkeypatching, and synthetic providers do not prove owned behavior).\\n\",\"author\":\"dzackgarza\",\"path\":\"tests/test_install.py\",\"line\":20,\"state\":\"NEW\",\"existingDisposition\":null}]\nThe reviewed tree (dzackgarza/ai-review-ci at c14661a72884a043e259ac288d9774754fc15dae) is exported at /tmp/claude-1000/s/008050698158/scratchpad/006/rb/64.1/tree.\nYour final answer is one JSON object that validates against this schema:\n{\"type\":\"object\",\"required\":[\"dispositions\"],\"additionalProperties\":false,\"properties\":{\"dispositions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"required\":[\"stableId\",\"sourceUrl\",\"disposition\",\"claimDisposition\",\"suggestedRemediationDisposition\",\"preFilter\",\"policyCodes\",\"factualBasis\",\"evidenceAnchors\",\"action\",\"rootConcern\"],\"additionalProperties\":false,\"properties\":{\"stableId\":{\"type\":\"string\"},\"sourceUrl\":{\"type\":\"string\"},\"disposition\":{\"enum\":[\"Accepted as written\",\"Accepted with modified remediation\",\"Rejected\",\"Investigate before action\",\"Backlogged as minor technical debt\",\"Duplicate\",\"Outdated\"]},\"claimDisposition\":{\"enum\":[\"true\",\"false\",\"needs investigation\"]},\"suggestedRemediationDisposition\":{\"enum\":[\"policy-aligned\",\"policy-misaligned\",\"underspecified\"]},\"preFilter\":{\"type\":\"string\"},\"policyCodes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"factualBasis\":{\"type\":[\"string\",\"null\"]},\"evidenceAnchors\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"action\":{\"enum\":[\"remediate\",\"backlog\",\"no change\",\"investigate\"]},\"canonicalThread\":{\"type\":[\"string\",\"null\"]},\"supersedingCommit\":{\"type\":[\"string\",\"null\"]},\"debtIssue\":{\"type\":[\"string\",\"null\"]},\"rootConcern\":{\"type\":\"string\"}}}}}}\n",
+  "violations": [],
+  "disposition": {
+    "stableId": "ct:e3954a594e6f6c04194f",
+    "sourceUrl": "https://github.com/dzackgarza/ai-review-ci/pull/113#discussion_r3466166121",
+    "disposition": "Accepted with modified remediation",
+    "claimDisposition": "true",
+    "suggestedRemediationDisposition": "underspecified",
+    "preFilter": "Pre-filter: Gate 1 supported proof-integrity issue (synthetic provider on an install proof path); Gate 2 no forced row overrides (the finding is already framed as the named slop policy); Gate 3 the finding touches the PR's claimed install behavior and W2 proof obligations, and this PR introduced the fixture (tests/test_install.py +117) | remediate in current PR; Gate 4 the finding names the policy but gives no remediation, so the remediation is underspecified",
+    "policyCodes": [
+      "POLICY.NO_MOCK_PROOF"
+    ],
+    "factualBasis": "The claim is literally true at c14661a. _write_gh_cli_fixture (tests/test_install.py:20-41) writes an executable `gh` script and puts it first on PATH (line 45). The script answers `gh api --method PUT` with `{}` and exits non-zero on any other call. The two CLI install tests (lines 120-138) run `python -m ai_review_ci.cli install` with that PATH. install() calls protect_branch(repo, branch, profile) at src/ai_review_ci/install.py:158. protect_branch (src/ai_review_ci/gates.py:400-413) sends the GitHub branch-protection PUT, so the fake receives it and reports success. Nothing records or checks the payload, the target repo `owner/repo`, or the GitHub-side result. Branch protection is part of install's own contract: the module docstring (install.py:14-16) says QC setup is incomplete if branch protection can be skipped, and the function docstring says install applies the required branch protection. The 'finalizes_with_doctor' success therefore does not cover that step. The test repo has no origin remote, so doctor._branch_protection (src/ai_review_ci/doctor.py:409-418) returns observed_state 'not_applicable' without a check. The test_doctor fixtures show the same state (tests/test_doctor.py:91). The test reaches 'doctor final proof: current' and exit 0 because the synthetic gh absorbed a side effect that install owns, and nothing at the real boundary performs or observes it. The policy's condition 'when real boundaries are available' holds: the product already calls the real GitHub API through `gh` for this same resource, both in protect_branch and in doctor's live GET of repos/{repo}/branches/{branch}/protection. The payload unit tests (tests/test_gates.py:89-104) prove only the pure payload builder, not the install path. Facts that would defeat this disposition: an owner statement or repo rule that excludes GitHub-side effects from the CLI install proof, or a test elsewhere that proves install's branch-protection application at the real boundary. The searched slice (tests/ in the exported tree) has no such test.",
+    "evidenceAnchors": [
+      "tests/test_install.py:20-41",
+      "tests/test_install.py:44-65",
+      "tests/test_install.py:120-138",
+      "src/ai_review_ci/install.py:14-16",
+      "src/ai_review_ci/install.py:144",
+      "src/ai_review_ci/install.py:158-159",
+      "src/ai_review_ci/gates.py:400-413",
+      "src/ai_review_ci/doctor.py:409-418",
+      "tests/test_doctor.py:91",
+      "tests/test_gates.py:89-104",
+      "reviews/vendor/policy-index/references/policies.md:160-170",
+      "PR #113 body, W2 acceptance/evidence and file list (tests/test_install.py +117 -1)"
+    ],
+    "action": "remediate",
+    "canonicalThread": null,
+    "supersedingCommit": null,
+    "debtIssue": null,
+    "rootConcern": "The CLI install command claims to apply the required GitHub branch protection and then to prove a complete installation with doctor. In the PR's install tests, a synthetic gh provider absorbs the branch-protection side effect, and the doctor run that follows treats branch protection as not applicable. The tests can pass even when install's owned GitHub-side step is wrong or absent. The required branch-protection contract of install stays unproven at the real boundary, while the test names and assertions present the installation as finalized."
+  }
+}

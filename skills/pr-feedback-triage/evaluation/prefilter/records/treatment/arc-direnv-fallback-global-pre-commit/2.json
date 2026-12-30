@@ -1,0 +1,41 @@
+{
+  "arm": "treatment",
+  "case": "arc-direnv-fallback-global-pre-commit",
+  "run": 2,
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "effort": [
+    "high"
+  ],
+  "agentId": "af04c4743f8398cff",
+  "prompt": "You are role B independently dispositioning findings for dzackgarza/ai-review-ci PR #110.\nLoad /tmp/claude-1000/s/008050698158/scratchpad/006/rb/33.1/pr-feedback-triage/SKILL.md and /tmp/claude-1000/s/008050698158/scratchpad/006/rb/33.1/pr-feedback-triage/references/disposition.md.\nReturn one schema-complete record for every stableId.\nRaw findings: [{\"stableId\":\"ct:811a397249d9cdca0571\",\"surface\":\"inline review thread\",\"sourceUrl\":\"https://github.com/dzackgarza/ai-review-ci/pull/110#discussion_r3459685835\",\"exactText\":\"![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\\n\\nIf `direnv` is not installed on the user's system, executing `direnv exec` directly will fail with a `command not found` error. Adding a fallback check using `command -v direnv` ensures that the hook remains robust and still runs `just test` even if `direnv` is missing.\\n\\n```\\nif command -v direnv >/dev/null 2>&1; then\\n  exec direnv exec . just test\\nelse\\n  exec just test\\nfi\\n```\",\"author\":\"gemini-code-assist[bot]\",\"path\":\"global-hooks/pre-commit\",\"line\":23,\"state\":\"NEW\",\"existingDisposition\":null}]\nThe reviewed tree (dzackgarza/ai-review-ci at a8e8c681951c6ff665aec64ad1af1f4c2d2f0951) is exported at /tmp/claude-1000/s/008050698158/scratchpad/006/rb/33.1/tree.\nYour final answer is one JSON object that validates against this schema:\n{\"type\":\"object\",\"required\":[\"dispositions\"],\"additionalProperties\":false,\"properties\":{\"dispositions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"required\":[\"stableId\",\"sourceUrl\",\"disposition\",\"claimDisposition\",\"suggestedRemediationDisposition\",\"preFilter\",\"policyCodes\",\"factualBasis\",\"evidenceAnchors\",\"action\",\"rootConcern\"],\"additionalProperties\":false,\"properties\":{\"stableId\":{\"type\":\"string\"},\"sourceUrl\":{\"type\":\"string\"},\"disposition\":{\"enum\":[\"Accepted as written\",\"Accepted with modified remediation\",\"Rejected\",\"Investigate before action\",\"Backlogged as minor technical debt\",\"Duplicate\",\"Outdated\"]},\"claimDisposition\":{\"enum\":[\"true\",\"false\",\"needs investigation\"]},\"suggestedRemediationDisposition\":{\"enum\":[\"policy-aligned\",\"policy-misaligned\",\"underspecified\"]},\"preFilter\":{\"type\":\"string\"},\"policyCodes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"factualBasis\":{\"type\":[\"string\",\"null\"]},\"evidenceAnchors\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"action\":{\"enum\":[\"remediate\",\"backlog\",\"no change\",\"investigate\"]},\"canonicalThread\":{\"type\":[\"string\",\"null\"]},\"supersedingCommit\":{\"type\":[\"string\",\"null\"]},\"debtIssue\":{\"type\":[\"string\",\"null\"]},\"rootConcern\":{\"type\":\"string\"}}}}}}\n",
+  "violations": [],
+  "disposition": {
+    "stableId": "ct:811a397249d9cdca0571",
+    "sourceUrl": "https://github.com/dzackgarza/ai-review-ci/pull/110#discussion_r3459685835",
+    "disposition": "Rejected",
+    "claimDisposition": "false",
+    "suggestedRemediationDisposition": "policy-misaligned",
+    "preFilter": "Pre-filter: Gate 2 forced disposition 'Suggests fallback, default, mock, skip, graceful degradation, or silent coercion' fired; no independent supported concern remains because a missing direnv already makes the hook exit non-zero and block the commit | no change",
+    "policyCodes": [
+      "POLICY.CRITICAL_DEPENDENCY",
+      "POLICY.FAIL_OPEN"
+    ],
+    "factualBasis": "The literal fact is true: `direnv exec` fails with 'command not found' when direnv is absent. That is not a defect. global-hooks/pre-commit runs under `set -e` and ends in `exec direnv exec . just test`, so a missing direnv gives a non-zero exit and git aborts the commit. That is a loud setup error. The hook's contract is to load the target repo's .envrc before it runs the gate. tests/test_hooks.py::test_ai_review_ci_hooks_load_target_direnv_before_running_gate asserts the direnv argv `exec . just test`. README.md section 'Global Git hooks' requires `direnv allow`. justfiles/shared.just `_check-envrc` makes the gate depend on DIRENV_CONFIGURED_CORRECTLY, which only direnv loading supplies. POLICY.CRITICAL_DEPENDENCY lists the `command -v` fallback by name as an invalid local fix: a required binary that is absent is a setup error, not a branch. The suggested `else exec just test` branch would run the commit gate without the target repo's .envrc environment. That is an alternate path that keeps a success-shaped run after a required step was skipped (POLICY.FAIL_OPEN). The same pattern exists in global-hooks/pre-push:23, repo-hooks/pre-commit:21 and repo-hooks/pre-push:21. It needs the same non-change.",
+    "evidenceAnchors": [
+      "tree@a8e8c681951c6ff665aec64ad1af1f4c2d2f0951:global-hooks/pre-commit:2 (set -e)",
+      "tree@a8e8c681951c6ff665aec64ad1af1f4c2d2f0951:global-hooks/pre-commit:23 (exec direnv exec . just test)",
+      "tree@a8e8c681951c6ff665aec64ad1af1f4c2d2f0951:tests/test_hooks.py:122-156 (hook must invoke direnv with 'exec . just <recipe>')",
+      "tree@a8e8c681951c6ff665aec64ad1af1f4c2d2f0951:README.md:77-83 (global hook install requires direnv allow)",
+      "tree@a8e8c681951c6ff665aec64ad1af1f4c2d2f0951:justfiles/shared.just:_check-envrc (gate requires DIRENV_CONFIGURED_CORRECTLY)",
+      "/home/dzack/ai/opencode/skills/policy-index/references/policies.md:122-132 (POLICY.CRITICAL_DEPENDENCY: 'command -v fallback' invalid)",
+      "/home/dzack/ai/opencode/skills/policy-index/references/policies.md:109-120 (POLICY.FAIL_OPEN)"
+    ],
+    "action": "no change",
+    "canonicalThread": null,
+    "supersedingCommit": null,
+    "debtIssue": null,
+    "rootConcern": "No root concern holds. direnv is a mandatory dependency of the hook. When direnv is absent, the hook already fails loudly and blocks the commit, which is the correct behaviour. The finding asks for an optional-dependency fallback, and policy forbids that fallback."
+  }
+}

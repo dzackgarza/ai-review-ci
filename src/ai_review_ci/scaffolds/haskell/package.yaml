@@ -1,0 +1,26 @@
+name: haskell-qc-template
+version: 0.1.0.0
+license: BSD-3-Clause
+build-type: Simple
+
+dependencies:
+  - base >= 4.17 && < 5
+
+library:
+  source-dirs: src
+
+tests:
+  spec:
+    main: Spec.hs
+    source-dirs: test
+    dependencies:
+      - haskell-qc-template
+      - tasty
+      - tasty-hunit
+      - tasty-hedgehog
+      - tasty-quickcheck
+      - tasty-golden
+      - tasty-smallcheck
+      - hedgehog
+      - QuickCheck
+      - HUnit

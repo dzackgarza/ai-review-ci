@@ -82,7 +82,17 @@ def _write_scaffold(
     """Write the profile-local QC delegation scaffold."""
     _validate_profile(profile)
     target = _git_repo_root(target)
-    existing = [name for name in SCAFFOLD_FILES if (target / name).exists()]
+    haskell_templates = ("stack.yaml", "package.yaml", "src/Lib.hs", "test/Spec.hs", "test/PlanSpec.hs") if profile == "haskell" else ()
+    destinations = (*SCAFFOLD_FILES, *haskell_templates)
+    package_name = None
+    if profile == "haskell":
+        import re
+
+        package_name = re.sub(r"[^a-z0-9-]+", "-", target.name.lower()).strip("-")
+        if not package_name:
+            print("FATAL: invalid Haskell package directory name", file=sys.stderr)
+            sys.exit(1)
+    existing = [name for name in destinations if (target / name).exists()]
     if existing:
         print(
             f"FATAL: refusing to overwrite existing scaffold target(s) in {target}: {', '.join(existing)}",
@@ -91,6 +101,15 @@ def _write_scaffold(
         sys.exit(1)
     for name in SCAFFOLD_FILES:
         (target / name).write_text(_scaffold_text(profile, name, branch=branch, ref=ref, release_channel=release_channel))
+        print(f"installed {name}")
+    for name in haskell_templates:
+        destination = target / name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        template = (files("ai_review_ci") / "scaffolds" / "haskell" / name).read_text()
+        if name == "package.yaml":
+            assert package_name is not None
+            template = template.replace("haskell-qc-template", package_name)
+        destination.write_text(template)
         print(f"installed {name}")
 
 

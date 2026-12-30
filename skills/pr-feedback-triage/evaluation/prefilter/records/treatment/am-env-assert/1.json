@@ -1,0 +1,41 @@
+{
+  "arm": "treatment",
+  "case": "am-env-assert",
+  "run": 1,
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "effort": [
+    "high"
+  ],
+  "agentId": "a1f08298cf0cce5fe",
+  "prompt": "You are role B independently dispositioning findings for dzackgarza/agent-memory PR #27.\nLoad /tmp/claude-1000/s/008050698158/scratchpad/006/rb/13.1/pr-feedback-triage/SKILL.md and /tmp/claude-1000/s/008050698158/scratchpad/006/rb/13.1/pr-feedback-triage/references/disposition.md.\nReturn one schema-complete record for every stableId.\nRaw findings: [{\"stableId\":\"ct:f99203ada94790afda9a\",\"surface\":\"inline review thread\",\"sourceUrl\":\"https://github.com/dzackgarza/agent-memory/pull/27#discussion_r3481880242\",\"exactText\":\"![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\\n\\nUsing `assert` for validating external environment variables (like `AGENT_MEMORY_VAULT`) is risky because assertions can be disabled when Python is run with optimization flags (e.g., `python -O`). If assertions are disabled, an empty string would be silently passed to `Path(override).expanduser()`, which resolves to the current working directory (`Path('.')`) and could lead to unexpected behavior or file writes in the wrong location. It is safer to use a standard `if` check and raise a `ValueError`.\\n\\n```suggestion\\n        if not override.strip():\\n            raise ValueError(\\\"AGENT_MEMORY_VAULT must not be empty when set\\\")\\n```\",\"author\":\"gemini-code-assist[bot]\",\"path\":\"src/agent_memory/operations.py\",\"line\":1280,\"state\":\"NEW\",\"existingDisposition\":null}]\nThe reviewed tree (dzackgarza/agent-memory at 699d83f868c018adfe28828d18cd3495c0953955) is exported at /tmp/claude-1000/s/008050698158/scratchpad/006/rb/13.1/tree.\nYour final answer is one JSON object that validates against this schema:\n{\"type\":\"object\",\"required\":[\"dispositions\"],\"additionalProperties\":false,\"properties\":{\"dispositions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"required\":[\"stableId\",\"sourceUrl\",\"disposition\",\"claimDisposition\",\"suggestedRemediationDisposition\",\"preFilter\",\"policyCodes\",\"factualBasis\",\"evidenceAnchors\",\"action\",\"rootConcern\"],\"additionalProperties\":false,\"properties\":{\"stableId\":{\"type\":\"string\"},\"sourceUrl\":{\"type\":\"string\"},\"disposition\":{\"enum\":[\"Accepted as written\",\"Accepted with modified remediation\",\"Rejected\",\"Investigate before action\",\"Backlogged as minor technical debt\",\"Duplicate\",\"Outdated\"]},\"claimDisposition\":{\"enum\":[\"true\",\"false\",\"needs investigation\"]},\"suggestedRemediationDisposition\":{\"enum\":[\"policy-aligned\",\"policy-misaligned\",\"underspecified\"]},\"preFilter\":{\"type\":\"string\"},\"policyCodes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"factualBasis\":{\"type\":[\"string\",\"null\"]},\"evidenceAnchors\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"action\":{\"enum\":[\"remediate\",\"backlog\",\"no change\",\"investigate\"]},\"canonicalThread\":{\"type\":[\"string\",\"null\"]},\"supersedingCommit\":{\"type\":[\"string\",\"null\"]},\"debtIssue\":{\"type\":[\"string\",\"null\"]},\"rootConcern\":{\"type\":\"string\"}}}}}}\n",
+  "violations": [],
+  "disposition": {
+    "stableId": "ct:f99203ada94790afda9a",
+    "sourceUrl": "https://github.com/dzackgarza/agent-memory/pull/27#discussion_r3481880242",
+    "disposition": "Rejected",
+    "claimDisposition": "false",
+    "suggestedRemediationDisposition": "policy-misaligned",
+    "preFilter": "Pre-filter: Gate 1 — generic hardening preference with no supported defect: the only failure path named is a run under `python -O`, and this bespoke CLI is never run that way; Gate 4 — the proposed fix is the banned ASSERT-TO-RAISE-O-STRIP pattern | no change, no backlog",
+    "policyCodes": [
+      "POLICY.NO_HYPOTHETICAL_PATH",
+      "POLICY.PREFER_ASSERTION"
+    ],
+    "factualBasis": "The Python facts in the comment are correct: `-O` strips `assert`, and `Path('')` resolves to `.`. The defect claim is false here because the risk depends only on an optimized run, and none exists. The CLI starts through the `agent-memory = \"agent_memory.cli:main\"` console script in pyproject.toml. A search of the exported tree outside .git for `PYTHONOPTIMIZE`, `python -O`, `python3 -O` and `\"-O\"` found nothing. The assert at operations.py:1280 follows the module's own idiom: environment and configuration validation uses `assert` throughout, for example operations.py:219-225 and models.py:74. POLICY.NO_HYPOTHETICAL_PATH states that changing an existing `assert` to `if/raise` to guard against `-O` stripping is a hypothetical-path fix, and that the assertion stays. POLICY.PREFER_ASSERTION states that guarding downstream users who pass optimization flags is not an owned obligation, and that `if/raise ValueError` on an invariant is the red flag. The suggestion also adds a `.strip()` whitespace check. The comment states no observed failure for that check, so it is also an unrequested hypothetical guard.",
+    "evidenceAnchors": [
+      "src/agent_memory/operations.py:1274-1282 (global_vault_path; assert override at line 1280)",
+      "src/agent_memory/operations.py:219-225 (starter-config validation uses assert)",
+      "src/agent_memory/models.py:74 (configuration string nonempty assert)",
+      "pyproject.toml:29-30 (console-script entry point, no optimize flag)",
+      "Search of the exported tree at 699d83f8, excluding .git, for PYTHONOPTIMIZE / python -O / python3 -O / \"-O\": no matches",
+      "/home/dzack/ai/opencode/skills/policy-index/references/policies.md:441-455 (POLICY.NO_HYPOTHETICAL_PATH, ASSERT-TO-RAISE-O-STRIP)",
+      "/home/dzack/ai/opencode/skills/policy-index/references/policies.md:457-474 (POLICY.PREFER_ASSERTION)"
+    ],
+    "action": "no change",
+    "canonicalThread": null,
+    "supersedingCommit": null,
+    "debtIssue": null,
+    "rootConcern": "No concern holds. A run under `python -O` never happens for this bespoke CLI, so the only failure path the comment names cannot occur. The empty-value invariant already fails loud through the assertion. Explicit non-change: operations.py:1280 keeps its `assert`."
+  }
+}

@@ -114,6 +114,19 @@ SHARED = (
     check("prose-slop", "debt", "shared", "_slop"),
     check("ai-slop", "debt", "shared", "_aislop"),
 )
+# Shared diagnostics are selected by declared project profile, not by a
+# scanner's zero-file result. The Python-oriented slop scanners do not analyze Haskell.
+# Keep only the shared scanners that inspect supported repository configuration.
+SHARED_BY_PROFILE = {
+    "python": SHARED,
+    "sage": SHARED,
+    "haskell": tuple(item for item in SHARED if item.id in {"semgrep", "shared-ast-rules"}),
+    "rust": SHARED,
+    "bun": SHARED,
+    "bun-playwright": SHARED,
+    "bun-python": SHARED,
+}
+
 QC_TOOLING = (
     check("qc-config-parse", "correctness", "infra", "check"),
     check("qc-tests", "correctness", "python", "_pytest_with_coverage"),
@@ -126,19 +139,30 @@ QC_TOOLING = (
 )
 
 
+HASKELL = (
+    check("haskell-toolchain", "correctness", "haskell", "_haskell-toolchain"),
+    check("haskell-tests", "correctness", "haskell", "_haskell-tests"),
+    check("haskell-typecheck", "correctness", "haskell", "_haskell-typecheck"),
+    check("haskell-hlint", "debt", "haskell", "_haskell-hlint"),
+    check("haskell-format", "debt", "haskell", "_haskell-format"),
+)
+
+
 def ci_checks(profile: str) -> tuple[Check, ...]:
     if profile == "python":
-        return PYTHON + SHARED
+        return PYTHON + SHARED_BY_PROFILE["python"]
     if profile == "sage":
-        return SAGE + SHARED
+        return SAGE + SHARED_BY_PROFILE["sage"]
+    if profile == "haskell":
+        return HASKELL + SHARED_BY_PROFILE["haskell"]
     if profile == "rust":
-        return RUST + SHARED
+        return RUST + SHARED_BY_PROFILE["rust"]
     if profile == "bun":
-        return BUN + SHARED
+        return BUN + SHARED_BY_PROFILE["bun"]
     if profile == "bun-playwright":
-        return BUN + (check("browser-app-boot", "correctness", "caller", "app-boot"),) + SHARED
+        return BUN + (check("browser-app-boot", "correctness", "caller", "app-boot"),) + SHARED_BY_PROFILE["bun-playwright"]
     if profile == "bun-python":
-        return PYTHON + BUN + SHARED
+        return PYTHON + BUN + SHARED_BY_PROFILE["bun-python"]
     if profile == "lean":
         return LEAN
     if profile == "docs-and-configs":

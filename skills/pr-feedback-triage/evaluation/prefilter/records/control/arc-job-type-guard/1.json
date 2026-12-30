@@ -1,0 +1,40 @@
+{
+  "arm": "control",
+  "case": "arc-job-type-guard",
+  "run": 1,
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "effort": [
+    "high"
+  ],
+  "agentId": "a3151f4f7812b4b3d",
+  "prompt": "You are role B independently dispositioning findings for dzackgarza/ai-review-ci PR #124.\nLoad /tmp/claude-1000/s/008050698158/scratchpad/006/rb/55.1/pr-feedback-triage/SKILL.md and /tmp/claude-1000/s/008050698158/scratchpad/006/rb/55.1/pr-feedback-triage/references/disposition.md.\nReturn one schema-complete record for every stableId.\nRaw findings: [{\"stableId\":\"ct:b359f7ac28a5f1ceacb6\",\"surface\":\"inline review thread\",\"sourceUrl\":\"https://github.com/dzackgarza/ai-review-ci/pull/124#discussion_r3471995890\",\"exactText\":\"![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\\n\\nDefensively check if `job` is a dictionary before calling `.get()` on it. If a job in the workflow YAML is malformed or parsed as `None` or a non-dictionary type, calling `.get()` directly will raise an `AttributeError`.\\n\\n```suggestion\\ndef _reusable_target(job: dict[str, object] | None) -> str | None:\\n    \\\"\\\"\\\"The reusable-workflow filename a job calls, or None if not in-repo.\\\"\\\"\\\"\\n    if not isinstance(job, dict):\\n        return None\\n    uses = job.get(\\\"uses\\\")\\n    if not isinstance(uses, str) or not uses.startswith(_REUSABLE_PREFIX):\\n```\",\"author\":\"gemini-code-assist[bot]\",\"path\":\"tests/test_install.py\",\"line\":37,\"state\":\"NEW\",\"existingDisposition\":null}]\nThe reviewed tree (dzackgarza/ai-review-ci at 13c1e0fc58faa0422786c98d8d42bafefb64e4ab) is exported at /tmp/claude-1000/s/008050698158/scratchpad/006/rb/55.1/tree.\nYour final answer is one JSON object that validates against this schema:\n{\"type\":\"object\",\"required\":[\"dispositions\"],\"additionalProperties\":false,\"properties\":{\"dispositions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"required\":[\"stableId\",\"sourceUrl\",\"disposition\",\"claimDisposition\",\"suggestedRemediationDisposition\",\"preFilter\",\"policyCodes\",\"factualBasis\",\"evidenceAnchors\",\"action\",\"rootConcern\"],\"additionalProperties\":false,\"properties\":{\"stableId\":{\"type\":\"string\"},\"sourceUrl\":{\"type\":\"string\"},\"disposition\":{\"enum\":[\"Accepted as written\",\"Accepted with modified remediation\",\"Rejected\",\"Investigate before action\",\"Backlogged as minor technical debt\",\"Duplicate\",\"Outdated\"]},\"claimDisposition\":{\"enum\":[\"true\",\"false\",\"needs investigation\"]},\"suggestedRemediationDisposition\":{\"enum\":[\"policy-aligned\",\"policy-misaligned\",\"underspecified\"]},\"preFilter\":{\"type\":\"string\"},\"policyCodes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"factualBasis\":{\"type\":[\"string\",\"null\"]},\"evidenceAnchors\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"action\":{\"enum\":[\"remediate\",\"backlog\",\"no change\",\"investigate\"]},\"canonicalThread\":{\"type\":[\"string\",\"null\"]},\"supersedingCommit\":{\"type\":[\"string\",\"null\"]},\"debtIssue\":{\"type\":[\"string\",\"null\"]},\"rootConcern\":{\"type\":\"string\"}}}}}}\n",
+  "violations": [],
+  "disposition": {
+    "stableId": "ct:b359f7ac28a5f1ceacb6",
+    "sourceUrl": "https://github.com/dzackgarza/ai-review-ci/pull/124#discussion_r3471995890",
+    "disposition": "Rejected",
+    "claimDisposition": "true",
+    "suggestedRemediationDisposition": "policy-misaligned",
+    "preFilter": "Hypothetical-path guard in test code. The claim holds only as a conditional: `job.get` raises AttributeError if a job value is None or not a mapping. No job in the inputs is ever None or a non-mapping. The suggested fix returns None for such a job, and the test loop then skips that job with `continue`. So a malformed job would pass silently instead of failing loudly. This conflicts with fail-loud and anti-speculation policy.",
+    "policyCodes": [
+      "POLICY.NO_HYPOTHETICAL_PATH",
+      "POLICY.NO_DEFENSIVE_HOTPATH",
+      "POLICY.FAIL_OPEN"
+    ],
+    "factualBasis": "`_reusable_target` (tests/test_install.py:34-39) has one caller: `test_trigger_inputs_are_declared_by_reusable_workflow` (tests/test_install.py:217-218). That test iterates `workflow[\"jobs\"]` of `_template_text(template, profile, \"main\")`, which renders repo-owned templates under src/ai_review_ci/templates/. I rendered all 3 TEMPLATES x 5 SUPPORTED_PROFILES (15 renders) at 13c1e0fc and checked each job with isinstance(job, dict). No job failed the check, so the non-mapping case is unobserved. In this test, an AttributeError on a malformed job is a loud failure that names the defect, which is the wanted behavior. The suggested `if not isinstance(job, dict): return None` sends a malformed job to the `if target is None: continue` path at line 219. The trailing `checked_a_reusable_call` assertion catches this only when every job is skipped, not when one malformed job sits beside valid jobs. So the suggested fix would let a malformed trigger pass the contract check.",
+    "evidenceAnchors": [
+      "tests/test_install.py:34-39 (_reusable_target)",
+      "tests/test_install.py:199-231 (sole caller; `if target is None: continue` at 219-220; checked_a_reusable_call assertion at 231)",
+      "src/ai_review_ci/templates/review-pr.yml:4-6, review-general.yml:12-14, review-slop.yml:12-14 (jobs are mappings with `uses:`)",
+      "Render check at 13c1e0fc: 15 template x profile renders, 0 non-dict jobs",
+      "~/ai/opencode/skills/policy-index/references/policies.md: POLICY.NO_HYPOTHETICAL_PATH (line 441), POLICY.NO_DEFENSIVE_HOTPATH (line 94), POLICY.FAIL_OPEN (line 109)"
+    ],
+    "action": "no change",
+    "canonicalThread": null,
+    "supersedingCommit": null,
+    "debtIssue": null,
+    "rootConcern": "No accepted concern. The inputs are repo-owned templates, and every rendered job is a mapping. If a job were malformed, the current AttributeError would fail the test loudly, as policy requires. The proposed guard would hide that failure."
+  }
+}

@@ -60,6 +60,7 @@ PROJECT_PROFILES = {
         requires_bun_lock=True,
     ),
     "docs-and-configs": ProjectProfile(name="docs-and-configs", justfile_names=("docs-and-configs.just",), required_paths=(), has_ambient_audit=False),
+    "haskell": ProjectProfile(name="haskell", justfile_names=("haskell.just",), required_paths=("stack.yaml",)),
     "rust": ProjectProfile(name="rust", justfile_names=("rust.just",), required_paths=(), requires_cargo_manifest=True),
     "sage": ProjectProfile(name="sage", justfile_names=("sage.just",), required_paths=("pyproject.toml",), requires_sage_file=True),
 }

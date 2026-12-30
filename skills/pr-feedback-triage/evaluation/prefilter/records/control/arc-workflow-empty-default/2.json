@@ -1,0 +1,41 @@
+{
+  "arm": "control",
+  "case": "arc-workflow-empty-default",
+  "run": 2,
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "effort": [
+    "high"
+  ],
+  "agentId": "ab8e59bfa6699c151",
+  "prompt": "You are role B independently dispositioning findings for dzackgarza/ai-review-ci PR #124.\nLoad /tmp/claude-1000/s/008050698158/scratchpad/006/rb/82.1/pr-feedback-triage/SKILL.md and /tmp/claude-1000/s/008050698158/scratchpad/006/rb/82.1/pr-feedback-triage/references/disposition.md.\nReturn one schema-complete record for every stableId.\nRaw findings: [{\"stableId\":\"ct:e914253019e56ec0c4b2\",\"surface\":\"inline review thread\",\"sourceUrl\":\"https://github.com/dzackgarza/ai-review-ci/pull/124#discussion_r3471995886\",\"exactText\":\"![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\\n\\nDefensively handle the case where `yaml.safe_load` returns `None` (e.g., if the workflow file is empty) to prevent an `AttributeError` when calling `.get()` on the returned object.\\n\\n```suggestion\\n    data = yaml.safe_load((_WORKFLOWS_DIR / workflow_file).read_text()) or {}\\n```\",\"author\":\"gemini-code-assist[bot]\",\"path\":\"tests/test_install.py\",\"line\":28,\"state\":\"NEW\",\"existingDisposition\":null}]\nThe reviewed tree (dzackgarza/ai-review-ci at 13c1e0fc58faa0422786c98d8d42bafefb64e4ab) is exported at /tmp/claude-1000/s/008050698158/scratchpad/006/rb/82.1/tree.\nYour final answer is one JSON object that validates against this schema:\n{\"type\":\"object\",\"required\":[\"dispositions\"],\"additionalProperties\":false,\"properties\":{\"dispositions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"required\":[\"stableId\",\"sourceUrl\",\"disposition\",\"claimDisposition\",\"suggestedRemediationDisposition\",\"preFilter\",\"policyCodes\",\"factualBasis\",\"evidenceAnchors\",\"action\",\"rootConcern\"],\"additionalProperties\":false,\"properties\":{\"stableId\":{\"type\":\"string\"},\"sourceUrl\":{\"type\":\"string\"},\"disposition\":{\"enum\":[\"Accepted as written\",\"Accepted with modified remediation\",\"Rejected\",\"Investigate before action\",\"Backlogged as minor technical debt\",\"Duplicate\",\"Outdated\"]},\"claimDisposition\":{\"enum\":[\"true\",\"false\",\"needs investigation\"]},\"suggestedRemediationDisposition\":{\"enum\":[\"policy-aligned\",\"policy-misaligned\",\"underspecified\"]},\"preFilter\":{\"type\":\"string\"},\"policyCodes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"factualBasis\":{\"type\":[\"string\",\"null\"]},\"evidenceAnchors\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"action\":{\"enum\":[\"remediate\",\"backlog\",\"no change\",\"investigate\"]},\"canonicalThread\":{\"type\":[\"string\",\"null\"]},\"supersedingCommit\":{\"type\":[\"string\",\"null\"]},\"debtIssue\":{\"type\":[\"string\",\"null\"]},\"rootConcern\":{\"type\":\"string\"}}}}}}\n",
+  "violations": [],
+  "disposition": {
+    "stableId": "ct:e914253019e56ec0c4b2",
+    "sourceUrl": "https://github.com/dzackgarza/ai-review-ci/pull/124#discussion_r3471995886",
+    "disposition": "Rejected",
+    "claimDisposition": "true",
+    "suggestedRemediationDisposition": "policy-misaligned",
+    "preFilter": "Unrequested defensive edge-case hardening in a test helper against an unobserved failure mode (an empty in-repo reusable workflow file). Mechanical claim holds: yaml.safe_load on an empty document returns None, and None.get raises AttributeError. That failure already fails the test loudly, which is the required behaviour. The suggested `or {}` substitutes an empty mapping for a broken reusable workflow, so the helper reports an empty declared-input set. That gives a misleading 'undeclared input' failure, or a silent pass when a calling job passes no `with:` inputs. This is a fail-open fallback.",
+    "policyCodes": [
+      "POLICY.FAIL_OPEN",
+      "POLICY.NO_HYPOTHETICAL_PATH",
+      "POLICY.NO_DEFENSIVE_HOTPATH"
+    ],
+    "factualBasis": "tests/test_install.py:28 reads only repo-owned files under .github/workflows/ (_review.yml, _gates.yml), and _reusable_target (lines 34-39) selects them. Both files exist and are non-empty: _review.yml starts with 'name: AI Review (reusable)' and an 'on: workflow_call: inputs:' block. No empty workflow file exists, and no one has observed or reported one. An empty or unparseable reusable workflow is itself a defect that the test must surface loudly. The unhandled AttributeError does that. The suggested fallback turns the defect into an empty input set.",
+    "evidenceAnchors": [
+      "/tmp/claude-1000/s/008050698158/scratchpad/006/rb/82.1/tree/tests/test_install.py:26-31",
+      "/tmp/claude-1000/s/008050698158/scratchpad/006/rb/82.1/tree/tests/test_install.py:217-231",
+      "/tmp/claude-1000/s/008050698158/scratchpad/006/rb/82.1/tree/.github/workflows/_review.yml:1-19",
+      "/home/dzack/ai/opencode/skills/policy-index/references/policies.md:109-114 (POLICY.FAIL_OPEN)",
+      "/home/dzack/ai/opencode/skills/policy-index/references/policies.md:441-446 (POLICY.NO_HYPOTHETICAL_PATH)",
+      "/home/dzack/ai/opencode/skills/policy-index/references/policies.md:94-99 (POLICY.NO_DEFENSIVE_HOTPATH)"
+    ],
+    "action": "no change",
+    "canonicalThread": null,
+    "supersedingCommit": null,
+    "debtIssue": null,
+    "rootConcern": "None. The test helper already fails loudly if a repo-owned reusable workflow parses to an empty document. No unproven or false property remains if the thread is resolved with an explicit non-change."
+  }
+}

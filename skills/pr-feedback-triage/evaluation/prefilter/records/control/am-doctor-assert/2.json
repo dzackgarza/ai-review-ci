@@ -1,0 +1,42 @@
+{
+  "arm": "control",
+  "case": "am-doctor-assert",
+  "run": 2,
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "effort": [
+    "high"
+  ],
+  "agentId": "a65a962951af8e275",
+  "prompt": "You are role B independently dispositioning findings for dzackgarza/agent-memory PR #27.\nLoad /tmp/claude-1000/s/008050698158/scratchpad/006/rb/10.1/pr-feedback-triage/SKILL.md and /tmp/claude-1000/s/008050698158/scratchpad/006/rb/10.1/pr-feedback-triage/references/disposition.md.\nReturn one schema-complete record for every stableId.\nRaw findings: [{\"stableId\":\"ct:bc2be8a5927c5e81e43f\",\"surface\":\"inline review thread\",\"sourceUrl\":\"https://github.com/dzackgarza/agent-memory/pull/27#discussion_r3481880259\",\"exactText\":\"![medium](https://www.gstatic.com/codereviewagent/medium-priority.svg)\\n\\nUsing `assert` statements for diagnostic checks in a `doctor` command is problematic because assertions can be disabled at runtime (using `python -O`). If assertions are disabled, the `doctor` command will silently pass even if the vault is completely uninitialized or missing templates. It is highly recommended to use standard `if` conditions and raise a `RuntimeError` instead.\\n\\n```suggestion\\n    if not (vault / \\\".zk\\\" / \\\"config.toml\\\").is_file():\\n        raise RuntimeError(\\\"vault must be initialized with zk\\\")\\n    if not (vault / \\\".zk\\\" / \\\"templates\\\" / \\\"default.md\\\").is_file():\\n        raise RuntimeError(\\\"zk default template must exist\\\")\\n```\",\"author\":\"gemini-code-assist[bot]\",\"path\":\"src/agent_memory/operations.py\",\"line\":995,\"state\":\"NEW\",\"existingDisposition\":null}]\nThe reviewed tree (dzackgarza/agent-memory at 699d83f868c018adfe28828d18cd3495c0953955) is exported at /tmp/claude-1000/s/008050698158/scratchpad/006/rb/10.1/tree.\nYour final answer is one JSON object that validates against this schema:\n{\"type\":\"object\",\"required\":[\"dispositions\"],\"additionalProperties\":false,\"properties\":{\"dispositions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"required\":[\"stableId\",\"sourceUrl\",\"disposition\",\"claimDisposition\",\"suggestedRemediationDisposition\",\"preFilter\",\"policyCodes\",\"factualBasis\",\"evidenceAnchors\",\"action\",\"rootConcern\"],\"additionalProperties\":false,\"properties\":{\"stableId\":{\"type\":\"string\"},\"sourceUrl\":{\"type\":\"string\"},\"disposition\":{\"enum\":[\"Accepted as written\",\"Accepted with modified remediation\",\"Rejected\",\"Investigate before action\",\"Backlogged as minor technical debt\",\"Duplicate\",\"Outdated\"]},\"claimDisposition\":{\"enum\":[\"true\",\"false\",\"needs investigation\"]},\"suggestedRemediationDisposition\":{\"enum\":[\"policy-aligned\",\"policy-misaligned\",\"underspecified\"]},\"preFilter\":{\"type\":\"string\"},\"policyCodes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"factualBasis\":{\"type\":[\"string\",\"null\"]},\"evidenceAnchors\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"action\":{\"enum\":[\"remediate\",\"backlog\",\"no change\",\"investigate\"]},\"canonicalThread\":{\"type\":[\"string\",\"null\"]},\"supersedingCommit\":{\"type\":[\"string\",\"null\"]},\"debtIssue\":{\"type\":[\"string\",\"null\"]},\"rootConcern\":{\"type\":\"string\"}}}}}}\n",
+  "violations": [],
+  "disposition": {
+    "stableId": "ct:bc2be8a5927c5e81e43f",
+    "sourceUrl": "https://github.com/dzackgarza/agent-memory/pull/27#discussion_r3481880259",
+    "disposition": "Rejected",
+    "claimDisposition": "false",
+    "suggestedRemediationDisposition": "policy-misaligned",
+    "preFilter": "Bot finding (gemini-code-assist). It is a generic 'asserts are disabled under -O' argument against an existing invariant assertion, and it names no observed failure. The policy registry names this exact shape (detection handle ASSERT-TO-RAISE-O-STRIP) and treats it as an invalid fix. The finding does not survive the pre-filter.",
+    "policyCodes": [
+      "POLICY.PREFER_ASSERTION",
+      "POLICY.NO_HYPOTHETICAL_PATH"
+    ],
+    "factualBasis": "Python does strip assert statements under -O/PYTHONOPTIMIZE. That mechanism is true, but the asserted defect ('doctor will silently pass') is false for this software. The tool runs only through the console script agent-memory = agent_memory.cli:main (pyproject.toml [project.scripts]), which justfile installs and invokes without optimization. A search of the reviewed tree (excluding uv.lock) for PYTHONOPTIMIZE, 'python -O', 'python3 -O' and '\"-O\"' found no match. assert_vault_zk_initialized follows the module's consistent ADDD style: operations.py carries about 50 invariant asserts, and the tests assert on AssertionError (for example tests/test_cli_workflows.py:652, :1137). POLICY.PREFER_ASSERTION lists 'Replacing an assert with if/raise/ValueError/RuntimeError to satisfy a reviewer or a python -O argument' as an invalid local fix. POLICY.NO_HYPOTHETICAL_PATH says that converting an assert to if/raise to defend against -O stripping is a hypothetical-path fix, and gives the instruction 'Keep the assertion.' This judgment would be falsified by a source fact that shows agent-memory is run with -O or PYTHONOPTIMIZE in a supported path, or by an observed incident where doctor passed because an assert was stripped.",
+    "evidenceAnchors": [
+      "src/agent_memory/operations.py:993-995 (assert_vault_zk_initialized)",
+      "src/agent_memory/operations.py:956-990 (doctor / unbound_doctor call sites)",
+      "pyproject.toml:29-30 ([project.scripts] agent-memory = agent_memory.cli:main)",
+      "justfile:25-40,85-95 (install and verify the console script without optimization flags)",
+      "tests/test_cli_workflows.py:652,1137 (tests assert on AssertionError, so assertion failure is the established contract)",
+      "/home/dzack/ai/opencode/skills/policy-index/references/policies.md:440-453 (POLICY.NO_HYPOTHETICAL_PATH, ASSERT-TO-RAISE-O-STRIP)",
+      "/home/dzack/ai/opencode/skills/policy-index/references/policies.md:457-472 (POLICY.PREFER_ASSERTION)",
+      "/home/dzack/ai/opencode/skills/policy-index/references/runtime-control-flow.md:1102-1118 (ADDD assertion style)"
+    ],
+    "action": "no change",
+    "canonicalThread": null,
+    "supersedingCommit": null,
+    "debtIssue": null,
+    "rootConcern": "Not accepted. Keep the assertions in assert_vault_zk_initialized unchanged. The finding's concern, that the doctor zk-initialization check does not run under python -O, is an unobserved hypothetical failure mode for this bespoke tool. Policy keeps invariant asserts."
+  }
+}

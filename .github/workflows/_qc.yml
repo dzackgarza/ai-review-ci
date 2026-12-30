@@ -242,7 +242,12 @@ jobs:
           # directory from which the size cap of rust-sweep had deleted most
           # of the dependencies.
           prefix-key: v1-rust
-          key: ${{ steps.rust-cache-key.outputs.key }}
+          # v2.9.3 leaves the manifest of a workspace that is no crate out of
+          # its key, and that manifest holds the build profiles: with a new
+          # profile the old entry was a full match, and no run saved the new
+          # dependencies. A release with Swatinem/rust-cache#395 makes this
+          # hash unnecessary.
+          key: ${{ steps.rust-cache-key.outputs.key }}-${{ hashFiles('Cargo.toml') }}
           cache-on-failure: true
       - name: Install project dependencies
         run: just -f "$HOME/ai-review-ci/ci/runner.just" setup-profile "$QC_PROFILE"

@@ -71,6 +71,46 @@ def test_merge_does_not_reject_files_taken_unchanged_from_the_merged_branch(tmp_
     assert "taken.py" not in result.stderr
 
 
+@pytest.mark.parametrize(("moves", "added", "removed", "refused"), [
+    ({"a.lean": "archives/b.lean", "lakefile.toml": "archives/lakefile.toml"}, "", True, []),
+    ({"a.lean": "archives/b.lean"}, "-- new\n", True, ["archives/b.lean:2"]),
+    ({"a.lean": "archives/b.lean"}, "", False, ["archives/b.lean:2"]),
+    ({"notes.md": "archives/notes.lean"}, "", True, ["archives/notes.lean:2"]),
+    ({"settings.txt": "CMakeLists.txt"}, "", True, ["CMakeLists.txt:2"]),
+    ({"tests/fixtures/semgrep/rule.py": "src/rule.py"}, "", True, ["src/rule.py:2"]),
+])
+def test_only_an_exact_move_keeps_its_comments(
+    tmp_path: Path, moves: dict[str, str], added: str, removed: bool, refused: list[str],
+) -> None:
+    checker = Path(__file__).resolve().parents[1] / "scripts/check_staged_comments.py"
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-q")
+    for name, source in {
+        "a.lean": "def a := 1\n-- old\n",
+        "lakefile.toml": 'name = "a"\n# old\n',
+        "notes.md": "def n := 1\n-- old\n",
+        "settings.txt": "set(a 1)\n# old\n",
+        "tests/fixtures/semgrep/rule.py": "x = 1\n# ruleid: x\n",
+    }.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(source)
+    git("add", ".")
+    git("commit", "-q", "-m", "base")
+    for old, new in moves.items():
+        source = (tmp_path / old).read_text()
+        (tmp_path / new).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / new).write_text(source + added)
+        if removed:
+            (tmp_path / old).unlink()
+    git("add", "-A")
+    result = subprocess.run([sys.executable, checker], cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == bool(refused), result.stderr
+    assert [line.partition(": remove code comment")[0] for line in result.stderr.splitlines() if ": remove code comment" in line] == refused
+
+
 def test_justfile_shebang_recipe_is_not_a_comment(tmp_path: Path) -> None:
     checker = Path(__file__).resolve().parents[1] / "scripts/check_staged_comments.py"
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)

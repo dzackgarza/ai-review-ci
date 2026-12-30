@@ -1,0 +1,46 @@
+{
+  "arm": "treatment",
+  "case": "optional-icon",
+  "run": 1,
+  "model": [
+    "claude-opus-5-5"
+  ],
+  "effort": [
+    "high"
+  ],
+  "agentId": "a5abda0b14338b72f",
+  "prompt": "You are role B independently dispositioning findings for dzackgarza/zotero-gui PR #7.\nLoad /tmp/claude-1000/s/008050698158/scratchpad/006/rb/109.1/pr-feedback-triage/SKILL.md and /tmp/claude-1000/s/008050698158/scratchpad/006/rb/109.1/pr-feedback-triage/references/disposition.md.\nReturn one schema-complete record for every stableId.\nRaw findings: [{\"stableId\":\"ct:1a91100e7bc7dfc3b596\",\"surface\":\"inline review thread\",\"sourceUrl\":\"https://github.com/dzackgarza/zotero-gui/pull/7#discussion_r3449124809\",\"exactText\":\"## ai-review/general / A type assertion must not substitute for runtime input validation when downstream consumers rely on the asserted type for correct behavior. Casting value as ZoteroSearchKey after checking Set<string>.\\n\\nPOLICY.NO_RUNTIME_DEFAULT — a required domain field that fails preflight checks must not be allowed to pass through the Zod boundary as undefined only to be silently replaced with empty string by every downstream consumer\\n\\n[Show more details](https://github.com/dzackgarza/zotero-gui/security/code-scanning/82)\",\"author\":\"github-advanced-security[bot]\",\"path\":\"src/schemas.ts\",\"line\":37,\"state\":\"NEW\",\"existingDisposition\":null}]\nThe reviewed tree (dzackgarza/zotero-gui at e28b591e6490bbf82edd56475c67636f43095f59) is exported at /tmp/claude-1000/s/008050698158/scratchpad/006/rb/109.1/tree.\nYour final answer is one JSON object that validates against this schema:\n{\"type\":\"object\",\"required\":[\"dispositions\"],\"additionalProperties\":false,\"properties\":{\"dispositions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"required\":[\"stableId\",\"sourceUrl\",\"disposition\",\"claimDisposition\",\"suggestedRemediationDisposition\",\"preFilter\",\"policyCodes\",\"factualBasis\",\"evidenceAnchors\",\"action\",\"rootConcern\"],\"additionalProperties\":false,\"properties\":{\"stableId\":{\"type\":\"string\"},\"sourceUrl\":{\"type\":\"string\"},\"disposition\":{\"enum\":[\"Accepted as written\",\"Accepted with modified remediation\",\"Rejected\",\"Investigate before action\",\"Backlogged as minor technical debt\",\"Duplicate\",\"Outdated\"]},\"claimDisposition\":{\"enum\":[\"true\",\"false\",\"needs investigation\"]},\"suggestedRemediationDisposition\":{\"enum\":[\"policy-aligned\",\"policy-misaligned\",\"underspecified\"]},\"preFilter\":{\"type\":\"string\"},\"policyCodes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"factualBasis\":{\"type\":[\"string\",\"null\"]},\"evidenceAnchors\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"action\":{\"enum\":[\"remediate\",\"backlog\",\"no change\",\"investigate\"]},\"canonicalThread\":{\"type\":[\"string\",\"null\"]},\"supersedingCommit\":{\"type\":[\"string\",\"null\"]},\"debtIssue\":{\"type\":[\"string\",\"null\"]},\"rootConcern\":{\"type\":\"string\"}}}}}}\n",
+  "violations": [],
+  "disposition": {
+    "stableId": "ct:1a91100e7bc7dfc3b596",
+    "sourceUrl": "https://github.com/dzackgarza/zotero-gui/pull/7#discussion_r3449124809",
+    "disposition": "Rejected",
+    "claimDisposition": "false",
+    "suggestedRemediationDisposition": "underspecified",
+    "preFilter": "Pre-filter: Gate 2 forced disposition — guarded cast after a membership check that throws on miss is fail-loud boundary validation, not cast-as-validation; the attached NO_RUNTIME_DEFAULT claim has no supported independent concern (no required field fails preflight and passes Zod) | no change",
+    "policyCodes": [
+      "POLICY.NO_TYPE_ESCAPE",
+      "POLICY.RUNTIME_DEFAULT"
+    ],
+    "factualBasis": "The finding makes two claims, and neither holds at e28b591e. (1) Cast claim: the only `as ZoteroSearchKey` is src/utils/fuzzy.ts:257-260 `searchKey`. That function returns the cast value only after `SEARCH_DOCUMENT_KEYS.has(value)`, and it throws `Unsupported Zotero search field` otherwise. SEARCH_DOCUMENT_KEYS (fuzzy.ts:149-178) is a `Set<ZoteroSearchKey>` that lists the keys of the document type. src/utils/fuzzy.test.ts:137 asserts the throw. The check proves the boundary, so the cast is not a type escape under POLICY.NO_TYPE_ESCAPE. (2) Default claim: the code it cites, POLICY.NO_RUNTIME_DEFAULT, is not in the policy index; the canonical code is POLICY.RUNTIME_DEFAULT. The claim says a required domain field fails preflight but still passes the Zod boundary as undefined. That is false. loadValidatedLibrary (src/server/zoteroRepository.ts:321-332) runs assertStructuralContract, and that function throws ZoteroDatabaseContractError before queryLibrary runs. A preflight failure therefore never reaches the Zod boundary. The anchored line, src/schemas.ts:37, closes LibraryRootCollectionSchema, whose only optional field is `icon` (line 36). Nothing replaces `icon` with an empty string: outside the schema and its type declaration (src/types.ts:157), no source in src (tests excluded) uses `icon`. The claim that every downstream consumer substitutes '' is also false. The only `?? ''` coalescing of item fields is the search-text projection buildZoteroSearchDocuments (fuzzy.ts:223-247). Other consumers handle a missing title in a different way: CommandPalette.tsx:142 shows '(no title)', and citation.ts:162 uses the item id. The finding names no field that is required by the domain. The coalesced item fields are optional in ZoteroItemSchema (schemas.ts:57-85), and preflight does not claim to require them. Adjacent observation, which is not this finding's claim: those optional item fields carry no declaration-site justification, and the `?? ''` projection does not match the comment at fuzzy.ts:263-264 ('Absent fields ... contribute no term rather than a fabricated empty token'). The controller can route that separately if it wants to.",
+    "evidenceAnchors": [
+      "src/utils/fuzzy.ts:147-178",
+      "src/utils/fuzzy.ts:257-260",
+      "src/utils/fuzzy.test.ts:137",
+      "src/schemas.ts:32-37",
+      "src/schemas.ts:54-86",
+      "src/types.ts:157",
+      "src/server/zoteroRepository.ts:298-332",
+      "src/server/zoteroRepository.ts:517-540",
+      "src/utils/fuzzy.ts:217-249",
+      "src/utils/fuzzy.ts:262-269",
+      "/home/dzack/ai/opencode/skills/policy-index/references/policies.md:28-37",
+      "/home/dzack/ai/opencode/skills/policy-index/references/policies.md:276-283"
+    ],
+    "action": "no change",
+    "canonicalThread": null,
+    "supersedingCommit": null,
+    "debtIssue": null,
+    "rootConcern": "The finding asserts two things: that a type assertion stands in for runtime validation of search keys, and that a required domain field which fails preflight passes the Zod boundary and is silently defaulted to an empty string. The source defeats both. The cast comes only after a membership check that throws on a miss, and a test asserts that throw. Preflight throws before the library pipeline runs. The anchored schema line has no required field and no empty-string substitution."
+  }
+}

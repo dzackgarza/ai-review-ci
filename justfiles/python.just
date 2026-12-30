@@ -494,7 +494,7 @@ _pytest_with_coverage: _install-tools _python-pytest-history
 	fi
 	project_python="$(bash "{{artifacts}}/scripts/qc-python-environment.sh" project pytest coverage "${shard_tools[@]}")"
 	export PYTHONPATH="{{artifacts}}/pytest_plugins${PYTHONPATH:+:$PYTHONPATH}"
-	if env -u QC_PART -u QC_TEST_SHARD -u QC_COVERAGE_DIR "$project_python" -m coverage run -m pytest -p qc_xfail_issues {{pytest_history}} "${shard_args[@]}"; then
+	if env -u QC_PART -u QC_TEST_SHARD -u QC_COVERAGE_DIR "$project_python" -m coverage run -m pytest -p qc_xfail_issues --durations=40 --durations-min=1 {{pytest_history}} "${shard_args[@]}"; then
 		:
 	else
 		ec=$?
