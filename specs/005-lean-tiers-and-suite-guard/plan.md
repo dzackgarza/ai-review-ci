@@ -2,7 +2,7 @@
 
 **Spec**: [spec.md](spec.md) | **Records**: [records/v1.1.md](records/v1.1.md), [records/v1.2.md](records/v1.2.md), [records/v1.13.md](records/v1.13.md), [records/v1.16.md](records/v1.16.md)
 
-The first protected CAS suite (v1.2a) needs both the append-only guard and its external watch. The later comparison of published judging programs (v1.16b) uses the frozen-kernel check. Old record labels identify the original work and its checks. [The task list](tasks.md) sets the delivery order.
+The first protected CAS suite (v1.2a) needs both the append-only guard and its external watch. The later comparison of published judging programs (v1.16b) uses the frozen-kernel check. Each record identifies the result its checks establish. [The task list](tasks.md) sets the delivery order.
 
 ## Summary
 
