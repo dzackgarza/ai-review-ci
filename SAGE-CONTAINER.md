@@ -69,6 +69,7 @@ The launcher binds these host directories. A bind mount hides the image contents
 | `~/Dropbox/repos/sage` | Editable source directories under `/sage`. The image supplies `.venv`, `builddir` and the build records. |
 | `~/Dropbox/repos` | `/repos` |
 | `~/.local/share/sage-julia` | Writable depot `/julia`, ahead of `/opt/julia-depot` |
+| `~/.ssh` | `/root/.ssh`. Under rootless Docker, `ssh` and Git over SSH use the keys, aliases and known hosts of the invoking user. |
 
 The host needs Docker, uv, yq and Git, and free disk space for the complete image (39 GB uncompressed in December 2026). Judge the space after every superseded image store is removed, not beside it. Under rootless Docker the container's root is the invoking user, so the launcher passes no `--user`; under rootful Docker it passes the caller's UID and GID. The container user's Git configuration trusts the image's Mathlib checkout and its dependency directories.
 
