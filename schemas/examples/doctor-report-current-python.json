@@ -145,6 +145,15 @@
       "required_paths": [],
       "missing_paths": []
     },
+    "haskell": {
+      "profile": "haskell",
+      "required_paths": [
+        "stack.yaml"
+      ],
+      "missing_paths": [
+        "stack.yaml"
+      ]
+    },
     "rust": {
       "profile": "rust",
       "required_paths": [],

@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_lean_deadline_starts_after_previous_feedback(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Earlier lint and test time must not reduce the Lean step's allowance."""
+    """Earlier lint time must not reduce the Lean step's allowance; the tests run after Lean."""
     clock = [100.0]
     deadlines: list[float] = []
     monkeypatch.setattr(local_check, "commit_oid", lambda _: "base")
@@ -40,7 +40,7 @@ def test_lean_deadline_starts_after_previous_feedback(monkeypatch: pytest.Monkey
     with pytest.raises(SystemExit) as result:
         local_check.local_check(scope="push")
     assert result.value.code == 0
-    assert deadlines == [160.0, 205.0]
+    assert deadlines == [160.0, 185.0]
 
 
 @pytest.mark.parametrize("filename,body", [

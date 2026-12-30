@@ -297,7 +297,7 @@ def local_check(*, scope: Literal["staged", "push"]) -> None:
 	candidates = [change for change in changes if not is_highlight_input(change.path, change.version)]
 	defects = local_feedback.lint(candidates, candidate_blob, deadline)
 	try:
-		# Lean has its own full step budget; preceding lint and tests must not consume it.
+		# Lean has its own full step budget; the preceding lint must not consume it.
 		defects += local_lean.check(ranges, scope, [change.path for change in changes], local_feedback.budget())
 	except subprocess.CalledProcessError as error:
 		sys.exit(f"Cannot inspect the Lean files of the candidate: {error}")

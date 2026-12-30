@@ -2,17 +2,18 @@
 
 import os
 from pathlib import Path
-import shutil
 import subprocess
 
 import pytest
+
+from tests.justfile_copy import copy_with_imports
 
 
 @pytest.mark.parametrize("recipe", ["_prepare-test", "install-global-hooks", "install-repo-hooks", "test-host-boundary"])
 def test_temporary_checkout_cannot_change_the_owners_environment(tmp_path: Path, recipe: str) -> None:
     checkout = tmp_path / "temporary"
     checkout.mkdir()
-    shutil.copyfile(Path(__file__).resolve().parents[1] / "justfile", checkout / "justfile")
+    copy_with_imports(Path(__file__).resolve().parents[1] / "justfile", checkout / "justfile")
     shared = tmp_path / "shared"
     (shared / "bin").mkdir(parents=True)
     (checkout / ".venv").symlink_to(shared, target_is_directory=True)
@@ -27,7 +28,7 @@ def test_temporary_checkout_cannot_change_the_owners_environment(tmp_path: Path,
 
 
 def test_preparation_keeps_the_active_project_environment_separate(tmp_path: Path) -> None:
-    shutil.copyfile(Path(__file__).resolve().parents[1] / "justfile", tmp_path / "justfile")
+    copy_with_imports(Path(__file__).resolve().parents[1] / "justfile", tmp_path / "justfile")
     uv = tmp_path / "uv"
     uv.write_text('#!/bin/sh\nprintf "%s" "$UV_PROJECT_ENVIRONMENT" > sync-target\n')
     uv.chmod(0o755)
