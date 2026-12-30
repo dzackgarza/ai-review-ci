@@ -232,6 +232,7 @@
             "bun-playwright",
             "bun-python",
             "docs-and-configs",
+            "haskell",
             "rust",
             "sage"
           ],
@@ -276,6 +277,7 @@
             "bun-playwright",
             "bun-python",
             "docs-and-configs",
+            "haskell",
             "rust",
             "sage"
           ],
@@ -413,6 +415,7 @@
         "bun-playwright",
         "bun-python",
         "docs-and-configs",
+        "haskell",
         "rust",
         "sage",
         "unknown"
@@ -427,6 +430,7 @@
         "bun-playwright",
         "bun-python",
         "docs-and-configs",
+        "haskell",
         "rust",
         "sage",
         "unknown"

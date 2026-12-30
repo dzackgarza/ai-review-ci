@@ -14,6 +14,8 @@ import pytest
 import yaml
 from pydantic import TypeAdapter
 
+from tests.justfile_copy import copy_with_imports
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TRIAGE_MARKER = "QC FAILURE"
 LINT_STAGED_CONFIG = TypeAdapter(dict[str, list[str]])
@@ -147,7 +149,7 @@ def test_install_skills_prunes_only_deleted_owned_links(tmp_path: pathlib.Path) 
     checkout = tmp_path / "checkout"
     checkout.mkdir()
     justfile = checkout / "justfile"
-    shutil.copyfile(ROOT / "justfile", justfile)
+    copy_with_imports(ROOT / "justfile", justfile)
     source = checkout / "skills"
     source.mkdir()
     deleted = source / "deleted"
@@ -200,7 +202,7 @@ def test_install_skills_preserves_foreign_link_on_name_collision(tmp_path: pathl
     source.mkdir(parents=True)
     (source / "SKILL.md").write_text("# Skill\n")
     justfile = checkout / "justfile"
-    shutil.copyfile(ROOT / "justfile", justfile)
+    copy_with_imports(ROOT / "justfile", justfile)
     hub = tmp_path / "skills-hub"
     hub.mkdir()
     foreign = hub / source.name
@@ -5966,7 +5968,7 @@ def test_commit_gate_runs_the_host_boundary_tests_only_for_a_staged_file_that_th
     (repo / "justfiles").mkdir(parents=True)
     (repo / "scripts").mkdir()
     (repo / ".venv" / "bin").mkdir(parents=True)
-    shutil.copy(ROOT / "justfile", repo / "justfile")
+    copy_with_imports(ROOT / "justfile", repo / "justfile")
     (repo / "justfiles" / "qc-tooling.just").write_text("test-commit:\n    @echo syntax-ran\n")
     python = repo / ".venv" / "bin" / "python"
     python.write_text('#!/bin/sh\necho "host-boundary-ran $*"\n')

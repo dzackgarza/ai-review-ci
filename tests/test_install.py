@@ -141,7 +141,7 @@ def test_install_qc_scaffold_copies_the_packaged_scaffold_of_every_profile_it_ac
 
 
 PACKAGED_SCAFFOLDS = ROOT / "src" / "ai_review_ci" / "scaffolds"
-PACKAGED_PROFILES = ["bun", "bun-playwright", "bun-python", "docs-and-configs", "python", "rust", "sage"]
+PACKAGED_PROFILES = ["bun", "bun-playwright", "bun-python", "docs-and-configs", "haskell", "python", "rust", "sage"]
 
 
 def _install_qc_scaffold(profile: str, target: pathlib.Path) -> subprocess.CompletedProcess[str]:
@@ -191,7 +191,9 @@ def installed_wheel(tmp_path_factory: pytest.TempPathFactory) -> pathlib.Path:
 @pytest.mark.parametrize("profile", PACKAGED_PROFILES)
 def test_installed_wheel_writes_the_scaffold_that_the_recipe_copies(tmp_path: pathlib.Path, installed_wheel: pathlib.Path, profile: str) -> None:
     repo = _git_repo(tmp_path)
-    write_profile_shape(repo, profile)
+    scaffold_creates_the_project = profile == "haskell"
+    if not scaffold_creates_the_project:
+        write_profile_shape(repo, profile)
     recipe_target = tmp_path / "recipe-target"
     recipe_target.mkdir()
     assert _install_qc_scaffold(profile, recipe_target).returncode == 0

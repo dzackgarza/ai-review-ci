@@ -6,6 +6,8 @@ import subprocess
 
 import pytest
 
+from tests.justfile_copy import copy_with_imports
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 GIT_HOOK_ENV_KEYS = (
     "GIT_DIR",
@@ -73,7 +75,7 @@ def hook_source_repo(tmp_path: pathlib.Path) -> pathlib.Path:
     shutil.copytree(ROOT / ".github" / "workflows", repo / ".github" / "workflows")
     (repo / "justfiles").mkdir()
     shutil.copy(ROOT / "justfiles" / "qc-tooling.just", repo / "justfiles" / "qc-tooling.just")
-    shutil.copy(ROOT / "justfiles" / "shared.just", repo / "justfiles" / "shared.just")
+    copy_with_imports(ROOT / "justfiles" / "shared.just", repo / "justfiles" / "shared.just")
     (repo / "global-hooks").mkdir()
     shutil.copy(ROOT / "global-hooks" / "confront_closes.py", repo / "global-hooks" / "confront_closes.py")
     return repo

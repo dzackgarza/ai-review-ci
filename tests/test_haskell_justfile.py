@@ -7,16 +7,24 @@ from pathlib import Path
 
 import pytest
 
+from ai_review_ci.haskell_toolchain import REQUIRED
 from tests.test_development_tiers import git
 
 ROOT = Path(__file__).resolve().parents[1]
 JUSTFILE = ROOT / "justfiles" / "haskell.just"
 FIXTURE = ROOT / "tests" / "fixtures" / "haskell-qc"
+TOOL = """#!/bin/sh
+case "$*" in
+    --version | --numeric-version | check | "-e (1 + 1 :: Int)" | "field base import-dirs") echo "Universal Ctags" ;;
+    *) echo "$0 $*" >>"$FORBIDDEN_TOOL_LOG"; exit 97 ;;
+esac
+"""
 
 
 def test_haskell_hooks_check_only_the_git_candidate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """A hook may ask a tool whether it works; a build, a test run or a lint belongs to CI."""
     caller = tmp_path / "caller with spaces"
     shutil.copytree(FIXTURE, caller)
     git(caller, "init", "-q")
@@ -26,9 +34,9 @@ def test_haskell_hooks_check_only_the_git_candidate(
     tools = tmp_path / "tools"
     tools.mkdir()
     invoked = tmp_path / "unexpected-tool"
-    for tool in ("cabal", "ghc", "hlint"):
+    for tool in ("cabal", *REQUIRED):
         path = tools / tool
-        path.write_text('#!/bin/sh\n echo "$0" >"$FORBIDDEN_TOOL_LOG"\nexit 97\n')
+        path.write_text(TOOL)
         path.chmod(0o755)
     monkeypatch.setenv("FORBIDDEN_TOOL_LOG", str(invoked))
     monkeypatch.setenv("PATH", str(tools) + os.pathsep + os.environ["PATH"])
