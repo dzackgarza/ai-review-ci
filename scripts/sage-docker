@@ -89,6 +89,15 @@ if [[ "$mode" == sage-docker-update ]]; then
     bridge=/repos/sage-julia-bridge/src/sage_julia_bridge/julia_env
     if [[ "$old_image" != "$image" || ! -d "$metadata/lean" ]]; then
         "${runtime[@]}" pull --quiet "$image"
+        "${runtime[@]}" run --rm --net none --entrypoint /bin/sh "$image" -ec '
+            cd /repos
+            for checkout in */.git; do
+                name=${checkout%/.git}
+                printf "%s %s\n" "$name" "$(git -C "$name" remote get-url origin)"
+            done
+        ' | while read -r name url; do
+            [[ -d "$repos/$name/.git" ]] || git clone --quiet --recurse-submodules "$url" "$repos/$name"
+        done
         mkdir -p "$metadata"
         "${runtime[@]}" run --rm --net none "${identity[@]}" --entrypoint /bin/sh \
             -v "$repos:/workspace" -v "$metadata:/release" "$image" -ec '
@@ -114,6 +123,9 @@ if [[ "$mode" == sage-docker-update ]]; then
         --env "JULIA_DEPOT_PATH=$julia_depot" --env PYTHONNOUSERSITE=1
         -v "$host_home:$host_home" -v /tmp:/tmp -v "$repos:/repos" -v "$depot:/julia"
         -v "$metadata/environments:/julia/environments" -v "$metadata/julia_env:$bridge")
+    if [[ -d "$host_home/.ssh" ]]; then
+        run_options+=(-v "$host_home/.ssh:/root/.ssh")
+    fi
     mounts=()
     for entry in "$metadata"/lean/*/{lakefile.*,lake-manifest.json,lean-toolchain,.lake/packages}; do
         relative=${entry#"$metadata/lean/"}
@@ -259,7 +271,7 @@ pid_file="/tmp/sage-docker-exec/$run_id.pid"
 stop_command() {
     "${runtime[@]}" exec "$container" /bin/sh -c \
         'if [ -f "$1" ]; then
-            pid=$(cat "$1"); rm -f "$1" "$1.status"
+            pid=$(cat "$1"); rm -f "$1"
             if [ -d "/proc/$pid" ]; then kill -TERM "-$pid"; fi
         fi' _ "$pid_file"
 }
@@ -277,10 +289,8 @@ exec 3<&0
         file=$1
         shift
         mkdir -p "${file%/*}" && echo $$ > "$file" || exit 1
-        "$@"
-        echo "$?" > "$file.status"
+        exec "$@"
     ' _ \
     "$pid_file" "${command[@]}" <&3 &
-wait $! || exit $?
-read -r status < "$pid_file.status"
-exit "$status"
+# Docker and setsid -w propagate the command's exit status.
+wait "$!"

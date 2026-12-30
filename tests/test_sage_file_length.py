@@ -60,7 +60,7 @@ def test_file_length_limits_source_not_stored_documents(tmp_path: Path) -> None:
     command = ["just", "-f", str(ROOT / "justfiles" / "sage.just"), "-d", str(tmp_path), "_sage-file-length"]
     documents = subprocess.run(command, text=True, capture_output=True, check=False)
     assert documents.returncode == 0, documents.stdout + documents.stderr
-    for name in (
+    names = (
         "module.py",
         "module.sage",
         "module.pyx",
@@ -75,17 +75,21 @@ def test_file_length_limits_source_not_stored_documents(tmp_path: Path) -> None:
         "Dockerfile",
         "nested/justfile",
         "runner",
-    ):
-        source = tmp_path / name
-        source.parent.mkdir(parents=True, exist_ok=True)
-        first_line = "#!/usr/bin/env python3\n" if name == "runner" else "source\n"
-        source.write_text(first_line + "source\n" * 700)
-        result = subprocess.run(command, text=True, capture_output=True, check=False)
-        assert result.returncode != 0, name
-        assert name in result.stdout, result.stdout + result.stderr
-        source.write_text(first_line + "source\n" * 699)
-        boundary = subprocess.run(command, text=True, capture_output=True, check=False)
-        assert boundary.returncode == 0, boundary.stdout + boundary.stderr
+    )
+
+    def measure(lines: int) -> subprocess.CompletedProcess[str]:
+        for name in names:
+            source = tmp_path / name
+            source.parent.mkdir(parents=True, exist_ok=True)
+            first_line = "#!/usr/bin/env python3\n" if name == "runner" else "source\n"
+            source.write_text(first_line + "source\n" * (lines - 1))
+        return subprocess.run(command, text=True, capture_output=True, check=False)
+
+    result = measure(701)
+    assert result.returncode != 0
+    assert [name for name in names if name not in result.stdout] == [], result.stdout + result.stderr
+    boundary = measure(700)
+    assert boundary.returncode == 0, boundary.stdout + boundary.stderr
 
 
 def test_file_length_uses_canonical_qc_scope(tmp_path: Path) -> None:

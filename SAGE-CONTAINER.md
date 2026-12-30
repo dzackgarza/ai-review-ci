@@ -2,7 +2,7 @@
 
 ## Task and completion conditions
 
-Use one research environment across projects, hosts and CI. The image supplies
+Use one research environment for Sage and the other algebra systems across projects, hosts and CI. The image supplies
 compiled software and dependencies. Host editors, Git and the container share
 writable project directories. The [current mounts](#set-up-another-host) keep
 edits on the host. Cross-machine handoff and the direct GHCR trial have
@@ -21,18 +21,31 @@ edits on the host. Cross-machine handoff and the direct GHCR trial have
 
 ## Use the image
 
-The shared Linux amd64 image is `ghcr.io/dzackgarza/sage:develop`. It includes
-Lean/Lake/elan, Sage with mypy and pytest, GAP, Julia with Oscar/Hecke,
-Macaulay2, Singular, Normaliz, polymake, and CoxIter.
+A job takes the image of what it runs, because every run downloads its image before
+the first check starts. The download sizes are in the image's
+[Size table](https://github.com/dzackgarza/sage/blob/develop/docker/SAGE-ENVIRONMENT.md#size).
 
-On a [configured workstation](#set-up-another-host), pull the release and run Sage.
+| A job that runs | Image |
+| --- | --- |
+| Sage, GAP, Julia with Oscar/Hecke, Macaulay2, Singular, Normaliz, polymake or CoxIter | `ghcr.io/dzackgarza/sage:develop` |
+| TeX, pandoc and [pandoc-config](https://github.com/dzackgarza/pandoc-config) only | `ghcr.io/dzackgarza/sage:develop-documents`, described in [The documents image](https://github.com/dzackgarza/sage/blob/develop/docker/SAGE-ENVIRONMENT.md#the-documents-image) |
+| Lean and Mathlib only | `ghcr.io/dzackgarza/sage:develop-lean`, described under "The Lean image for CI" in the same document |
+| None of these | no container |
+
+The Sage image also holds the document tools and Lean, with the same versions, so a
+job that needs both takes the Sage image alone. The reusable workflow `_qc.yml` uses
+the Sage image for the `sage` profile only.
+
+On a [configured workstation](#set-up-another-host), pull the Sage release and run Sage.
+The host's document commands run in that same container, so a workstation needs no
+second image.
 
 ```bash
 sage-docker-update
 sage -c 'assert matrix(QQ, [[2, 1], [1, 2]]).det() == 3'
 ```
 
-Inside the image, Sage's Python is `/sage/.venv/bin/python`, the Sage source
+Inside the Sage image, Sage's Python is `/sage/.venv/bin/python`, the Sage source
 is `/sage`, and the research checkouts are under `/repos`.
 
 For CI, use the image as the job container; pin an immutable digest for

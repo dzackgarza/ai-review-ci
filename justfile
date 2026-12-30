@@ -5,6 +5,9 @@ repo_hooks_source_dir := repo / "repo-hooks"
 scaffold_source_dir := repo / "src" / "ai_review_ci" / "scaffolds"
 skills_source_dir := repo / "skills"
 
+import "justfiles/agent-temps.just"
+import "justfiles/graphify.just"
+
 [doc("Normalize infrastructure files before parse checks inspect them")]
 _normalize:
     just -f {{repo}}/justfiles/shared.just -d . _format-structured-text
@@ -29,6 +32,11 @@ check: _normalize
     sh -n repo-hooks/lfs-hooks.sh
     sh -n repo-hooks/lfs-post-hook
 
+[doc("Compile the tool of the file-length recipe, whose tests compiled it in two CI jobs of every push.")]
+[private]
+_ci-linecheck:
+    @"{{repo}}/tool-artifacts/scripts/linecheck-bin.sh"
+
 [doc("Check that skill markdown links are checkout-relative and resolvable.")]
 [private]
 check-skill-links:
@@ -49,6 +57,13 @@ _accept-005-v1-1a:
     just test-file tests/test_measure_lean_tiers.py
     just test-file tests/test_local_feedback.py
     just measure-lean-tiers tests/fixtures/mathlib-project
+    uv run --no-project --python 3.14 --with pytest==9.1.1 python -m pytest -q -rP tests/test_local_lean.py -m lean_boundary -k "slow_build or held"
+
+[doc("Acceptance of milestone 005 v1.2a: the Lean boundary tests, then the push output of a nested consumer package.")]
+[private]
+_accept-005-v1-2a:
+    uv run --no-project --python 3.14 --with pytest==9.1.1 python -m pytest -q tests/test_local_lean.py -m lean_boundary
+    uv run --no-project --python 3.14 --with pytest==9.1.1 python -m pytest -q -rP tests/test_local_lean.py -m lean_boundary -k test_nested_consumer_is_named
 
 [doc("Run one literal test file or exact case (pytest for .py, bun test for .ts) with a 60-second default budget.")]
 test-file file test_case="":

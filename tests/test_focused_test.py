@@ -52,6 +52,18 @@ def test_pytest_selects_one_literal_case_and_retains_native_output(project: Path
     assert "Exit status: 0\nElapsed seconds:" in logs[0].read_text()
 
 
+def test_pytest_runs_a_named_file_that_the_default_options_deselect(project: Path) -> None:
+    (project / "pytest.ini").write_text('[pytest]\nmarkers = lake: needs Lake\naddopts = -m "not lake"\n')
+    marked = project / "tests/test_marked.py"
+    marked.write_text("import pytest\npytestmark = pytest.mark.lake\ndef test_marked():\n    assert 1 == 2\n")
+    command = ("--runner", "pytest", "--python", sys.executable, "--file", "tests/test_marked.py")
+    refuted = focus(project, *command)
+    assert refuted.returncode == 1, refuted.stdout + refuted.stderr
+    assert "assert 1 == 2" in refuted.stdout
+    marked.write_text("LIMIT = 3\n")
+    assert focus(project, *command).returncode == 5
+
+
 def test_bun_selects_literal_name_and_rejects_no_match(project: Path) -> None:
     source = project / "tests/selected.test.ts"
     source.write_text(
@@ -66,9 +78,26 @@ def test_bun_selects_literal_name_and_rejects_no_match(project: Path) -> None:
     assert (project / "executed").read_text() == "selected"
     assert [case.attrib["name"] for case in ET.parse(report).iter("testcase") if case.find("skipped") is None] == ["selected (a|b).*"]
     empty = focus(project, "--runner", "bun", "--file", str(source), "--case", "missing case")
-    native = subprocess.run(["bun", "test", str(source), "--test-name-pattern", "^missing case$"], cwd=project, capture_output=True)
-    assert empty.returncode == (native.returncode or 5), empty.stdout + empty.stderr
+    assert empty.returncode == 5, empty.stdout + empty.stderr
     assert (project / "executed").read_text() == "selected"
+    source.write_text('import "./missing";\n' + source.read_text())
+    broken = focus(project, "--runner", "bun", "--file", str(source), "--case", "missing case")
+    assert broken.returncode == 1, broken.stdout + broken.stderr
+
+
+def test_bun_selects_a_title_in_every_repeat_of_its_group(project: Path) -> None:
+    source = project / "tests/repeated.test.ts"
+    source.write_text(
+        'import {describe, expect, test} from "bun:test";\n'
+        'describe.each(["one", "two"])("kept in %s", () => {\n'
+        '  test("opens once", () => expect(1).toBe(1));\n'
+        '  test("reopens once", () => expect(1).toBe(2));\n'
+        "});\n"
+    )
+    report = project / "bun.xml"
+    result = focus(project, "--runner", "bun", "--file", str(source), "--case", "opens once", "--junit-report", str(report))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert [case.attrib["classname"] for case in ET.parse(report).iter("testcase") if case.find("skipped") is None] == ["kept in one", "kept in two"]
 
 
 def test_runner_preserves_nested_package_working_directory(project: Path) -> None:

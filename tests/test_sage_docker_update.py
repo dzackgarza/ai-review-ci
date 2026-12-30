@@ -70,6 +70,17 @@ def test_update_runs_the_container_on_the_resolved_release(tmp_path: Path) -> No
     assert git("rev-parse", "HEAD", cwd=sage.tree) == sage.revisions[1]
 
 
+def test_update_clones_the_checkouts_that_the_image_imports_from(tmp_path: Path) -> None:
+    sage = SageHome(tmp_path, {})
+    repos = sage.tree.parent
+    (sage.state / "checkouts.txt").write_text(f"sage {tmp_path / 'missing'}\nvinal {tmp_path / 'origin'}\n")
+
+    result = sage.update()
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert git("rev-parse", "HEAD", cwd=repos / "vinal") == sage.revisions[1]
+
+
 def test_update_links_the_pandoc_data_directory_of_the_caller_into_the_container_home(tmp_path: Path) -> None:
     sage = SageHome(tmp_path, {})
 

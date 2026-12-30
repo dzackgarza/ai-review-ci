@@ -2,6 +2,10 @@
 set -e
 qc_hook_repo="$(cd -- "$(dirname -- "$(readlink -f "$0")")/.." && pwd -P)"
 . "$qc_hook_repo/repo-hooks/lfs-hooks.sh"
+if [ "${0##*/}" = post-commit ] && [ "${TMPDIR:-}" = /tmp/agent-scratch ]; then
+    just -f "$qc_hook_repo/justfiles/shared.just" -d . clean-agent-temps delete ||
+        echo "ai-review-ci: agent scratch cleanup failed. Run just -g clean-agent-temps to inspect." >&2
+fi
 python3 "$qc_hook_repo/scripts/check_stale_worktrees.py"
 
 if lfs_hooks_enabled; then

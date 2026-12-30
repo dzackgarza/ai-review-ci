@@ -15,20 +15,19 @@ from pathlib import Path, PurePosixPath
 PYTHON = (".py", ".pyi")
 SCRIPT = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts")
 TESTED = (*PYTHON, *SCRIPT, ".sage", ".just", ".sh")
-# An import statement of Python or of a script, over several lines where it has a list in brackets.
 IMPORT = re.compile(
     r"""^[ \t]*(?:import\b[\w\s{},*$]*?from\s*["'][^"']*["']|import\s*["'][^"']*["']|from\s+[\w.]+\s+import[ \t]+(?:\([^)]*\)|.*)|import[ \t]+[\w., \t]+);?[ \t]*$""",
     re.MULTILINE,
 )
 SILENT = re.compile(r"(describe|suite|context)\b|//|/?\*|#|\W*$")
 NAME = re.compile(r"[^\W\d]\w{2,}")
-# A definition at the left margin of a test file, and a test or a group that a script names with a literal title.
 DEFINITION = re.compile(r"(?:export\s+)?(?:async\s+)?(?:def|class|function\*?|const|let|var|type|interface|enum)\s+(\w+)|(\w+)\s*(?::[^=]*)?=")
 TITLED = re.compile(r"""(?P<indent>[ \t]*)(?:(?P<group>describe|suite|context)|test|it)\(\s*(?P<quote>["'`])(?P<title>(?:(?!(?P=quote))[^\\\n]|(?!\$\{)\$)+)(?P=quote)\s*,""")
 TEST_PATHS = ("test_*.py", "*/test_*.py", "*_test.py", "*.test.*", "*.spec.*")
 TEST_NAME = re.compile(r"(^test_.*\.py|_test\.py|\.(test|spec)\.[cm]?[jt]sx?)$")
+# The directory of `timing.PUBLISHED`. It is written here because the local gates import only the standard library, and `timing` needs OpenTelemetry.
+RECORDS = PurePosixPath("records/timing")
 
-# Text that states no name of the code: a string on one line, and a comment.
 PROSE = re.compile(r""""(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|(?:#|//).*|^[+-]?\s*/?\*.*""", re.MULTILINE)
 
 Claim = tuple[str, str]
@@ -54,23 +53,43 @@ class Case:
 
 
 def is_test(path: str) -> bool:
-    return TEST_NAME.search(PurePosixPath(path).name) is not None and "fixtures" not in PurePosixPath(path).parts
+    """A test by its name; `focused_test.py` in a `src` tree is a source file whose own name ends in `_test`."""
+    parts = PurePosixPath(path).parts
+    package = "src" in parts and path.endswith("_test.py") and not {"test", "tests"} & set(parts)
+    return TEST_NAME.search(parts[-1]) is not None and "fixtures" not in parts and not package
 
 
 def supports_tests(path: str) -> bool:
-    return is_test(path) or bool({"test", "tests", "__tests__"} & set(PurePosixPath(path).parts)) or path.endswith(".md")
+    """A file that a push of tests alone may carry: a test, a file of a test directory, Markdown, or a published timing record.
+
+    A workflow checkpoint publishes the timing records of its evidence cut with the commit (`timing.publish`).
+    A record reports runs and changes no behaviour, so it does not make a red reproduction more than tests.
+    Any other file of that directory can hold code, so it counts as an ordinary change.
+    """
+    file = PurePosixPath(path)
+    record = file.parent == RECORDS and file.suffix == ".jsonl"
+    return is_test(path) or bool({"test", "tests", "__tests__"} & set(file.parts)) or path.endswith(".md") or record
 
 
-def python_cases(source: str) -> Iterator[tuple[str, int, int]]:
+def python_functions(source: str, tests: bool) -> Iterator[tuple[str, int, int]]:
     try:
         body = ast.parse(source).body
     except SyntaxError:
         return
-    classes = [(node.body, f"{node.name}::") for node in body if isinstance(node, ast.ClassDef) and node.name.startswith("Test")]
-    for nodes, prefix in [(body, ""), *classes]:
+    classes = [
+        (node.body, f"{node.name}::")
+        for node in body
+        if isinstance(node, ast.ClassDef)
+        and (node.name.startswith("Test") or any(ast.unparse(base).split(".")[-1] == "TestCase" for base in node.bases))
+    ]
+    for nodes, prefix in [(body, ""), *classes] if tests else classes:
         for node in nodes:
-            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name.startswith("test"):
-                yield prefix + node.name, min([node, *node.decorator_list], key=lambda item: item.lineno).lineno - 1, node.end_lineno or node.lineno
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name.startswith("test") == tests:
+                yield (prefix if tests else "") + node.name, min([node, *node.decorator_list], key=lambda item: item.lineno).lineno - 1, node.end_lineno or node.lineno
+
+
+def python_cases(source: str) -> Iterator[tuple[str, int, int]]:
+    return python_functions(source, True)
 
 
 def script_cases(source: str) -> Iterator[tuple[str, int, int]]:
@@ -119,6 +138,9 @@ class Contents:
         for case, start, end in found:
             owner[start:end] = [case] * (end - start)
         within = definitions_of(raw)
+        if path.endswith(PYTHON):
+            for method, start, end in python_functions(source, False):
+                within[start:end] = [method] * (end - start)
         bodies: dict[str, set[str]] = {}
         definitions: dict[str, set[str]] = {}
         for at, line in enumerate(raw):
@@ -142,14 +164,21 @@ class Contents:
 
 
 def users_of(path: str, root: Path) -> tuple[str, list[str]]:
-    """The name under which other files use a source file, and the test files that import or name it."""
+    """The name under which other files use a source file, and the test files that import or name it, or that have its name.
+
+    A test file that drives a source file only through a command does not name it in its text.
+    """
     source = PurePosixPath(path)
     stem = source.parent.name if source.stem in {"__init__", "index"} else source.stem
     if supports_tests(path) or source.suffix not in TESTED or not stem:
         return stem, []
     pattern = rf"(import|from|require).*\b{re.escape(stem)}\b|\b{re.escape(source.name)}\b"
-    found = subprocess.run(["git", "grep", "-lE", pattern, "HEAD", "--", *TEST_PATHS], cwd=root, capture_output=True, text=True, check=False).stdout
-    return stem, [user for line in found.splitlines() if is_test(user := line.removeprefix("HEAD:"))]
+    named = [f":(glob)**/{name}" for name in (f"test_{stem}.py", f"{stem}_test.py", f"{stem}.test.*", f"{stem}.spec.*")]
+    found = "".join(
+        subprocess.run(["git", "grep", "-lE", text, "HEAD", "--", *paths], cwd=root, capture_output=True, text=True, check=False).stdout
+        for text, paths in ((pattern, TEST_PATHS), ("", named))
+    )
+    return stem, sorted({user for line in found.splitlines() if is_test(user := line.removeprefix("HEAD:"))})
 
 
 def names_changed(change: Change, root: Path) -> set[str]:

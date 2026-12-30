@@ -1,0 +1,31 @@
+ai_review_ci_schema_version := "1"
+ai_review_ci_profile := "haskell"
+ai_review_ci_ref := "main"
+ai_review_ci_release_channel := "main"
+ai_review_ci_workflow_template_version := "1"
+ai_review_ci_local_delegation := "global-justfile"
+ai_review_ci_default_branch := "main"
+
+[doc("List available recipes.")]
+[private]
+default:
+    @just --list
+
+[doc("Run shared Haskell commit-tier QC.")]
+[private]
+test-commit:
+    @just -d . -f ~/ai-review-ci/justfiles/haskell.just test-commit
+
+[doc("Run shared Haskell push-tier QC.")]
+[private]
+test-push:
+    @just -d . -f ~/ai-review-ci/justfiles/haskell.just test-push
+
+[doc("Run Haskell compilation, tests and static analysis in CI.")]
+[private]
+test-ci:
+    @just -d . -f ~/ai-review-ci/justfiles/haskell.just test-ci
+
+[doc("Run one Haskell test module or exact named Tasty case")]
+test-file file case="":
+    @ai-haskell-focus --file {{quote(file)}} {{if case == "" { "" } else { "--case " + quote(case) }}}

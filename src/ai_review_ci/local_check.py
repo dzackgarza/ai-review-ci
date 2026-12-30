@@ -12,6 +12,7 @@ GIT_INDEX_FILE is retained because git commit --only supplies a temporary index.
 import ast
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -24,6 +25,22 @@ from ai_review_ci import local_feedback, local_lean
 from ai_review_ci.local_feedback import Change
 
 SYNTAX_SUFFIXES = (".py", ".pyi", ".json", ".toml", ".sage")
+
+
+def interpreter(path: str, content: bytes) -> str | None:
+	"""Recognize Python and POSIX shell scripts from their Git blob, not the worktree."""
+	if path.endswith((".py", ".pyi")):
+		return "python"
+	if path.endswith(".sh"):
+		return "shell"
+	first = content.split(b"\n", 1)[0].decode("utf-8", "replace")
+	if not first.startswith("#!"):
+		return None
+	if re.search(r"(?:^|/|\s)(?:python(?:[0-9.]+)?)(?:\s|$)", first):
+		return "python"
+	if re.search(r"(?:^|/|\s)(?:sh|bash|dash|zsh)(?:\s|$)", first):
+		return "shell"
+	return None
 
 
 def parse_sage(candidates: list[tuple[str, str]]) -> int:
@@ -227,7 +244,9 @@ def local_check(*, scope: Literal["staged", "push"]) -> None:
 	sage_candidates = []
 	unexamined = []
 	for path, version in dict.fromkeys((change.path, change.version) for change in changes):
-		if not path.endswith(SYNTAX_SUFFIXES):
+		content = candidate_blob(path, version)
+		kind = interpreter(path, content) if content is not None else None
+		if not path.endswith(SYNTAX_SUFFIXES) and kind is None:
 			if path.endswith((*local_feedback.SCRIPT, ".lean")):
 				continue
 			unexamined.append((path, "unsupported syntax"))
@@ -236,11 +255,18 @@ def local_check(*, scope: Literal["staged", "push"]) -> None:
 			unexamined.append((path, "grammar highlighting input"))
 			continue
 		try:
-			content = git("show", f":{path}" if version == "index" else f"{version}:{path}")
+			if content is None:
+				raise subprocess.CalledProcessError(1, ["git", "cat-file", "blob", path])
+			if kind == "shell":
+				result = subprocess.run(["bash", "-n"], input=content, capture_output=True, check=False)
+				if result.returncode:
+					raise SyntaxError(result.stderr.decode("utf-8", "replace").strip())
+			elif kind == "python":
+				ast.parse(content.decode("utf-8-sig"), filename=path)
 			if path.endswith(".sage"):
 				sage_candidates.append((path, content.decode("utf-8-sig")))
 				continue
-			else:
+			elif kind is None:
 				parse(path, content)
 		except (SyntaxError, UnicodeError, json.JSONDecodeError, tomllib.TOMLDecodeError, subprocess.CalledProcessError) as error:
 			print(f"{path}: {error}", file=sys.stderr)
@@ -273,7 +299,8 @@ def local_check(*, scope: Literal["staged", "push"]) -> None:
 	if scope == "push" and not defects:
 		defects = local_feedback.verify(candidates)
 	try:
-		defects += local_lean.check(ranges, scope, [change.path for change in changes], deadline)
+		# Lean has its own full step budget; preceding lint and tests must not consume it.
+		defects += local_lean.check(ranges, scope, [change.path for change in changes], local_feedback.budget())
 	except subprocess.CalledProcessError as error:
 		sys.exit(f"Cannot inspect the Lean files of the candidate: {error}")
 	print(f"{'Push' if scope == 'push' else 'Staged'} feedback: {defects} defect(s) that this change introduces. Full suites run in CI.")

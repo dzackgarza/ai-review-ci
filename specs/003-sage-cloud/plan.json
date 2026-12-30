@@ -1,0 +1,288 @@
+{
+  "schema_version": "speckit.plan.v1",
+  "feature": "003-sage-cloud",
+  "title": "Shared Sage runtime",
+  "issue": null,
+  "workflow": "owner-sdd",
+  "requirements": [],
+  "milestones": [
+    {
+      "id": "v1.0",
+      "title": "Shared Sage runtime",
+      "deliverable": "Shared Sage runtime",
+      "inspect": "see plan.md",
+      "acceptance_cmd": "just test",
+      "budget_hours": 11
+    }
+  ],
+  "units": [
+    {
+      "id": "U01",
+      "milestone_id": "v1.0",
+      "paths": [
+        "scripts/sage-cloud.py",
+        "tests/test_sage_cloud.py",
+        "specs/003-sage-cloud/tasks.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T001"
+      ]
+    },
+    {
+      "id": "U02",
+      "milestone_id": "v1.0",
+      "paths": [
+        "scripts/sage-docker",
+        "scripts/sage-cloud.py",
+        "SAGE-CONTAINER.md",
+        "specs/003-sage-cloud/tasks.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T002"
+      ]
+    },
+    {
+      "id": "U03",
+      "milestone_id": "v1.0",
+      "paths": [
+        "scripts/sage-cloud.py",
+        "tests/test_sage_cloud.py",
+        "specs/003-sage-cloud/tasks.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T003"
+      ]
+    },
+    {
+      "id": "U04",
+      "milestone_id": "v1.0",
+      "paths": [
+        "scripts/sage-cloud.py",
+        "specs/003-sage-cloud/tasks.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T004"
+      ]
+    },
+    {
+      "id": "U05",
+      "milestone_id": "v1.0",
+      "paths": [
+        "scripts/sage-cloud.py",
+        "scripts/sage-docker",
+        "tests/test_sage_cloud.py",
+        "specs/003-sage-cloud/tasks.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T005"
+      ]
+    },
+    {
+      "id": "U06",
+      "milestone_id": "v1.0",
+      "paths": [
+        "scripts/sage-docker",
+        "specs/003-sage-cloud/tasks.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T006"
+      ]
+    },
+    {
+      "id": "U07",
+      "milestone_id": "v1.0",
+      "paths": [
+        "scripts/sage-docker",
+        "specs/003-sage-cloud/tasks.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T007"
+      ]
+    },
+    {
+      "id": "U08",
+      "milestone_id": "v1.0",
+      "paths": [
+        "SAGE-CONTAINER.md",
+        "specs/003-sage-cloud/spec.md",
+        "specs/003-sage-cloud/tasks.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T008"
+      ]
+    },
+    {
+      "id": "U09",
+      "milestone_id": "v1.0",
+      "paths": [
+        "scripts/sage-docker",
+        "specs/003-sage-cloud/tasks.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T009"
+      ]
+    },
+    {
+      "id": "U10",
+      "milestone_id": "v1.0",
+      "paths": [
+        "scripts/sage-docker",
+        "SAGE-CONTAINER.md",
+        "specs/003-sage-cloud/tasks.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T010"
+      ]
+    },
+    {
+      "id": "U11",
+      "milestone_id": "v1.0",
+      "paths": [
+        "justfile",
+        "specs/003-sage-cloud/tasks.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T011",
+        "T012",
+        "T013",
+        "T014"
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T001",
+      "description": "Publish and resolve the immutable derivative (FR1\u2013FR3). Implement digest resolution, per-layer verified gzip conversion and native SOCI indexing, Dropbox integrity checks and release reuse. Run `just test-file tests/test_sage_cloud.py` on a small real OCI layout with corruption and repeat cases. Verify publication of the current manifest on bahamut and compare identities and bytes with a metadata-only read on rack at deployment.",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T002",
+      "description": "After T001 connect update and host commands to the immutable registry and Sage namespace (FR3\u2013FR6). Document host setup and promotion. Verify failed candidate retention, successful replacement, old snapshot retirement and unchanged reuse. At deployment on bahamut perform both independent tests in spec.md, including the actual launchers, writable paths, cancellation, cold and warm use, disk allocation, SOCI events, and continuity of database services. Keep the previous runtime and data intact until validation succeeds.",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T003",
+      "description": "Correct FR2 index serialization so the SOCI v0.16.1 fetcher can ingest the bytes under their published digest. Check the fixture against the native serializer and confirm remote snapshot preparation on bahamut.",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T004",
+      "description": "Resume interrupted GHCR layer transfers using the fork's verified downloader for FR1 and FR3. Check reuse of completed layers and publication of layer 26.",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T005",
+      "description": "Verify the release's seek indexes through the mounted cache before the first pull, outside SOCI's layer resolution timeout. Check a corrupt zTOC and confirm the production layer stays remote (FR4, FR6).",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T006",
+      "description": "Populate missing editable package build artifacts from the selected image for existing research checkouts without overwriting local files (FR5). Verify sageparse.source_map and Sage startup through the installed launchers.",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T007",
+      "description": "Preserve command exit status across nerdctl exec (FR5). Check exit 17, standard streams, cancellation and process group cleanup through the installed launcher.",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T008",
+      "description": "Apply audit F1\u2013F3. Use the shared release in the workstation example, verify Lean against the image record and restore the full host computations to acceptance.",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T009",
+      "description": "Use the selected image's Julia environments and bridge manifest while retaining the host depot and local checkout files. Verify Oscar, Hecke and the Sage Julia bridge on the host (FR5, audit F3).",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T010",
+      "description": "Use the release\u2019s Lake configuration, package links and toolchain inside the container without editing dirty host projects. Verify Mathlib from lean-cas-dsl and retirement of the old Sage instance after replacement (FR4, FR5, audit F3).",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T011",
+      "description": "Resolve the delivery install argument conflict. Refresh this checkout\u2019s installed launchers on a no-argument workflow install and retain the existing QC provisioning interface. Verify the native install and launcher targets.",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T012",
+      "description": "Check the complete Sage release pulled by digest against the space available on each host. If it falls short, verify sustained savings from on-demand delivery. Run research commands from different projects on both hosts with the same release.",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T013",
+      "description": "Edit a selected project through the host and the container. After sync, continue on the peer with the same Git state and results.",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    },
+    {
+      "id": "T014",
+      "description": "Compare local disk use for the same work before and after reclaiming redundant copies and obsolete builds. Include the image, its caches and the project files. Verify the work still runs.",
+      "prerequisites": [],
+      "requirements": [],
+      "acceptance": "see spec.md and plan.md",
+      "expected_evidence": "verification output"
+    }
+  ]
+}

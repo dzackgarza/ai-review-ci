@@ -204,7 +204,7 @@ def test_development_ci_runs_full_suite_and_debt_independently() -> None:
     module = module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
-    for profile in ("python", "sage", "bun", "rust", "lean"):
+    for profile in ("python", "sage", "bun", "rust", "haskell", "lean"):
         checks = module.ci_checks(profile)
         assert any(x.category == "correctness" for x in checks)
         assert any(x.category == "debt" for x in checks)

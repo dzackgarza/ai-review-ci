@@ -164,8 +164,17 @@ def lint(changes: list[Change], read: Callable[[str, str], bytes | None], deadli
 
     Findings of the rules that CI reports as debt are advice: they are printed and do not block.
     """
-    selected = [change for change in changes if change.path.endswith((*PYTHON, *SCRIPT)) and not excluded(change.path)]
-    active = [linter for linter in linters() if any(change.path.endswith(linter.suffixes) for change in selected)]
+    from ai_review_ci.local_check import interpreter
+
+    selected = [change for change in changes if not excluded(change.path) and (
+        change.path.endswith((*PYTHON, *SCRIPT))
+        or (content := read(change.path, change.version)) is not None and interpreter(change.path, content) == "python"
+    )]
+    python_scripts = {change.path for change in selected if not change.path.endswith((*PYTHON, *SCRIPT))}
+    active = [linter for linter in linters() if any(
+        change.path.endswith(linter.suffixes) or (change.path in python_scripts and ".py" in linter.suffixes)
+        for change in selected
+    )]
     if not active:
         return 0
     with tempfile.TemporaryDirectory(prefix="ai-review-ci-lint-") as directory:
@@ -176,7 +185,7 @@ def lint(changes: list[Change], read: Callable[[str, str], bytes | None], deadli
             versions = {"new": read(change.path, change.version), "base": read(change.old_path, change.base) if change.base else None}
             for side, content in versions.items():
                 if content is not None:
-                    target = tree / side / change.path
+                    target = tree / side / (change.path + ".py" if change.path in python_scripts else change.path)
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(content)
 
@@ -197,7 +206,10 @@ def lint(changes: list[Change], read: Callable[[str, str], bytes | None], deadli
         with ThreadPoolExecutor() as pool:
             results = list(pool.map(examine, active))
     failures = [failure for _, failure in results if failure]
-    findings = sorted({item for found, _ in results for item in found}, key=lambda item: (item.path, item.line, item.code))
+    findings = sorted({
+        Finding(item.path[:-3], item.line, item.code, item.message) if item.path.endswith(".py") and item.path[:-3] in python_scripts else item
+        for found, _ in results for item in found
+    }, key=lambda item: (item.path, item.line, item.code))
     for failure in failures:
         print(f"ERROR: check unavailable: {failure}", file=sys.stderr)
     for item in findings:

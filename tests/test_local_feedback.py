@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from ai_review_ci.push_proof import Contents
+from ai_review_ci.push_proof import RECORDS, Contents
+from ai_review_ci.timing import PUBLISHED
 from tests.test_development_tiers import LOCAL_COMMIT, LOCAL_PUSH, git
 
 IDENTITY = ("-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "core.hooksPath=/dev/null")
@@ -56,6 +57,29 @@ def test_commit_refuses_an_introduced_defect(tmp_path: Path, name: str, source: 
     assert status == 1, output
     assert code in output
     assert name in output
+
+
+@pytest.mark.parametrize("command", [LOCAL_COMMIT, LOCAL_PUSH])
+def test_extensionless_python_is_linted_at_original_path(tmp_path: Path, command: list[str]) -> None:
+    git(tmp_path, "init", "-q")
+    put(tmp_path, {"scripts/runner": "#!/usr/bin/env python3\nprint(undefined_name)\n"})
+    if command == LOCAL_PUSH:
+        git(tmp_path, *IDENTITY, "commit", "-qm", "candidate")
+    status, output = gate(tmp_path, command)
+    assert status == 1, output
+    assert "scripts/runner:2: F821" in output
+    assert "scripts/runner.py" not in output
+
+
+@pytest.mark.parametrize("command", [LOCAL_COMMIT, LOCAL_PUSH])
+def test_extensionless_python_preserves_existing_findings(tmp_path: Path, command: list[str]) -> None:
+    published(tmp_path, {"scripts/runner": "#!/usr/bin/env python3\nprint(undefined_name)\n"})
+    put(tmp_path, {"scripts/runner": "#!/usr/bin/env python3\n# new comment\nprint(undefined_name)\n"})
+    if command == LOCAL_PUSH:
+        git(tmp_path, *IDENTITY, "commit", "-qm", "candidate")
+    status, output = gate(tmp_path, command)
+    assert status == 0, output
+    assert "0 defect(s)" in output
 
 
 def test_commit_accepts_correct_script_code(tmp_path: Path) -> None:
@@ -127,12 +151,28 @@ def test_push_runs_the_tests_that_use_the_changed_source(tmp_path: Path) -> None
     assert "Test passed: tests/test_area.py" in output
 
 
-def test_push_publishes_a_failing_test_that_comes_before_its_fix(tmp_path: Path) -> None:
+@pytest.mark.parametrize("record", [{}, {"records/timing/20261224T000000Z-0.jsonl": '{"run": "published with the reproduction"}\n'}])
+def test_push_publishes_a_failing_test_that_comes_before_its_fix(tmp_path: Path, record: dict[str, str]) -> None:
     published(tmp_path, {"justfile": TEST_FILE_RECIPE})
-    commit(tmp_path, {"tests/test_bug.py": "raise SystemExit('the defect')\n"})
+    commit(tmp_path, {"tests/test_bug.py": "raise SystemExit('the defect')\n", **record})
     status, output = gate(tmp_path, LOCAL_PUSH)
     assert status == 0, output
     assert "the defect" in output
+    assert "This push changes only tests" in output
+
+
+@pytest.mark.parametrize("name", ["records/timing/collect.py", "records/timing/old/20261224T000000Z-0.jsonl", "docs/records/timing/20261224T000000Z-0.jsonl"])
+def test_push_refuses_a_failing_test_with_a_file_that_is_not_a_published_timing_record(tmp_path: Path, name: str) -> None:
+    published(tmp_path, {"justfile": TEST_FILE_RECIPE})
+    commit(tmp_path, {"tests/test_bug.py": "raise SystemExit('the defect')\n", name: "VALUE = 1\n"})
+    status, output = gate(tmp_path, LOCAL_PUSH)
+    assert status == 1, output
+    assert "the defect" in output
+    assert "This push changes only tests" not in output
+
+
+def test_the_gate_names_the_directory_that_timing_publishes_into() -> None:
+    assert Path(RECORDS) == PUBLISHED
 
 
 def test_push_refuses_a_test_that_does_not_finish_and_names_the_test_that_it_did_not_start(tmp_path: Path) -> None:
@@ -149,6 +189,25 @@ def test_push_refuses_a_test_that_does_not_finish_and_names_the_test_that_it_did
     assert result.returncode == 1, output
     assert "No result: tests/test_slow.py" in output
     assert "Not run: tests/test_unreached.py: the time of this push's tests ended" in output
+    assert "1 check(s) without a result" in output
+
+
+@pytest.mark.parametrize(("recipe", "status"), [
+    (NAMED_CASE_RECIPE, 5),
+    ("test-file file:\n    @exit 75\n", 75),
+    ("test-file file:\n    @absent-interpreter {{file}}\n", 127),
+])
+def test_push_refuses_a_change_whose_test_did_not_run(tmp_path: Path, recipe: str, status: int) -> None:
+    published(tmp_path, {
+        "justfile": recipe,
+        "pytest.ini": '[pytest]\nmarkers = lake: needs Lake\naddopts = -m "not lake"\n',
+        "shapes.py": "def area(a, b):\n    return a * b\n",
+        "tests/test_shapes.py": "import pytest\n\npytestmark = pytest.mark.lake\n\n\ndef test_command():\n    assert 1\n",
+    })
+    commit(tmp_path, {"shapes.py": "def area(a, b):\n    return a + b\n"})
+    refused, output = gate(tmp_path, LOCAL_PUSH)
+    assert refused == 1, output
+    assert f"No result: tests/test_shapes.py: exit {status}" in output
     assert "1 check(s) without a result" in output
 
 
@@ -218,6 +277,7 @@ def test_push_runs_only_the_changed_cases_of_a_test_file(tmp_path: Path) -> None
         {"a server answers": "const port = 4;", "a server that stops closes": "`closes`,"},
     ),
     ("@fixture\ndef store():\n    return 1\n\nclass TestStore:\n    def test_opens(self, store):\n        assert store\n", {"TestStore::test_opens": "@fixture"}),
+    ("import unittest\n\n\nclass StoreTest(unittest.TestCase):\n    def test_opens(self):\n        self.assertTrue(1)\n", {"StoreTest::test_opens": "self.assertTrue(1)"}),
 ])
 def test_a_case_has_its_native_name_and_the_lines_that_it_reaches(source: str, cases: dict[str, str]) -> None:
     read = Contents.read("a.test.ts" if "const" in source else "test_a.py", source)
@@ -236,3 +296,15 @@ def test_push_runs_a_moved_or_repeated_test_line_once(tmp_path: Path) -> None:
     assert "Test passed: tests/test_all.py" in output
     assert "Test passed: tests/test_part_0.py" in output
     assert output.count("Not run: tests/test_part_") == 3, output
+
+
+def test_a_helper_method_of_a_test_class_belongs_to_the_cases_that_call_it() -> None:
+    source = (
+        "import unittest\n\n\nclass StoreTest(unittest.TestCase):\n"
+        "    def opened(self):\n        return len('helper line')\n\n"
+        "    def test_opens(self):\n        self.opened()\n\n"
+        "    def test_other(self):\n        assert True\n"
+    )
+    read = Contents.read("test_a.py", source)
+    assert "return len('helper line')" in read.lines["StoreTest::test_opens"]
+    assert "return len('helper line')" not in read.lines["StoreTest::test_other"]

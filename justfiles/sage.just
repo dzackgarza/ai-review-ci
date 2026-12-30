@@ -820,11 +820,7 @@ _sage-file-length:
 	set -euo pipefail
 	echo "============================="
 	echo "=== Running: repository file length ==="
-	linecheck_root="${XDG_CACHE_HOME:-$HOME/.cache}/ai-review-ci/linecheck-1.2.1"
-	linecheck_bin="$linecheck_root/bin/linecheck"
-	if [ ! -x "$linecheck_bin" ]; then
-		cargo install --locked --version 1.2.1 --root "$linecheck_root" linecheck
-	fi
+	linecheck_bin="$({{artifacts}}/scripts/linecheck-bin.sh)"
 	exclude_dirs_output="$(uv run {{artifacts}}/scripts/read_qc_excludes.py {{configs}}/qc-excludes.toml)"
 	exclude_dirs=()
 	if [ -n "$exclude_dirs_output" ]; then

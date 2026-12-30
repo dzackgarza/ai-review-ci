@@ -1,0 +1,263 @@
+{
+  "schema_version": "speckit.plan.v1",
+  "feature": "004-doctor-fleet-reports",
+  "title": "Tasks for doctor reports for a fleet view of QC compliance",
+  "issue": "dzackgarza/ai-review-ci#576",
+  "workflow": "owner-sdd",
+  "requirements": [
+    {
+      "id": "FR-001",
+      "statement": "Requirement FR-001 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-001"
+    },
+    {
+      "id": "FR-006",
+      "statement": "Requirement FR-006 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-006"
+    },
+    {
+      "id": "FR-002",
+      "statement": "Requirement FR-002 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-002"
+    },
+    {
+      "id": "FR-005",
+      "statement": "Requirement FR-005 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-005"
+    },
+    {
+      "id": "FR-003",
+      "statement": "Requirement FR-003 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-003"
+    },
+    {
+      "id": "FR-004",
+      "statement": "Requirement FR-004 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-004"
+    },
+    {
+      "id": "FR-007",
+      "statement": "Requirement FR-007 (see spec.md)",
+      "acceptance": "Verified by tasks referencing FR-007"
+    }
+  ],
+  "milestones": [
+    {
+      "id": "v1.0",
+      "title": "Tasks for doctor reports for a fleet view of QC compliance",
+      "deliverable": "Tasks for doctor reports for a fleet view of QC compliance",
+      "inspect": "see plan.md",
+      "acceptance_cmd": "just test",
+      "budget_hours": 5
+    }
+  ],
+  "units": [
+    {
+      "id": "U01",
+      "milestone_id": "v1.0",
+      "paths": [
+        "justfile",
+        "src/ai_review_ci/doctor.py",
+        "tests/test_doctor.py",
+        "README.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T001",
+        "T002"
+      ]
+    },
+    {
+      "id": "U02",
+      "milestone_id": "v1.0",
+      "paths": [
+        "src/ai_review_ci/doctor.py",
+        "tests/test_doctor.py",
+        "tests/test_install.py",
+        "tests/test_rust_sweep.py",
+        "schemas/doctor-report.schema.json",
+        "README.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T003",
+        "T004"
+      ]
+    },
+    {
+      "id": "U03",
+      "milestone_id": "v1.0",
+      "paths": [
+        "src/ai_review_ci/doctor.py",
+        "tests/test_doctor.py",
+        "schemas/doctor-report.schema.json",
+        "schemas/examples/doctor-report-current-python.json",
+        "README.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T005",
+        "T006"
+      ]
+    },
+    {
+      "id": "U04",
+      "milestone_id": "v1.0",
+      "paths": [
+        "src/ai_review_ci/doctor.py",
+        "tests/test_doctor.py"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T007",
+        "T008"
+      ]
+    },
+    {
+      "id": "U05",
+      "milestone_id": "v1.0",
+      "paths": [
+        "src/ai_review_ci/gates.py",
+        "tests/test_doctor.py",
+        "README.md"
+      ],
+      "budget_hours": 1,
+      "agent_class": "standard",
+      "task_ids": [
+        "T009",
+        "T010"
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T001",
+      "description": "Add the private recipe _prepare-test with a [doc] attribute (uv sync --locked --project {{repo}}) to justfile. Test author: in tests/test_doctor.py add the parametrized public-recipe case of plan.md Unit 1 (build; [private] build; test-node node; _helper with a [doc] attribute) and the case with a justfile that Just cannot parse",
+      "prerequisites": [],
+      "requirements": [
+        "FR-001"
+      ],
+      "acceptance": "just test-file tests/test_doctor.py fails in the new cases that assert a new finding or state, because the doctor has no public-recipe rule",
+      "expected_evidence": "focused run log"
+    },
+    {
+      "id": "T002",
+      "description": "Public-recipe rule of plan.md Unit 1 in src/ai_review_ci/doctor.py (just --dump --dump-format json, private field, empty parameters; one finding with Just's message when Just cannot parse the justfile); the fixture changes of the three tests that plan.md Unit 1 names; one README.md sentence",
+      "prerequisites": [
+        "T001"
+      ],
+      "requirements": [
+        "FR-001",
+        "FR-006"
+      ],
+      "acceptance": "just test-file tests/test_doctor.py passes with the T001 cases unchanged, apart from failures that occur in the same way at the unit's base revision; the six scaffold targets still have no findings",
+      "expected_evidence": "focused run log"
+    },
+    {
+      "id": "T003",
+      "description": "Test author: in tests/test_doctor.py the three hook cases of plan.md Unit 2 (empty hooks directory: two errors; own pre-commit and a pre-push link to ROOT/repo-hooks/pre-push: one error with the resolved path; links to both shared hooks: no hooks finding)",
+      "prerequisites": [
+        "T002"
+      ],
+      "requirements": [
+        "FR-002"
+      ],
+      "acceptance": "just test-file tests/test_doctor.py fails in the new cases that assert a new finding or state, because the doctor has no hooks surface",
+      "expected_evidence": "focused run log"
+    },
+    {
+      "id": "T004",
+      "description": "Hook rule of plan.md Unit 2 in src/ai_review_ci/doctor.py with the surface hooks; core.hooksPath set to ROOT/repo-hooks in create_target (tests/test_doctor.py), _git_repo (tests/test_install.py) and _init_git_repo (tests/test_rust_sweep.py); schemas/doctor-report.schema.json written again from ai-review-ci doctor-schema; one README.md sentence",
+      "prerequisites": [
+        "T003"
+      ],
+      "requirements": [
+        "FR-002",
+        "FR-005",
+        "FR-006"
+      ],
+      "acceptance": "just test-file tests/test_doctor.py, just test-file tests/test_install.py and just test-file tests/test_rust_sweep.py pass, apart from failures that occur in the same way at the unit's base revision",
+      "expected_evidence": "focused run log"
+    },
+    {
+      "id": "T005",
+      "description": "Test author: in tests/test_doctor.py the exempt and not-exempt parametrized cases and the doctor command case of plan.md Unit 3",
+      "prerequisites": [
+        "T004"
+      ],
+      "requirements": [
+        "FR-003",
+        "FR-004"
+      ],
+      "acceptance": "just test-file tests/test_doctor.py fails in the new cases that assert a new finding or state, because the doctor has no exemption",
+      "expected_evidence": "focused run log"
+    },
+    {
+      "id": "T006",
+      "description": "Exemption of plan.md Unit 3 in src/ai_review_ci/doctor.py (state exempt, status current, field exemption, no findings, no label call; text line exempt: PATH (REASON)); schema and golden example written again; README.md names the state exempt and its two cases",
+      "prerequisites": [
+        "T005"
+      ],
+      "requirements": [
+        "FR-003",
+        "FR-004",
+        "FR-005",
+        "FR-006"
+      ],
+      "acceptance": "just test-file tests/test_doctor.py passes with the T005 cases unchanged, apart from failures that occur in the same way at the unit's base revision",
+      "expected_evidence": "focused run log"
+    },
+    {
+      "id": "T007",
+      "description": "Test author (convergence): in tests/test_doctor.py a case whose pre-commit hook is a link to the shared repo-hooks/pre-push, which FR-002 does not accept because the path does not end in repo-hooks/pre-commit",
+      "prerequisites": [
+        "T006"
+      ],
+      "requirements": [
+        "FR-002"
+      ],
+      "acceptance": "just test-file tests/test_doctor.py fails in the new case, because the doctor accepts any file in repo-hooks",
+      "expected_evidence": "focused run log"
+    },
+    {
+      "id": "T008",
+      "description": "Convergence: the hook check in src/ai_review_ci/doctor.py also requires the resolved file name to be the hook name",
+      "prerequisites": [
+        "T007"
+      ],
+      "requirements": [
+        "FR-002"
+      ],
+      "acceptance": "just test-file tests/test_doctor.py passes with the T007 case unchanged, apart from failures that occur in the same way at the unit's base revision",
+      "expected_evidence": "focused run log"
+    },
+    {
+      "id": "T009",
+      "description": "Test author (contribution audit 1, H1 and H2): in tests/test_doctor.py a case for test-commit and for test-push that delegates to the central test-ci recipe and expects a justfile_delegation finding for that recipe; delete the assertion on Just's message text in the parse-error case",
+      "prerequisites": [
+        "T008"
+      ],
+      "requirements": [
+        "FR-007"
+      ],
+      "acceptance": "just test-file tests/test_doctor.py fails in the new cases, because the doctor accepts a delegation to another tier",
+      "expected_evidence": "focused run log"
+    },
+    {
+      "id": "T010",
+      "description": "delegates_to_global_qc in src/ai_review_ci/gates.py requires, for test-commit and test-push, that each ai-review-ci/justfiles delegation line names the recipe of its own tier; README.md doctor section states it and names the two exempt kinds as two of the cases that the hooks do not gate (audit 1, D-a)",
+      "prerequisites": [
+        "T009"
+      ],
+      "requirements": [
+        "FR-007"
+      ],
+      "acceptance": "just test-file tests/test_doctor.py passes with the T009 cases unchanged, apart from failures that occur in the same way at the unit's base revision",
+      "expected_evidence": "focused run log"
+    }
+  ]
+}

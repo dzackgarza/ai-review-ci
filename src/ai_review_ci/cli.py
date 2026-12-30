@@ -18,6 +18,9 @@ Subcommands:
 - doctor-ci       — validate repository-owned doctor checks for CI
 - doctor-preflight — validate local justfile/profile health before code QC
 - doctor-schema    — dump the JSON Schema for the doctor payload
+- graphify-setup   — install Graphify if needed and index the caller
+- graphify-refresh — update the caller's local graph from disk
+- graphify-check   — require a readable, nonempty local graph
 - rust-sweep       — prune stale Cargo build units and cap target disk usage
 - repo-sweep       — remove stale scratch, cache and build output that Git ignores
 - check-rust-build-cleanup — fail if Rust build recipes omit central cleanup
@@ -28,6 +31,7 @@ from cyclopts import App
 
 from ai_review_ci.doctor import check_justfile, doctor, doctor_ci, doctor_preflight, doctor_schema, version_command
 from ai_review_ci.gates import check_profile, check_staged_bypass
+from ai_review_ci.graphify import graphify_check, graphify_refresh, graphify_setup
 from ai_review_ci.install import install
 from ai_review_ci.issue_close_audit_gh import audit_closures
 from ai_review_ci.labels import install_labels
@@ -52,6 +56,9 @@ app.command(doctor)
 app.command(doctor_ci, name="doctor-ci")
 app.command(doctor_preflight, name="doctor-preflight")
 app.command(doctor_schema)
+app.command(graphify_setup)
+app.command(graphify_refresh)
+app.command(graphify_check)
 app.command(check_profile)
 app.command(check_staged_bypass)
 app.command(check_justfile)

@@ -35,6 +35,24 @@ _rust-cargo-manifests:
 	done
 	find . -name 'Cargo.toml' "${exclude_args[@]}" | sort
 
+# The manifests that a cargo command needs to reach each package once with
+# `--workspace`: one for each workspace, and one for each package outside any. A
+# command run on every manifest compiles and tests each member of a virtual
+# workspace twice, once from the root and once from its own directory.
+_rust-workspace-manifests:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	cargo_manifests_output="$(just --justfile {{justfile()}} -d . _rust-cargo-manifests)"
+	if [ -z "$cargo_manifests_output" ]; then
+		exit 0
+	fi
+	mapfile -t cargo_manifests <<<"$cargo_manifests_output"
+	workspace_manifests=()
+	for manifest in "${cargo_manifests[@]}"; do
+		workspace_manifests+=("$(cargo locate-project --workspace --message-format plain --manifest-path "$manifest")")
+	done
+	printf '%s\n' "${workspace_manifests[@]}" | sort -u
+
 _check-rust-project:
 	#!/usr/bin/env bash
 	set -euo pipefail
@@ -150,7 +168,7 @@ _clippy:
 		"{{artifacts}}/scripts/emit-triage-directive.sh"
 		exit 1
 	fi
-	cargo_manifests_output="$(just --justfile {{justfile()}} -d . _rust-cargo-manifests)"
+	cargo_manifests_output="$(just --justfile {{justfile()}} -d . _rust-workspace-manifests)"
 	cargo_manifests=()
 	if [ -n "$cargo_manifests_output" ]; then
 		mapfile -t cargo_manifests <<<"$cargo_manifests_output"
@@ -161,7 +179,7 @@ _clippy:
 		exit 1
 	fi
 	for manifest in "${cargo_manifests[@]}"; do
-		cargo clippy --manifest-path "$manifest" --all-targets --all-features -- -D warnings
+		cargo clippy --manifest-path "$manifest" --workspace --all-targets --all-features -- -D warnings
 	done
 
 _rustfmt:
@@ -202,7 +220,7 @@ _cargo-test:
 	echo "============================="
 	echo "=== Running: cargo test ==="
 	echo "# Runs Rust unit and integration tests"
-	cargo_manifests_output="$(just --justfile {{justfile()}} -d . _rust-cargo-manifests)"
+	cargo_manifests_output="$(just --justfile {{justfile()}} -d . _rust-workspace-manifests)"
 	cargo_manifests=()
 	if [ -n "$cargo_manifests_output" ]; then
 		mapfile -t cargo_manifests <<<"$cargo_manifests_output"
@@ -213,7 +231,7 @@ _cargo-test:
 		exit 1
 	fi
 	for manifest in "${cargo_manifests[@]}"; do
-		cargo test --manifest-path "$manifest" --all-features
+		cargo test --manifest-path "$manifest" --workspace --all-features
 	done
 
 _codeql:
