@@ -123,16 +123,6 @@ def test_update_links_the_pandoc_data_directory_of_the_caller_into_the_container
     assert link.readlink() == sage.home / ".pandoc"
 
 
-def test_update_gives_the_container_the_ssh_directory_of_the_caller(tmp_path: Path) -> None:
-    sage = SageHome(tmp_path, {})
-    (sage.home / ".ssh").mkdir()
-
-    result = sage.update()
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    launch = next(call for call in sage_runtime.calls(sage.state) if call[0] == "run" and "-d" in call)
-    assert f"{sage.home / '.ssh'}:/root/.ssh" in launch
-
 
 def test_update_runs_the_release_resolver_on_the_interpreter_that_it_declares(tmp_path: Path) -> None:
     sage = SageHome(tmp_path, {})

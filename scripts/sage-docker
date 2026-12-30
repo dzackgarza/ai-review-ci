@@ -130,9 +130,6 @@ if [[ "$mode" == sage-docker-update ]]; then
         --env "JULIA_DEPOT_PATH=$julia_depot" --env PYTHONNOUSERSITE=1
         -v "$host_home:$host_home" -v /tmp:/tmp -v "$repos:/repos" -v "$depot:/julia"
         -v "$metadata/environments:/julia/environments" -v "$metadata/julia_env:$bridge")
-    if [[ -d "$host_home/.ssh" ]]; then
-        run_options+=(-v "$host_home/.ssh:/root/.ssh")
-    fi
     mounts=()
     for entry in "$metadata"/lean/*/{lakefile.*,lake-manifest.json,lean-toolchain,.lake/packages}; do
         relative=${entry#"$metadata/lean/"}

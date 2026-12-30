@@ -8,6 +8,11 @@ writable project directories. The [current mounts](#set-up-another-host) keep
 edits on the host. Cross-machine handoff and the direct GHCR trial have
 [separate acceptance checks](specs/003-sage-cloud/tasks.md#cross-machine-acceptance).
 
+Nothing works inside the container. It is an environment that the host uses, so that every system gets the same
+compiled tools. Agents, shells, editors, Git, SSH and the workflow run on the host. A host command calls a launcher,
+the launcher runs one tool in the container on the mounted project directories, and the result returns to the host.
+The container holds no SSH keys and no credentials of the host. Run on the host each step that needs Git or a login.
+
 | Requirement | Acceptance |
 | --- | --- |
 | Sage fork | Editable `/sage` checkout, compiled with its Meson build, running through its own Python environment |
@@ -69,7 +74,6 @@ The launcher binds these host directories. A bind mount hides the image contents
 | `~/Dropbox/repos/sage` | Editable source directories under `/sage`. The image supplies `.venv`, `builddir` and the build records. |
 | `~/Dropbox/repos` | `/repos` |
 | `~/.local/share/sage-julia` | Writable depot `/julia`, ahead of `/opt/julia-depot` |
-| `~/.ssh` | `/root/.ssh`. Under rootless Docker, `ssh` and Git over SSH use the keys, aliases and known hosts of the invoking user. |
 
 The host needs Docker, uv, yq and Git, and free disk space for the complete image (39 GB uncompressed in December 2026). Judge the space after every superseded image store is removed, not beside it. Under rootless Docker the container's root is the invoking user, so the launcher passes no `--user`; under rootful Docker it passes the caller's UID and GID. The container user's Git configuration trusts the image's Mathlib checkout and its dependency directories.
 
