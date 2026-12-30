@@ -103,7 +103,8 @@
             "label_alignment",
             "qc_suppression",
             "hooks",
-            "installation"
+            "installation",
+            "graphify"
           ],
           "title": "Surface",
           "type": "string"

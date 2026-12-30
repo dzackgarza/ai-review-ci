@@ -102,6 +102,17 @@ def test_mounted_release_uses_the_local_image_and_keeps_the_digest(tmp_path: Pat
     assert not any(call[0] in {"run", "pull", "rmi"} for call in sage_runtime.calls(sage.state)[len(calls):])
 
 
+def test_update_clones_the_checkouts_that_the_image_imports_from(tmp_path: Path) -> None:
+    sage = SageHome(tmp_path, {})
+    repos = sage.tree.parent
+    (sage.state / "checkouts.txt").write_text(f"sage {tmp_path / 'missing'}\nvinal {tmp_path / 'origin'}\n")
+
+    result = sage.update()
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert git("rev-parse", "HEAD", cwd=repos / "vinal") == sage.revisions[1]
+
+
 def test_update_links_the_pandoc_data_directory_of_the_caller_into_the_container_home(tmp_path: Path) -> None:
     sage = SageHome(tmp_path, {})
 
@@ -110,6 +121,17 @@ def test_update_links_the_pandoc_data_directory_of_the_caller_into_the_container
     assert result.returncode == 0, result.stdout + result.stderr
     link = sage.home / ".local" / "state" / "sage" / "home" / ".pandoc"
     assert link.readlink() == sage.home / ".pandoc"
+
+
+def test_update_gives_the_container_the_ssh_directory_of_the_caller(tmp_path: Path) -> None:
+    sage = SageHome(tmp_path, {})
+    (sage.home / ".ssh").mkdir()
+
+    result = sage.update()
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    launch = next(call for call in sage_runtime.calls(sage.state) if call[0] == "run" and "-d" in call)
+    assert f"{sage.home / '.ssh'}:/root/.ssh" in launch
 
 
 def test_update_runs_the_release_resolver_on_the_interpreter_that_it_declares(tmp_path: Path) -> None:

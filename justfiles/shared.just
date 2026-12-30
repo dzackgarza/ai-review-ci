@@ -2,6 +2,9 @@ infra := justfile_directory() / ".."
 configs := infra / "tool-configs"
 artifacts := infra / "tool-artifacts"
 
+import "agent-temps.just"
+import "graphify.just"
+
 [private]
 _local-check mode:
 	@python3 {{infra}}/scripts/local-check.py {{mode}}

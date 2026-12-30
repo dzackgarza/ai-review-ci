@@ -4,7 +4,8 @@ Lake builds the changed files and the files that import them, so a changed decla
 breaks an importer is found. The commit gate takes the direct importers and the push gate all
 importers. Lean's own linters run in that build with the options of the project. When the
 candidate has findings, Lake builds the same files at the base, and only the findings that
-the base does not have count.
+the base does not have count. After a finished build, the linters of Batteries for finished
+declarations run on the changed library modules that compiled, with the same comparison.
 
 The worktree is built in place while its Lean files equal the candidate, so finished modules
 stay for the next run. Otherwise a snapshot of the candidate is built from the same outputs.
@@ -21,13 +22,13 @@ import tempfile
 import time
 import tomllib
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
-from ai_review_ci.local_feedback import Finding, NoResult, excluded, run, supports_tests
+from ai_review_ci.local_feedback import Finding, NoResult, ended, excluded, run, supports_tests
 
 CONFIGURATION = ("lakefile.lean", "lakefile.toml", "lean-toolchain", "lake-manifest.json")
 SOURCES = ("*.lean", "*lakefile.toml", "*lean-toolchain", "*lake-manifest.json")
@@ -45,6 +46,13 @@ REQUIRE = re.compile(r"^\s*(?:require\s|\[\[require\]\])", re.MULTILINE)
 PACKAGE = re.compile(r"^\s*package\s+(«[^»]+»|[\w.-]+)", re.MULTILINE)
 WAITING = "waiting for the machine-wide QC lock"
 ACQUIRED = re.compile(r"^# acquired the machine-wide QC lock after (\d+)s", re.MULTILINE)
+DECLARATION_LINTERS = ("simpNF", "simpComm", "checkType", "synTaut", "unusedHavesSuffices", "impossibleInstance", "nonClassInstance")
+DECLARATION_CODE = "linter.declaration."
+LINTER_REPORT = re.compile(r"^(?:\S.*?: error: )?/- The `(\w+)` linter reports:")
+LINTED_MODULE = re.compile(r"^-- (\S+)$")
+LINTED_DECLARATION = re.compile(r"^#check (.+?) /- (.*)$")
+PLAIN_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_'!?]*")
+QUOTES = {171: None, 187: None}
 
 
 class Unavailable(Exception):
@@ -59,11 +67,15 @@ class Build:
     finished: bool = True
     waited: bool = False
     queued: int = 0
+    linted: int = 0
+    lint_finished: bool = True
+    lint_seconds: float = 0.0
 
 
-def git(root: Path, *arguments: str, index: Path | None = None) -> str:
+def git(root: Path, *arguments: str, index: Path | None = None, stdin: str | None = None) -> str:
     environment = {**os.environ, "GIT_INDEX_FILE": str(index)} if index else None
-    return os.fsdecode(subprocess.run(["git", *arguments], cwd=root, env=environment, stdout=subprocess.PIPE, check=True).stdout)
+    given = None if stdin is None else os.fsencode(stdin)
+    return os.fsdecode(subprocess.run(["git", *arguments], cwd=root, env=environment, input=given, stdout=subprocess.PIPE, check=True).stdout)
 
 
 def names(output: str) -> list[str]:
@@ -100,7 +112,7 @@ def import_graph(root: Path, version: str) -> dict[str, set[str]]:
     for line in listed.splitlines():
         path, _, statement = line.partition("\0")
         for module in IMPORT.findall(statement):
-            importers.setdefault(module.translate({171: None, 187: None}).replace(".", "/") + ".lean", set()).add(path.removeprefix(f"{version}:"))
+            importers.setdefault(module.translate(QUOTES).replace(".", "/") + ".lean", set()).add(path.removeprefix(f"{version}:"))
     return importers
 
 
@@ -142,8 +154,7 @@ def importing(paths: list[str], graph: dict[str, set[str]], transitive: bool, tr
 def excluded_directory(path: str) -> str:
     """The first directory of the path that the shared exclusions name."""
     parents = PurePosixPath(path).parents
-    found = (directory.as_posix() for directory in reversed(parents) if directory.parts and excluded(f"{directory.as_posix()}/_"))
-    return next(found, PurePosixPath(path).parent.as_posix())
+    return next(directory.as_posix() for directory in reversed(parents) if directory.parts and excluded(f"{directory.as_posix()}/_"))
 
 
 def unseen(provider: str | None, user: str | None, tree: Path) -> str:
@@ -161,16 +172,15 @@ def unseen(provider: str | None, user: str | None, tree: Path) -> str:
             return ""
         return f"{user} does not depend on the package of the changed module"
     entries = packages_directory(package)[1]
-    for entry in entries:
-        if entry.get("type") == "path" and same_directory(user, entry.get("dir", ""), provider):
-            return ""
+    if any(entry["type"] == "path" and same_directory(user, entry["dir"], provider) for entry in entries):
+        return ""
     name = comparable(package_name(tree / provider))
-    entry = next((entry for entry in entries if comparable(entry.get("name", "")) == name), None)
-    if entry is None:
-        return f"{user} does not depend on the package of the changed module"
-    if entry.get("type") == "git":
-        return f"{user} takes {entry['name']} from git at {entry.get('rev', '')[:12]}"
-    return f"{user} takes {entry['name']} from {entry.get('dir', '')}"
+    for entry in entries:
+        if comparable(entry["name"]) == name:
+            if entry["type"] == "git":
+                return f"{user} takes {entry['name']} from git at {entry['rev'][:12]}"
+            return f"{user} takes {entry['name']} from {entry['dir']}"
+    return f"{user} does not depend on the package of the changed module"
 
 
 def same_directory(user: str, relative: str, provider: str) -> bool:
@@ -188,13 +198,14 @@ def requires(package: Path) -> bool:
 def package_name(package: Path) -> str:
     """The name of a Lake package, from its manifest or else from its Lake file."""
     manifest = package / "lake-manifest.json"
-    if manifest.is_file() and (name := json.loads(manifest.read_text()).get("name")):
-        return name
+    if manifest.is_file():
+        return str(json.loads(manifest.read_text())["name"])
     if (package / "lakefile.toml").is_file():
-        return str(tomllib.loads((package / "lakefile.toml").read_text()).get("name", ""))
-    if (package / "lakefile.lean").is_file() and (match := PACKAGE.search((package / "lakefile.lean").read_text())):
-        return match[1]
-    return ""
+        return str(tomllib.loads((package / "lakefile.toml").read_text())["name"])
+    match = PACKAGE.search((package / "lakefile.lean").read_text())
+    if match is None:
+        raise Unavailable(f"{package / 'lakefile.lean'} declares no package")
+    return match[1]
 
 
 def package_of(path: str, tree: Path) -> str | None:
@@ -265,14 +276,40 @@ def pinned_toolchain(package: Path) -> str:
         return str(programs)
     found = shutil.which("lake")
     elan = shutil.which("elan")
-    if elan:
-        beside = Path(elan).with_name("lake")
-        found = str(beside) if beside.exists() and beside.resolve() == Path(elan).resolve() else None
-    if found:
-        version = subprocess.run([found, "--version"], capture_output=True, text=True, check=False, cwd=package).stdout
+    if found and not (elan and Path(found).samefile(elan)):
+        version = subprocess.run([found, "--version"], capture_output=True, text=True, check=False, cwd=package, timeout=5).stdout
         if f"Lean version {toolchain.rpartition(':')[2].removeprefix('v')})" in version:
             return str(Path(found).parent)
     raise Unavailable(f"the pinned Lean toolchain is not installed; install it with: elan toolchain install {toolchain}")
+
+
+def focused_command(root: Path, source: Path) -> tuple[Path, list[str]]:
+    """Resolve Elan offline and ask Lake to refuse imports that need a build."""
+    package = package_of(source.relative_to(root).as_posix(), root)
+    directory = root / package if package is not None else source.parent
+    pinned = pinned_toolchain(directory)
+    programs = Path(pinned)
+    elan, lean_path = shutil.which("elan"), shutil.which("lean")
+    if not pinned and elan and lean_path and Path(lean_path).samefile(elan):
+        state = subprocess.check_output([elan, "dump-state", "--no-net"], cwd=directory, text=True, timeout=5)
+        toolchains = json.loads(state)["toolchains"]
+        active = (toolchains["resolved_active"] or {}).get("cached")
+        installed = {item["resolved_name"]: item["path"] for item in toolchains["installed"]}
+        if active not in installed:
+            raise Unavailable("Elan has no installed toolchain for this file")
+        programs = Path(installed[active]) / "bin"
+    if source.name == "lakefile.lean":
+        lean = str(programs / "lean")
+        libraries = subprocess.check_output([lean, "--print-libdir"], cwd=directory, text=True, timeout=5).strip()
+        suffix = "dylib" if sys.platform == "darwin" else "so"
+        plugin = Path(libraries) / f"libLake_shared.{suffix}"
+        return directory, [lean, f"--plugin={plugin}", str(source)]
+    if package is None:
+        return directory, [str(programs / "lean"), str(source)]
+    require_dependencies(root, package)
+    if not (directory / "lake-manifest.json").is_file():
+        raise Unavailable(f"{directory} has no prepared Lake manifest")
+    return directory, [str(programs / "lake"), "--no-build", "--no-cache", "lean", str(source)]
 
 
 def lake(arguments: list[str], package: Path, deadline: float) -> tuple[int, str]:
@@ -328,8 +365,83 @@ def follows_from(item: Finding, broken: list[str]) -> bool:
     return any(f"/{path}".endswith(f"/{source}") for path in broken)
 
 
-def compile_files(paths: list[str], tree: Path, package: str, deadline: float, *, everything: bool = False) -> Build:
-    """Build library modules together and elaborate the other files one by one."""
+def module_name(file: str) -> str:
+    """The module of a source file of a Lake package; a part that is no plain identifier is quoted."""
+    parts = PurePosixPath(file).with_suffix("").parts
+    return ".".join(part if PLAIN_NAME.fullmatch(part) else f"«{part}»" for part in parts)
+
+
+def declarations_source(files: list[str]) -> str:
+    """A Lean file that imports the modules and runs the declaration linters on each of them."""
+    modules = [module_name(file) for file in files]
+    imports = [f"import {module}" for module in modules]
+    commands = [f"#lint- only {' '.join(DECLARATION_LINTERS)} in {module}" for module in modules]
+    return "\n".join(["import Batteries.Linter", *imports, *commands]) + "\n"
+
+
+def read_declarations(status: int, output: str, modules: dict[str, str]) -> list[Finding]:
+    """The findings of `#lint` in the given modules, by the path of each module, each one once.
+
+    A report is a comment that names the linter, then `-- <module>` and one
+    `#check <declaration> /- <message> -/` for each finding of that module.
+    """
+    found: list[Finding] = []
+    reports = 0
+    linter = module = ""
+    heading = False
+    entry: tuple[str, list[str]] | None = None
+    for line in output.splitlines():
+        if entry is None and (report := LINTER_REPORT.match(line)):
+            reports += 1
+            linter, module, heading = report[1], "", not line.rstrip().endswith("-/")
+        elif heading:
+            heading = not line.rstrip().endswith("-/")
+        elif entry is not None:
+            entry[1].append(line)
+        elif named := LINTED_MODULE.match(line):
+            module = named[1].translate(QUOTES)
+        elif linter and (start := LINTED_DECLARATION.match(line)):
+            entry = (start[1], [start[2]])
+        if entry is not None and entry[1][-1].rstrip().endswith("-/"):
+            message = "\n".join(entry[1]).rstrip().removesuffix("-/").strip()
+            if module in modules:
+                found.append(Finding(modules[module], 0, DECLARATION_CODE + linter, f"{entry[0]}: {message}"))
+            entry = None
+    if status and not reports:
+        raise Unavailable(f"the declaration linters did not run (exit {status}):\n{output.strip()}")
+    return list(dict.fromkeys(found))
+
+
+def lint_declarations(files: list[str], tree: Path, package: str, deadline: float) -> Build:
+    """Run the linters of Batteries for finished declarations on changed library modules of a package.
+
+    The build prints only the linters that run during elaboration; these run through `#lint`.
+    A package that does not lock Batteries has no such linters.
+    """
+    directory = tree / package
+    if not files or not any(entry["name"] == "batteries" for entry in packages_directory(directory)[1]):
+        return Build()
+    started = time.monotonic()
+    modules = {module_name(file).translate(QUOTES): (PurePosixPath(package) / file).as_posix() for file in files}
+    with tempfile.TemporaryDirectory(prefix="declarations-") as scratch:
+        source = Path(scratch) / "declarations.lean"
+        source.write_text(declarations_source(files))
+        try:
+            status, output = lake(["env", "lean", str(source)], directory, deadline)
+        except NoResult:
+            return Build(linted=len(files), lint_finished=False, lint_seconds=time.monotonic() - started)
+    findings = read_declarations(status, output, modules)
+    return Build(findings, queued=sum(map(int, ACQUIRED.findall(output))), linted=len(files), lint_seconds=time.monotonic() - started)
+
+
+def compile_files(
+    paths: list[str], tree: Path, package: str, deadline: float, *, everything: bool = False, declarations: Iterable[str] = (), graph: dict[str, set[str]] | None = None
+) -> Build:
+    """Build library modules together and elaborate the other files one by one, then lint the declarations of the given modules.
+
+    A module that has an error, or that imports a file with one, has no compiled form to lint;
+    `graph` names the importers of each file.
+    """
     build = Build()
     directory = tree / package
     files = [PurePosixPath(path).relative_to(package).as_posix() for path in paths]
@@ -374,6 +486,14 @@ def compile_files(paths: list[str], tree: Path, package: str, deadline: float, *
     for file in single:
         if build.finished:
             judge(*attempt(["lean", file]))
+    if build.finished:
+        broken = [item.path for item in build.findings if item.code == "error"]
+        uncompiled = {*broken, *importing(broken, graph or {}, True, tree).checked}
+        changed = {PurePosixPath(path).relative_to(package).as_posix() for path in declarations if path not in uncompiled}
+        lint = lint_declarations([file for file in modules if file in changed], tree, package, deadline)
+        build.findings.extend(lint.findings)
+        build.queued += lint.queued
+        build.linted, build.lint_finished, build.lint_seconds = lint.linted, lint.lint_finished, lint.lint_seconds
     build.findings = list(dict.fromkeys(build.findings))
     return build
 
@@ -398,7 +518,9 @@ def snapshot(root: Path, version: str) -> Iterator[Path]:
     """The files of one version with links to the build outputs of the worktree.
 
     Lake replaces every output that it rebuilds except traces and setup files, which it
-    rewrites in place, so the snapshot has its own copies of those.
+    rewrites in place, so the snapshot has its own copies of those. The files that a sparse
+    worktree leaves out stay out of the snapshot too, because their place on the disk is
+    what the owner of the worktree saved.
     """
     store = Path(os.path.normpath(root / git(root, "rev-parse", "--git-path", "ai-review-ci").strip()))
     store.mkdir(parents=True, exist_ok=True)
@@ -409,7 +531,9 @@ def snapshot(root: Path, version: str) -> Iterator[Path]:
         if version != "index":
             index = tree.with_name("index")
             git(root, "read-tree", version, index=index)
-        git(root, "checkout-index", "--all", f"--prefix={tree}/", index=index)
+        skipped = {line[2:] for line in names(git(root, "ls-files", "-t", "-z")) if line.startswith("S ")}
+        wanted = [path for path in names(git(root, "ls-files", "-z", index=index)) if path not in skipped]
+        git(root, "checkout-index", "-z", "--stdin", f"--prefix={tree}/", index=index, stdin="".join(f"{path}\0" for path in wanted))
         for configuration in [*tree.glob("**/lakefile.lean"), *tree.glob("**/lakefile.toml")]:
             target = configuration.parent
             source = root / target.relative_to(tree)
@@ -458,7 +582,7 @@ def introduced(findings: list[Finding], known: list[Finding], renamed: dict[str,
     return fresh
 
 
-def compare(findings: list[Finding], root: Path, base: str | None, changed: dict[str, str | None], deadline: float) -> tuple[list[Finding], str]:
+def compare(findings: list[Finding], root: Path, version: str, base: str | None, changed: dict[str, str | None], deadline: float) -> tuple[list[Finding], str]:
     """The introduced findings, or all of them with the reason why the base gave no comparison."""
     new = {path for path, old in changed.items() if old is None}
     candidates = [item for item in findings if item.path not in new]
@@ -470,20 +594,45 @@ def compare(findings: list[Finding], root: Path, base: str | None, changed: dict
         return findings, "the change edits the Lake configuration"
     renamed = {path: old for path, old in changed.items() if old}
     known = []
+    stale: dict[str, set[str]] = {}
+    graph = import_graph(root, base)
     try:
         with snapshot(root, base) as tree:
             grouped: dict[str, list[str]] = {}
             for path in dict.fromkeys(renamed.get(item.path, item.path) for item in candidates):
                 if (tree / path).is_file() and (package := package_of(path, tree)) is not None:
                     grouped.setdefault(package, []).append(path)
+            linted = {renamed.get(item.path, item.path) for item in candidates if item.code.startswith(DECLARATION_CODE)}
             for package, paths in grouped.items():
-                build = compile_files(paths, tree, package, deadline)
-                if not build.finished:
+                build = compile_files(paths, tree, package, deadline, declarations=linted.intersection(paths), graph=graph)
+                if not (build.finished and build.lint_finished):
                     return findings, "the time budget ended before the base was built"
                 known.extend(build.findings)
+            broken = sorted({item.path for item in known if item.code == "error"})
+            if broken:
+                users = importing(broken, import_graph(root, base), True, tree).checked
+                stale = {path: set((tree / path).read_text(errors="replace").splitlines()) for path in [*broken, *users] if (tree / path).is_file()}
     except Unavailable as failure:
         return findings, f"the base did not build: {failure}"
-    return introduced(findings, known, renamed), ""
+    fresh = introduced(findings, known, renamed)
+    older = [item for item in fresh if repeats_base(item, root, version, stale.get(renamed.get(item.path, item.path)))]
+    hidden = [item for item in fresh if item.code == "error" and item.path in stale and item.path not in changed]
+    for items, what in ((older, "warning(s) on unchanged lines of"), (hidden, "error(s) in unchanged")):
+        if items:
+            print(f"Not counted: {len(items)} {what} files that did not compile at the base: {' '.join(sorted({item.path for item in items}))}")
+    return [item for item in fresh if item not in older and item not in hidden], ""
+
+
+def repeats_base(item: Finding, root: Path, version: str, old: set[str] | None) -> bool:
+    """Whether a warning stands on a line that the base has too, in a file that did not compile there.
+
+    Lean gives no warnings for a file behind an error, so the comparison alone would charge
+    the change that repairs the error with every older warning of the files behind it.
+    """
+    if old is None or item.code in ("error", "sorry") or not item.line:
+        return False
+    lines = git(root, "show", f"{'' if version == 'index' else version}:{item.path}").splitlines()
+    return lines[item.line - 1] in old
 
 
 def examine(
@@ -491,7 +640,8 @@ def examine(
 ) -> tuple[list[Finding], str, int]:
     """Compile the changed Lean files and their importers; return the findings, why they were not compared, and the steps without a result."""
     sources = [path for path in changed if path.endswith(".lean") and PurePosixPath(path).name != "lakefile.lean" and not excluded(path)]
-    users = importing([*sources, *(path for path in removed if path.endswith(".lean"))], import_graph(root, version), transitive, tree)
+    graph = import_graph(root, version)
+    users = importing([*sources, *(path for path in removed if path.endswith(".lean"))], graph, transitive, tree)
     for reason, paths in sorted(users.left_out.items()):
         print(f"Not checked ({reason}): {' '.join(sorted(paths))}")
     for directory, count in sorted(users.excluded.items()):
@@ -511,24 +661,29 @@ def examine(
     for package, paths in grouped.items():
         require_dependencies(tree, package)
         started = time.monotonic()
-        build = compile_files(paths, tree, package, deadline, everything=package in configured)
+        edits = [path for path in paths if path in changed]
+        build = compile_files(paths, tree, package, deadline, everything=package in configured, declarations=edits, graph=graph)
         findings.extend(build.findings)
-        edited = sum(path in changed for path in paths)
         targets = " and the default targets" if package in configured else ""
-        scope = f"{edited} changed and {len(paths) - edited} importing file(s){targets}"
+        scope = f"{len(edits)} changed and {len(paths) - len(edits)} importing file(s){targets}"
         if build.finished:
             queued = f", of which {build.queued} s waiting for another heavy gate" if build.queued else ""
-            print(f"Lean: Lake compiled {scope} in {time.monotonic() - started:.1f} s{queued}")
+            print(f"Lean: Lake compiled {scope} in {time.monotonic() - started - build.lint_seconds:.1f} s{queued}")
+            if not build.lint_finished:
+                unfinished += 1
+                print(f"No result: Lean: the time budget ended before the declaration linters finished on {build.linted} changed module(s) {ended(started)}")
+            elif build.linted:
+                print(f"Lean: declaration linters on {build.linted} changed module(s) in {build.lint_seconds:.1f} s")
         elif build.waited:
             unfinished += 1
-            print(f"No result: Lean: another heavy gate held the machine for the whole time budget; {scope} not compiled")
+            print(f"No result: Lean: another heavy gate held the machine for the whole time budget; {scope} not compiled {ended(started)}")
         else:
             unfinished += 1
             kept = "; compiled modules are kept for the next run" if tree == root else ""
-            print(f"No result: Lean: the time budget ended before Lake compiled {scope}{kept}")
+            print(f"No result: Lean: the time budget ended before Lake compiled {scope}{kept} {ended(started)}")
     if not findings:
         return [], "", unfinished
-    return *compare(findings, root, base, changed, deadline), unfinished
+    return *compare(findings, root, version, base, changed, deadline), unfinished
 
 
 def has_lean(root: Path, version: str, removed: str) -> bool:

@@ -505,13 +505,14 @@ def test_doctor_reports_an_installed_checkout_that_lacks_its_fetched_origin_main
 
     payload = json.loads(result.stdout)
     assert payload["global_status"] == "misconfigured"
-    assert [(finding["severity"], finding["surface"], finding["evidence"]) for finding in payload["findings"]] == [
-        (
-            "error",
-            "installation",
-            f"installed ai-review-ci checkout {installed} does not contain its fetched origin/main: 1 ahead, 2 behind",
-        )
-    ]
+    assert result.returncode == 1
+    installation, graphify = payload["findings"]
+    assert (installation["severity"], installation["surface"], installation["evidence"]) == (
+        "error",
+        "installation",
+        f"installed ai-review-ci checkout {installed} does not contain its fetched origin/main: 1 ahead, 2 behind",
+    )
+    assert (graphify["severity"], graphify["surface"]) == ("warning", "graphify")
 
 
 def stale_installed_checkout(tmp_path: pathlib.Path) -> pathlib.Path:

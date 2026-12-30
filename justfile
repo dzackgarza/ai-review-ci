@@ -5,6 +5,14 @@ repo_hooks_source_dir := repo / "repo-hooks"
 scaffold_source_dir := repo / "src" / "ai_review_ci" / "scaffolds"
 skills_source_dir := repo / "skills"
 
+import "justfiles/agent-temps.just"
+import "justfiles/graphify.just"
+
+[doc("Show available recipes.")]
+[private]
+default:
+    @just --list
+
 [doc("Normalize infrastructure files before parse checks inspect them")]
 _normalize:
     just -f {{repo}}/justfiles/shared.just -d . _format-structured-text
@@ -29,14 +37,20 @@ check: _normalize
     sh -n repo-hooks/lfs-hooks.sh
     sh -n repo-hooks/lfs-post-hook
 
+[doc("Compile the tool of the file-length recipe, whose tests compiled it in two CI jobs of every push.")]
+[private]
+_ci-linecheck:
+    @"{{repo}}/tool-artifacts/scripts/linecheck-bin.sh"
+
 [doc("Check that skill markdown links are checkout-relative and resolvable.")]
 [private]
 check-skill-links:
     uv run tool-artifacts/scripts/check_skill_links.py
 
-[doc("Time the Lean commit and push tiers of this checkout on a copy of a prepared Lake project; record each run and print the push budget.")]
-measure-lean-tiers dir:
-    python3 "{{repo}}/scripts/measure_lean_tiers.py" {{quote(dir)}}
+[doc("Time the Lean commit and push tiers of this checkout on a copy of a prepared Lake project; record each run and print the push budget. It builds the project and takes minutes.")]
+[private]
+measure-lean-tiers dir *options:
+    python3 "{{repo}}/scripts/measure_lean_tiers.py" {{quote(dir)}} {{options}}
 
 [doc("Prepare the Mathlib cache of the timing fixture; Lake reuses a cache that is already there.")]
 [private]
@@ -49,6 +63,19 @@ _accept-005-v1-1a:
     just test-file tests/test_measure_lean_tiers.py
     just test-file tests/test_local_feedback.py
     just measure-lean-tiers tests/fixtures/mathlib-project
+    uv run --no-project --python 3.14 --with pytest==9.1.1 python -m pytest -q -rP tests/test_local_lean_environment.py -m lean_boundary -k "slow_build or held"
+
+[doc("Acceptance of milestone 005 v1.2a: the Lean boundary tests, then the push output of a nested consumer package.")]
+[private]
+_accept-005-v1-2a:
+    uv run --no-project --python 3.14 --with pytest==9.1.1 python -m pytest -q tests/test_local_lean*.py -m lean_boundary
+    uv run --no-project --python 3.14 --with pytest==9.1.1 python -m pytest -q -rP tests/test_local_lean_packages.py -m lean_boundary -k test_nested_consumer_is_named
+
+[doc("Acceptance of milestone 005 v1.2b: the cases of the declaration linters, then the Lean boundary tests and the cases on the Mathlib fixture.")]
+[private]
+_accept-005-v1-2b:
+    just test-file tests/test_declaration_lint.py
+    just _test-marked "lean_boundary or mathlib_boundary" tests/test_local_lean*.py tests/test_declaration_lint.py
 
 [doc("Run one literal test file or exact case (pytest for .py, bun test for .ts) with a 60-second default budget.")]
 test-file file test_case="":
@@ -78,6 +105,11 @@ test-commit:
 [private]
 test-host-boundary: _check-venv
     "{{repo}}/.venv/bin/python" -m pytest -q -m host_boundary
+
+[doc("Run the tests of the given files that carry the marker expression, which the default options deselect.")]
+[private]
+_test-marked marker +files:
+    "{{repo}}/.venv/bin/python" -m pytest -q -m "{{marker}}" {{files}}
 
 [doc("Push gate: the commit checks on the outgoing commits, then the tests of the change within the time budget.")]
 [private]
@@ -154,6 +186,8 @@ install-global-hooks:
     done
 
     git config --global core.hooksPath "$global_hooks_dir"
+    git config --global merge.generated.name "Generated file: take the upstream side of a conflict, then generate it again"
+    git config --global merge.generated.driver "git merge-file --ours %A %O %B"
     git config --global core.hooksPath
 
 [doc("Link current skills and prune dangling links owned by this checkout.")]

@@ -60,7 +60,7 @@ MATRIX: dict[tuple[str, str], str] = {
     },
     **{("bun", recipe): "T004" for recipe in ("ambient", "app-boot", "test-commit", "test-push", "test-ci")},
     **{("rust", recipe): "T005" for recipe in ("ambient", "default", "test-commit", "test-push", "test-ci")},
-    **{("lean", recipe): "T006" for recipe in ("test-commit", "test-push", "test-ci", "lean-qc", "lean-no-sorry", "lean-semgrep", "lean-axiom-audit")},
+    **{("lean", recipe): "T006" for recipe in ("default", "check-file", "test-commit", "test-push", "test-ci", "lean-qc", "lean-no-sorry", "lean-semgrep", "lean-axiom-audit")},
     **{("docs-and-configs", recipe): "T007" for recipe in ("test-commit", "test-push", "test-ci")},
     **{("qc-tooling", recipe): "T007" for recipe in ("ambient", "test-commit", "test-push", "test-ci")},
     **{("runner", recipe): "T007" for recipe in ("setup-infra", "setup-opencode", "setup-profile", "run-itree-worker")},
@@ -70,6 +70,7 @@ MATRIX: dict[tuple[str, str], str] = {
             "ambient",
             "check",
             "check-skill-links",
+            "default",
             "install",
             "install-global-hooks",
             "install-labels",
@@ -87,7 +88,7 @@ MATRIX: dict[tuple[str, str], str] = {
         )
     },
     ("ai-review-ci", "test-file"): "T008",
-    **{("focused", runner): "T008" for runner in ("pytest", "bun", "mocha", "vitest", "playwright", "node-script")},
+    **{("focused", runner): "T008" for runner in ("pytest", "bun", "mocha", "vitest", "playwright", "node-script", "lean")},
     **{("hook", hook): "T008" for hook in ("pre-commit", "pre-push")},
     ("native", "libtest"): "T012",
 }

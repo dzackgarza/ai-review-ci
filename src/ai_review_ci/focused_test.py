@@ -128,11 +128,12 @@ def _prepared_interpreter() -> None:
 
 
 def main() -> int:
+    started = time.monotonic()
     _prepared_interpreter()
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--runner", choices=["bun", "pytest", "mocha", "vitest", "playwright", "node-script"], required=True)
-    parser.add_argument("--file", type=Path, required=True, help="One literal test file in the current repository.")
-    parser.add_argument("--case", help="One exact native full test name, or a pytest node suffix.")
+    parser.add_argument("--runner", choices=["bun", "pytest", "mocha", "vitest", "playwright", "node-script", "lean"], required=True)
+    parser.add_argument("--file", type=Path, required=True, help="One literal test or Lean source file in the current repository.")
+    parser.add_argument("--case", help="One literal test title, with as many of its group titles before it as identify it, or a pytest node suffix.")
     parser.add_argument("--launcher", type=Path, help="Prepared Mocha wrapper that preserves project setup.")
     parser.add_argument("--require", action="append", default=[], help="Mocha setup module; repeat for multiple modules.")
     parser.add_argument("--node-import", action="append", default=[], help="Node import for Mocha or a standalone Node test script.")
@@ -151,7 +152,11 @@ def main() -> int:
         parser.error("--file must identify one existing file inside this repository")
     if args.runner == "pytest" and source.suffix != ".py":
         parser.error("pytest --file requires a Python test file")
-    if args.runner != "pytest" and source.suffix not in {".js", ".jsx", ".ts", ".tsx", ".mjs", ".mts", ".cjs", ".cts"}:
+    if args.runner == "lean" and (
+        source.suffix != ".lean" or re.search(r"[*?\[]", str(args.file)) or args.case is not None or args.junit_report is not None
+    ):
+        parser.error("Lean checks one literal .lean file without a test case or JUnit report")
+    if args.runner not in {"pytest", "lean"} and source.suffix not in {".js", ".jsx", ".ts", ".tsx", ".mjs", ".mts", ".cjs", ".cts"}:
         parser.error("--file requires a JavaScript or TypeScript test file for this runner")
     if args.runner != "pytest" and args.python is not None:
         parser.error("--python applies only to pytest")
@@ -172,10 +177,22 @@ def main() -> int:
         runs = state / "test-focus"
         runs.mkdir(exist_ok=True)
         run = Path(mkdtemp(prefix="run-", dir=runs))
+        if args.runner == "lean":
+            from ai_review_ci import local_lean
+
+            try:
+                package, command = local_lean.focused_command(root, source)
+                remaining = min(60, args.timeout) - (time.monotonic() - started)
+                if remaining <= 0:
+                    parser.error("Lean check timed out before elaboration")
+                return run_logged(command, package, remaining, run / "output.log")
+            except (local_lean.Unavailable, OSError, subprocess.SubprocessError, json.JSONDecodeError) as error:
+                parser.error(f"Lean check unavailable: {error}")
         configured_report = args.junit_report or os.environ.get("AI_REVIEW_CI_JUNIT_REPORT")
         report = Path(configured_report).resolve() if configured_report else run / "junit.xml"
         report.parent.mkdir(parents=True, exist_ok=True)
         report.unlink(missing_ok=True)
+        selected = f"(^| ){re.escape(args.case or '')}$"
         if args.runner == "pytest":
             python = args.python or os.environ.get("AI_REVIEW_CI_TEST_PYTHON") or str(cwd / ".venv/bin/python")
             command = [python, "-m", "pytest", "-q", f"--junitxml={report}", str(source)]
@@ -184,7 +201,7 @@ def main() -> int:
         elif args.runner == "bun":
             command = ["bun", "test", "--no-install", str(source), "--reporter=junit", f"--reporter-outfile={report}"]
             if args.case is not None:
-                command.extend(["--test-name-pattern", "^" + re.escape(args.case) + "$"])
+                command.extend(["--test-name-pattern", selected])
         elif args.runner == "mocha":
             launcher = args.launcher.resolve() if args.launcher is not None else cwd / "node_modules/.bin/mocha"
             command = [str(launcher), "--no-config", "--no-package", "--fail-zero", "--forbid-only", "--timeout", "30000", "--reporter", "xunit", "--reporter-option", f"output={report}"]
@@ -194,16 +211,16 @@ def main() -> int:
                 command.extend(["--require", module])
             command.append(str(source))
             if args.case is not None:
-                command.extend(["--grep", "^" + re.escape(args.case) + "$"])
+                command.extend(["--grep", selected])
         elif args.runner == "vitest":
             Path(f"{report}.json").unlink(missing_ok=True)
             command = ["bun", "run", "--no-install", "vitest", "run", str(source), "--no-file-parallelism", "--maxWorkers=1", "--reporter=default", "--reporter=junit", "--reporter=json", f"--outputFile.junit={report}", f"--outputFile.json={report}.json"]
             if args.case is not None:
-                command.extend(["--testNamePattern", "^" + re.escape(args.case) + "$"])
+                command.extend(["--testNamePattern", selected])
         elif args.runner == "playwright":
             command = ["bun", "run", "--no-install", "playwright", "test", "^" + re.escape(str(source)) + "$", "--workers=1", "--retries=0", "--repeat-each=1", "--reporter=line,junit", "--trace=on", f"--output={run / 'artifacts'}"]
             if args.case is not None:
-                command.extend(["--grep", "^" + re.escape(args.case) + "$"])
+                command.extend(["--grep", selected])
         else:
             command = ["node"]
             for module in args.node_import:
@@ -216,7 +233,12 @@ def main() -> int:
         if args.runner == "playwright":
             environment["PLAYWRIGHT_JUNIT_OUTPUT_FILE"] = str(report)
         try:
+            started = time.monotonic()
             status = run_logged(command, cwd, args.timeout, run / "output.log", environment)
+            remaining = args.timeout - (time.monotonic() - started)
+            if args.runner == "pytest" and status == 5 and remaining > 0:
+                print("The default options deselect every test of this selector; running it without their marker expression.", flush=True)
+                status = run_logged([*command[:-1], "-m", "", command[-1]], cwd, remaining, run / "output-all-markers.log", environment)
         except OSError as error:
             print(f"Test runtime unavailable; prepare the environment once or supply --python: {error}", file=sys.stderr)
             return 127
@@ -233,7 +255,7 @@ def main() -> int:
         print(f"JUnit: {report}; reported non-skipped cases {count}; failure elements {failures}; errors {errors}")
         if count == 0:
             print("The selector executed no tests. Supply one existing file and an exact case name.", file=sys.stderr)
-            return status or 5
+            return status or 2 if errors else 5
         if errors or (failures and status == 0):
             return status or 2
         return status

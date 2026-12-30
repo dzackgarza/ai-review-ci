@@ -19,7 +19,7 @@ uvx --from git+https://github.com/dzackgarza/ai-review-ci \
   --profile python
 ```
 
-Supported profiles are `python`, `bun`, `bun-playwright`, `bun-python`, `docs-and-configs`, `rust`, and `sage`.
+Supported profiles are `python`, `bun`, `bun-playwright`, `bun-python`, `docs-and-configs`, `haskell`, `rust`, and `sage`.
 
 For Sage, the reusable workflow runs `test-ci` inside `ghcr.io/dzackgarza/sage:develop` (Python 3.14) and installs the consuming project into its Sage interpreter.
 A caller's `setup_recipe` runs inside that container, with bun and node installed, and uses the image's Sage.
@@ -38,7 +38,7 @@ with:
 In a Sage repository, `checks-static` and `checks-sage` split `checks` once more: `checks-static` holds the checks that need no Sage installation and runs on the plain runner, without the container; `checks-sage` holds the four that preparse or import Sage code. `with-sage` holds `checks-sage` and `tests` in one job: two jobs in the container each download the Sage image, which takes three to five minutes, for about a minute of checks.
 [pytest-split](https://jerry-git.github.io/pytest-split/) selects the tests of a Python or Sage shard, and `--shard` those of [bun test](https://bun.com/docs/test) and [Vitest](https://vitest.dev/guide/improving-performance.html#sharding). A `test:ci`, `coverage` or `test` package script reads its shard as `INDEX/COUNT` from `QC_TEST_SHARD`.
 The caller's `test-ci` and `setup_recipe` get the part's name in `QC_PART`, so a repository can add parts of its own that its recipe handles.
-`sage_image` replaces the container of the Sage profile, for example with a smaller tag.
+`sage_image` replaces the container of the Sage profile, for example with a smaller tag. The other profiles run in no container; [SAGE-CONTAINER.md](SAGE-CONTAINER.md#use-the-image) names the image for a job of your own that needs TeX, pandoc or Lean.
 A repository with a `Cargo.lock` keeps its compiled dependencies between runs, one cache for the shards of a suite and one for each other part ([rust-cache](https://github.com/Swatinem/rust-cache)).
 
 A Sage repository's `tests/acceptance/` suite runs in neither `test-push` nor `test-ci`. It runs on every push in the reusable `.github/workflows/_acceptance.yml`, each file sharded across hosted-runner jobs; its header shows the caller workflow.
@@ -97,6 +97,42 @@ The doctor also rejects tracked consumer-owned QC suppression files. Root-relati
 
 The doctor also checks its own installation. When the running `ai-review-ci` package comes from a Git checkout (`src/ai_review_ci` under the checkout's top level) and that checkout has a fetched `origin/main` that `HEAD` does not contain, it reports an `installation` error naming the checkout and its ahead and behind counts. Every target repository on that host then shows the finding, exempt ones too, because each runs the same stale central QC; the status is `misconfigured` and the doctor exits 1. Without it, an exempt report has the status `current`. A wheel install, or a checkout without a fetched `origin/main`, gives no such finding. `ai-review-ci install` ends with the doctor, so it fails from a stale checkout.
 
+### Local Graphify index
+
+Run these commands in a checkout, or pass `--target PATH` to operate on a different
+worktree. They resolve the Git root, so a subdirectory selects the whole checkout.
+
+```sh
+ai-review-ci graphify-setup
+ai-review-ci graphify-check
+ai-review-ci graphify-refresh
+```
+
+`graphify-setup` uses the [Graphify](https://github.com/Graphify-Labs/graphify)
+CLI on PATH. If it is missing, setup uses `uv tool install` to install
+`graphifyy[leiden,mcp]`. It prepares a private, Git-ignored `graphify-out/`
+and runs `graphify update .` locally. Setup preserves existing scan settings.
+For new configurations it maps Python stubs and Sage files to the Python parser
+when those extensions occur in the checkout.
+
+`graphify-refresh` indexes the files on disk, including uncommitted edits.
+Use `--force` to allow a smaller graph after deletions. Use `--rebuild` to
+save a damaged graph as `graph.json.<timestamp>.bak` and rebuild without merging it.
+The commands leave Git hooks and agent instructions alone.
+
+`ai-review-ci doctor --target .` reports a `graphify` warning on governed
+checkouts when the CLI or graph is missing, unreadable or empty. The text
+output gives a repair command and `--json` includes it in `remediation_commands`.
+This local warning leaves the QC verdict unchanged. To require a usable graph,
+run `ai-review-ci graphify-check`. It returns a nonzero exit code on failure
+and works on exempt checkouts too. Hosted `doctor-ci`, preflight and the
+installation proof do not require a local index.
+
+The same three names are private recipes in the central justfile and
+`justfiles/shared.just`. For example, from a consumer checkout, run
+`just -f ~/ai-review-ci/justfiles/shared.just -d . graphify-refresh`.
+From the central checkout, run `just graphify-setup /path/to/consumer`.
+
 ## Global Git hooks
 
 Install the hooks once.
@@ -116,10 +152,25 @@ It recognizes complete GHC pragma delimiters and known directive names ([GHC pra
 Compare the header against the prior Git blob, not the working tree: new or modified mixed prose headers do not qualify.
 In `.py` source it preserves Sage's complete GPL-2.0-or-later notice block only when the prior tracked blob carries the identical notice as Python comments.
 The eight pinned Spec Kit 1.4.4 scaffold assets are recognized only at their exact upstream paths and SHA256 contents; altered assets, forged manifests and authored copies remain checked.
+A file that the change only moves, with no change of content, keeps its comments, because the change does not write them. A move that also edits the file, a copy, and a move that puts the file under other comment rules, such as from `.md` to `.lean`, are checked like a new file.
 Markdown documents and BibTeX bibliographic data (`.bib`) are not program source; generated Better BibTeX headers and quality reports remain untouched.
 Other ordinary comments in source, including upstream explanatory prose, remain subject to the staged comment rule; there is no source-language or repository exemption.
 
 At push, the hook sets `AI_REVIEW_CI_PRE_PUSH_REMOTE` and passes Git's ref list on stdin for that recipe.
+
+### One push to main at a time
+
+The checks of a push take a while, and a push that lands meanwhile makes Git refuse the first one, so two clones that push often can keep each other from landing.
+A repository opts in with a branch `push-turn` on its remote: `python3 scripts/push_turn.py open origin`, run in a clone of that repository, makes it.
+From then on the pre-push hook takes the turn before the checks of a push to main and gives it back after them, also when they fail.
+A push that finds the turn taken waits. When main moved meanwhile, the hook runs no check, keeps the turn for that clone, and names the commands that bring it up to date.
+The turn is the one commit of that branch, and Git's `--force-with-lease` lets one of two clones replace it. The holder renews it while its checks run, so the turn of a process that is gone ends by itself.
+A program that pushes without this hook takes a turn with `python3 scripts/push_turn.py run origin COMMAND`.
+
+### Conflicts in generated files
+
+`just install-global-hooks` also defines the Git merge driver `generated`. A repository names it for a file that a program writes, with `PATH merge=generated` in `.gitattributes`.
+A merge or rebase then takes the upstream side where both sides changed the same lines, because no hand can settle such a conflict. Generate the file again afterwards; the check that compares it with its sources refuses a push without this.
 
 Global hooks also preserve Git LFS behavior.
 When Git LFS is installed, the pre-push hook gives the unchanged ref list and original remote arguments to `git lfs pre-push` after QC succeeds (or immediately in a QC-exempt repo).
@@ -167,7 +218,7 @@ The complete log and JUnit report remain under `<git-common-dir>/ai-review-ci/re
 Land the green fix next.
 
 The hook lists each file that it parsed and each file that it did not examine, such as Rust source.
-A successful hook makes no claim about the full suite or type checking. A linter or a test of the change that does not finish within its budget is printed as `No result` and refuses the commit or push.
+A successful hook makes no claim about the full suite or type checking. A linter or a test of the change that does not run, or does not finish within its budget, is printed as `No result` and refuses the commit or push.
 Complete suites and broad diagnostics remain in CI.
 
 ## Focused development tests
@@ -183,8 +234,7 @@ ai-test-focus --runner bun --file tests/parser.test.ts --case 'rejects an invali
 Install the command once from the existing shared checkout with `uv tool install --editable /path/to/ai-review-ci`, or run the identical implementation with `python3 /path/to/ai-review-ci/scripts/test-focus.py`. The root `just test-file FILE [CASE]` recipe uses that implementation for this repository.
 Consumer recipes should forward their file and optional exact case.
 
-Bun names are escaped and anchored; pytest uses a literal node suffix.
-Mocha, Vitest and Playwright use the same literal file and anchored full-name selection.
+Bun, Mocha, Vitest and Playwright match a literal test title, with as many of its group titles before it as you give; pytest uses a literal node suffix.
 Mocha accepts a prepared `--launcher`, `--require MODULE` and `--node-import MODULE` so existing project setup stays at its owner.
 Vitest and Playwright run one worker; Playwright disables retries and retains browser traces.
 All adapters use prepared dependencies, preserve the invoking package directory, and never install packages or build application artifacts.
@@ -229,16 +279,18 @@ The tiers are:
 
 - test-commit and test-push: the fast feedback loop, on the staged files and on the outgoing commits. Any reasonable check that fits the time budget and guides the work may run there (constitution R5).
   Both parse Python, Sage, JSON and TOML files, then run Ruff (undefined names, invalid calls, swallowed exceptions), the ast-grep house rules, and Biome's correctness rules for TypeScript and JavaScript. They report only the findings that the change introduces; older findings in a changed file do not block. Findings of the ast-grep house rules and broad exception handlers are printed as `advice` and do not block, because CI also reports them as debt.
-  Both compile the changed Lean files with Lake, incrementally, and report Lean's errors and linter warnings (see "Lean QC").
+  Both compile the changed Lean files with Lake, incrementally, and report Lean's errors and linter warnings, then the findings of Batteries' linters for finished declarations on the changed modules (see "Lean QC").
   test-push then runs, through the repository's `test-file` recipe, the fewest test cases that together can refute the change. CI runs the complete suite for every push, so a push check that also runs most of the suite tells the agent the same thing twice and makes the agent wait for it (see [feedback loops](https://github.com/dzackgarza/ai/blob/main/docs/feedback-loops.md)).
   - A case of a changed test file can refute the lines that it states anew, and the new lines of each definition of its file that it reaches. A line that a changed test file of the base already has only moved, and a line that several cases gain is run once.
-  - A case in a test file that imports or names a changed source file can refute that file, and each name on its changed lines that the case reaches. The test file named after the source file comes first.
+  - A case in a test file that imports or names a changed source file, or that is named after it, can refute that file, and each name on its changed lines that the case reaches. The test file named after the source file comes first.
   - The recipe `test-file FILE CASE` receives the native name of the case. A whole file runs when its cases have no literal name in the source, when the new lines are in none of its named cases, or when the recipe takes no case.
   - Each related test file or number of cases that is not needed for this, and each test that is not started because the time ended, is printed as `Not run`. That line is no evidence: only CI has the result.
 
-  A push that changes only tests may contain a failing test, because it reproduces a defect.
-  The recipe belongs to the repository, because only the repository knows the environment of its tests. A repository whose test-push calls a shared profile therefore has a `test-file` recipe that runs every kind of test file it tracks (`test_*.py`, `*_test.py`, `*.test.*`, `*.spec.*`), for example with the shared selector of "Focused development tests" and an interpreter that exists there. A recipe that refuses a tracked test file makes every push that touches the file fail. A recipe that exits 0 without running the tests, or 127 because its interpreter is missing, lets a push pass that nobody tested.
-  The budget is 60 seconds for the syntax checks and linters of one gate, 60 seconds for each test of a push, and no further test starts when the tests of the push have used 60 seconds (`AI_REVIEW_CI_LOCAL_BUDGET` sets another number of seconds for all three). A linter or test that does not finish is printed as `No result` and refuses the change: a hook never accepts code that it did not finish checking. The line ends with `(<elapsed> s of <limit> s)`, the time of the step that stopped from its own start and the budget; such a line is not evidence, and a task then names a focused command that gives a result. A test file that needs more than its budget is split.
+  - A test that passed is not run again while nothing that it reads has changed, so a push that is repeated after a rebase runs only the tests that the new base can affect. The gate keeps one empty file for each test that passed, named by the digest of its inputs, in `<git-common-dir>/ai-review-ci/passed`, and prints `Test passed earlier`. The inputs are all tracked files, or, where the repository has a recipe `test-inputs FILE`, the files that match the Git pathspecs that it prints (one on a line), with the test file and the justfile. Such a recipe may leave out only files that the test does not read; CI runs the test in any case. A result is kept only when the worktree equals the commit in these files before and after the test. A failed test or a test without a result is always run again.
+
+  A push that changes only tests may contain a failing test, because it reproduces a defect. A timing record that a workflow checkpoint publishes with the tests (a `.jsonl` file below `records/timing/` at the root of the repository) reports runs and changes no behaviour, so such a push still changes only tests; any other file of that directory is a change like any other. The Lean rule of "Lean QC" reads "only tests" the same way.
+  The recipe belongs to the repository, because only the repository knows the environment of its tests. A repository whose test-push calls a shared profile therefore has a `test-file` recipe that runs every kind of test file it tracks (`test_*.py`, `*_test.py`, `*.test.*`, `*.spec.*`), for example with the shared selector of "Focused development tests" and an interpreter that exists there. A recipe that refuses a tracked test file makes every push that touches the file fail. A recipe that exits 0 without running the tests lets a push pass that nobody tested. A test that does not run gives no evidence, so its exit status refuses the push: 5 when every test is deselected (name one that runs), 127 when the interpreter is missing (prepare it), 75 when another focused test runs (wait, then push again). A repository without a `test-file` recipe has no push tests, because constitution R2 requires only `test-commit`, `test-push` and `test-ci`; the gate prints `Not run` with the number of tests that it left out, and CI is their only run. A marker that keeps tests out of the default suite (`lean_boundary`, `sage_boundary`) says that they need a prepared tool, not that a change may go without them: the shared selector runs a file or case that is named to it also when the default pytest options deselect it, and a missing tool then fails the test by name.
+  The budget is 60 seconds for the syntax checks, linters and Lean compilation of one gate, which run before the tests, 60 seconds for each test of a push, and no further test starts when the tests of the push have used 60 seconds (`AI_REVIEW_CI_LOCAL_BUDGET` sets another number of seconds for all three). A linter or test that does not finish is printed as `No result` and refuses the change: a hook never accepts code that it did not finish checking. The line ends with `(<elapsed> s of <limit> s)`, the time of the step that stopped from its own start and the budget; such a line is not evidence, and a task then names a focused command that gives a result. A test file that needs more than its budget is split.
   This repository's own test-commit also runs test-host-boundary when a staged file is one that the host-boundary tests guard (see AGENTS.md "Hook and CI boundaries").
   Changed .sage blobs are preparsed and syntax-compiled (never executed) using the installed Sage launcher: SAGE_BIN if set, otherwise sage on PATH. No Sage invocation is needed when no .sage blob changed.
   If the Sage launcher fails or the syntax helper does not complete, the gate fails with a runtime diagnostic, marks the Sage blobs unexamined, and asks the operator to repair the environment or wait for its rebuild and retry. A runtime failure is not a source syntax error.
@@ -318,19 +370,28 @@ That distinction does not exempt the infrastructure from its own tests or CI.
 
 ### Lean QC
 
+For feedback on one working file, use `just -f ~/ai-review-ci/justfiles/lean.just -d . check-file path/to/Module.lean` in the consumer repository.
+This public check runs Lean with the package options and prepared imports. It shows the native diagnostics and exit status.
+A missing toolchain or dependency and an import that needs rebuilding stop the check. The workflow prepares those inputs separately.
+A standalone source uses Lean directly. A `lakefile.lean` uses the installed Lake plugin to check its declarations without fetching its packages.
+The file check does not score warnings or visit importers. The following private tiers run at their own boundaries.
+
 | Recipe | What Lake compiles | What blocks |
 | --- | --- | --- |
-| `test-commit` | the staged Lean files and their direct importers | errors, `sorry`, deprecated names and linter warnings that the change introduces |
-| `test-push` | the outgoing Lean files and all their importers | the same |
+| `test-commit` | the staged Lean files and their direct importers that see the change | errors, `sorry`, deprecated names, linter warnings and findings of the declaration linters that the change introduces |
+| `test-push` | the outgoing Lean files and all their importers that see the change | the same |
 | `test-ci` | the default targets from the locked dependencies | a failed build or axiom audit; every linter warning, `sorry` and semgrep finding is recorded as debt |
 
+An importing file sees the change when it lies in the Lake package of the module that it imports, or when the `lake-manifest.json` of its package takes that package by path; a package without a manifest that requires packages is unprepared and refused. A package that locks this repository by git compiles against a published revision, so its files are checked when they change themselves. Each importing file that is left out is named on a line that begins with `Not checked` and gives the reason, and importing files in a directory that the shared exclusions name are counted for each such directory; a Lake configuration file in such a directory changes nothing.
 The local gates use Lake's own build, so a file whose inputs are unchanged is not compiled again. A change of the Lake configuration also builds the default targets.
 When the Lean files of the working tree equal the candidate, the gate builds in the working tree, and the build serves the next edit. Otherwise it builds a snapshot of the candidate that starts from the working tree's build.
 Lean's linters run during compilation; a project enables more of them in its Lake configuration (`weak.linter.*` options). A finding that the base already has is not reported. `linter.style.*` findings are printed as `advice` and do not block.
+The linters of Batteries for finished declarations do not run during compilation. After the build, both tiers run `simpNF`, `simpComm`, `checkType`, `synTaut`, `unusedHavesSuffices`, `impossibleInstance` and `nonClassInstance` on the changed library modules that compiled, of a package whose `lake-manifest.json` names `batteries`, through `#lint- only … in <module>` in a temporary file, within the same budget. A finding is printed as `<path>:0: linter.declaration.<linter>: <declaration>: <message>` (the command gives no position) and blocks when the change introduces it. A repository that audits its whole library keeps that audit at its push: a `simp` lemma of one module can make a lemma of another module reducible, and only the library as a whole shows it. A linter skips a declaration with `@[nolint <linter>]`; adding that attribute to pass the gate silences QC, which constitution R3 forbids, and [#599](https://github.com/dzackgarza/ai-review-ci/issues/599) adds its report.
 The dependencies must be prepared: every Git package at its locked revision and Mathlib with its compiled files. If they are not, or `lake` is missing, the gate stops with `check unavailable` and names the command that prepares them, `just -f ~/ai-review-ci/justfiles/lean.just -d . _lean-build`. The gate itself never downloads or compiles a dependency.
-A push that changes only tests may contain a Lean failure, because it reproduces a defect. Compilation that exceeds the budget is `No result`; the messages printed before the limit still count.
+A push that changes only tests may contain a Lean failure, because it reproduces a defect. Compilation that exceeds the budget, or that waits for another heavy gate for the whole budget, is `No result`, and the Lean step refuses the change; the messages printed before the limit still count. So is a budget that ends before the declaration linters finish. Each such line ends with `(<elapsed> s of <limit> s)`, counted from the start of the Lean step. A build of a snapshot (the Lean files of the worktree differ from the candidate) keeps nothing, so a retry from such a checkout needs a larger `AI_REVIEW_CI_LOCAL_BUDGET` or the other edits set aside.
 
-`test-commit` keeps the budget of 60 seconds. The Lean `test-push` uses 180 seconds when `AI_REVIEW_CI_LOCAL_BUDGET` is unset, and that budget also bounds each test file of the push. `just measure-lean-tiers DIR` times both tiers of this checkout on a copy of a prepared project, appends each run to `records/tier-timing.tsv`, and derives the push budget as `min(600, max(60, 10 * ceil(2 * median / 10)))` of the push median. The 180 seconds come from `lean-cas-dsl-leaf-contracts`, whose push median was 86 s (its commit median, 56 s, is close to the commit limit); the Mathlib fixture `tests/fixtures/mathlib-project` gives 60.
+`test-commit` keeps the budget of 60 seconds. The Lean `test-push` uses 80 seconds when `AI_REVIEW_CI_LOCAL_BUDGET` is unset, and that budget also bounds each test file of the push. `just measure-lean-tiers DIR` times both tiers of this checkout on a copy of a prepared project, appends each run to `records/tier-timing.tsv`, and derives the push budget as `min(600, max(60, 10 * ceil(2 * median / 10)))` of the push median. A project whose three runs do not fit one command is measured in pieces, `just measure-lean-tiers DIR --runs 1 --first-run N` for `N` from 1 to 3, and its budget is the rule applied to the median of its push rows at the last recorded revision. The 80 seconds come from `lean-cas-dsl-leaf-contracts` at 022ba4d: with the declaration linters its medians are 30.4 s for the commit and 38.5 s for the push, of which the linters take 2 to 4 s on the one changed module. The Mathlib fixture `tests/fixtures/mathlib-project` gives 60: with the declaration linters its medians are 3.4 s for the commit and 3.2 s for the push, of which the linters take 1.4 s on the one changed module.
+`specs/000-feedback-loop/spec.md` specifies the feedback loop and its timing (constitution E2); `specs/005-lean-tiers-and-suite-guard/spec.md` specifies the Lean push budget, the form of the Lean `No result` lines and `records/tier-timing.tsv`.
 
 Lean CI builds the target, runs Lean's linters and the lint driver that the project configures, and runs the shared no-sorry, semgrep and target-supplied kernel-axiom audit.
 The target provides `_lean-axiom-audit` for its root modules and rejects declarations outside the standard kernel axiom budget.
@@ -342,6 +403,29 @@ The shared `lean-no-sorry` recipe checks this dependency before discovery, inclu
 Keep this check at the scanner entry point, rather than adding a global installation requirement to local syntax-only gates that do not run the scanner.
 
 ## Canonical operations
+
+### Agent temporary files on Linux
+
+Inside a wrapped Codex or Claude session, use `just -g clean-agent-temps`
+to preview disposable scratch and `just -g clean-agent-temps delete`
+to unlink it permanently. The central recipe is also available from a checkout.
+
+```sh
+just -f ~/ai-review-ci/justfiles/shared.just -d . clean-agent-temps
+just -f ~/ai-review-ci/justfiles/shared.just -d . clean-agent-temps delete
+```
+
+The global post-commit hook invokes the delete mode after successful commits
+in wrapped sessions. Checkout and merge events leave scratch untouched.
+
+Each launch has its own tmpfs. The launcher sets `TMPDIR` to
+`/tmp/agent-scratch` and marks its device and inode on that private mount.
+Cleanup skips sessions without a matching private directory. It checks file
+ownership and takes a Linux write lease before deleting a closed file. Open
+or mapped files, links, sockets, lock files, Git trees and nested mounts stay
+in place. Use a project directory for anything you intend to keep across commits.
+
+### Labels and tripwires
 
 Install or update the label taxonomy:
 
@@ -426,3 +510,21 @@ The Git hooks run the applicable QC tier.
 Use targeted tests only during iteration.
 
 The central recipes must inspect the caller repository passed with `-d .`. Tests for a recipe must use a real temporary caller repository.
+
+## Haskell QC profile (Stack)
+
+The `haskell` profile uses `stack.yaml` as its project marker and delegates to `justfiles/haskell.just`. Commit and push tiers reuse the central staged/outgoing checks. CI executes `stack test`, `stack build --test --no-run-tests --ghc-options=-Wall -Werror`, HLint and Ormolu (and shared checks). The language server is editor infrastructure, not a CI check; `ghcid` provides optional continuous diagnostics, and tags are secondary to HLS semantic navigation. The profile requires a working Stack/GHC installation; it never installs dependencies inside a focused test.
+
+### Haskell testing conventions
+
+The Haskell profile's sample `package.yaml` uses Tasty as its single runner, with HUnit, Hedgehog, QuickCheck, golden-file and bounded exhaustive testing providers. The scaffold is a *template*, not a claim that all dependencies are already installed. Projects own their tests, generators and properties; global QC owns the standard test interface. Optional concurrency/state-machine testing (Déjà Fu, Hedgehog state machines) belongs in project test dependencies when applicable.
+
+The scaffolded public `test-file FILE [CASE]` calls `ai-haskell-focus`: it selects a source module in `test/` or `tests/`, discovers Tasty's `--list-tests`, rejects missing/duplicate cases and runs only exact matching names under a 60-second deadline with a per-checkout lock. Each module exports a Tasty group named exactly like its source stem, e.g. `test/PlanSpec.hs` exports `testGroup "PlanSpec"`. This naming convention is part of the focus contract; a test tree not following it is rejected rather than silently running zero tests. CI runs the complete Stack suite and separately checks GHC warnings, HLint and Ormolu.
+
+HLS, `ghcid`, HLint, Ormolu, GHC, Stack, and universal-ctags are mandatory development tools for every governed Haskell repository. The global `_haskell-toolchain` CI correctness check rejects any missing or nonfunctional tool; `prepare` is a private environment preparation recipe and never runs during focused feedback. HLS provides semantic navigation; ctags supplies a uniform tags index. The toolchain check currently validates executable health, not an end-to-end HLS editor session.
+
+### Mandatory Haskell toolchain
+
+All governed Haskell projects must use a pinned Stack resolver. Central `just -f ~/ai-review-ci/justfiles/haskell.just -d . prepare` provisions GHC 9.6.7, HLS, Stack, HLint, Ormolu and ghcid through GHCup/Stack and verifies universal-ctags is installed; it fails if any required tool remains unavailable. Central CI includes `_haskell-toolchain` as a correctness gate, in addition to compilation, tests, HLint and Ormolu. Tool installation is forbidden inside `test-file` or hook checks. Exact versions of auxiliary executables are reported, but not yet locked in a single machine-readable version manifest.
+
+The Haskell `test-commit` and `test-push` recipes first invoke `_haskell-toolchain` in the caller repository, failing immediately if any mandatory tool is missing or broken. Only on success do they delegate to the existing shared staged/outgoing QC. No new hooks or admission service are introduced.

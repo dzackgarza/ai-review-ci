@@ -116,3 +116,22 @@ def test_hook_reports_checked_and_unexamined_candidates(tmp_path: Path, mode: st
     assert "Not checked (unsupported syntax): bad.rs" in result.stdout
     assert "good.ts" not in result.stdout
     assert "0 defect(s)" in result.stdout
+
+
+@pytest.mark.parametrize("mode", ["staged", "push"])
+def test_extensionless_shebang_uses_candidate_blob_not_worktree(tmp_path: Path, mode: str) -> None:
+    git(tmp_path, "init", "-q")
+    script = tmp_path / "command"
+    script.write_text("#!/usr/bin/env python3\nvalue = 3\n")
+    git(tmp_path, "add", "command")
+    if mode == "push":
+        git(tmp_path, "-c", "user.name=Test", "-c", "user.email=test@example.org",
+            "-c", "core.hooksPath=/dev/null", "commit", "-qm", "candidate")
+    script.write_text("#!/usr/bin/env python3\nvalue = (\n")
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/local-check.py"), mode],
+        cwd=tmp_path, capture_output=True, text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Checked: command" in result.stdout
+    assert "0 syntax error(s)" in result.stdout

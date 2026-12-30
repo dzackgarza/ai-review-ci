@@ -16,6 +16,7 @@ from cyclopts import Parameter
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from ai_review_ci.gates import PROJECT_PROFILES, SUPPORTED_PROFILES, ProjectProfile, delegates_to_global_qc, delegates_to_installed_local_check
+from ai_review_ci.graphify import graphify_issue
 from ai_review_ci.install import AMBIENT_WORKFLOW, DEVELOPMENT_WORKFLOW
 from ai_review_ci.labels import Label, RemoteLabel, compute_label_actions, load_taxonomy
 from ai_review_ci.rust_sweep import rust_build_cleanup_violations
@@ -41,8 +42,8 @@ JUSTFILE_CONTRACT_VARIABLES = {
     "default_branch": "ai_review_ci_default_branch",
 }
 
-ProfileName = Literal["python", "bun", "bun-playwright", "bun-python", "docs-and-configs", "rust", "sage"]
-ObservedProfile = Literal["python", "bun", "bun-playwright", "bun-python", "docs-and-configs", "rust", "sage", "unknown"]
+ProfileName = Literal["python", "bun", "bun-playwright", "bun-python", "docs-and-configs", "haskell", "rust", "sage"]
+ObservedProfile = Literal["python", "bun", "bun-playwright", "bun-python", "docs-and-configs", "haskell", "rust", "sage", "unknown"]
 InstallationState = Literal["compliant", "outdated", "noncompliant", "uninstalled", "unknown", "exempt"]
 GlobalStatus = Literal["current", "stale", "misconfigured", "unverifiable"]
 FindingSeverity = Literal["error", "warning"]
@@ -57,6 +58,7 @@ FindingSurface = Literal[
     "qc_suppression",
     "hooks",
     "installation",
+    "graphify",
 ]
 LabelAlignmentState = Literal["not_applicable", "compliant", "misaligned", "unverifiable"]
 
@@ -214,8 +216,8 @@ def justfile_contract_variables_text(
 
 
 def doctor(target: Path, *, json: Annotated[int, Parameter(name="--json", count=True)] = 0) -> None:
-    """Evaluate the target repository's declared ai-review-ci contract."""
-    report = doctor_report(target)
+    """Check the QC contract and report local Graphify setup problems."""
+    report = doctor_report(target, local_graphify=True)
     if json > 0:
         print(report.model_dump_json(indent=2))
     elif report.exemption is not None:
@@ -226,6 +228,8 @@ def doctor(target: Path, *, json: Annotated[int, Parameter(name="--json", count=
         print(f"{report.global_status}: {target.resolve()}")
         for finding in report.findings:
             print(f"- {finding.surface}: {finding.evidence}")
+            if finding.surface == "graphify":
+                print(f"  Run: {finding.remediation_commands[0]}")
     if report.global_status != "current":
         sys.exit(1)
 
@@ -299,7 +303,7 @@ def version_command() -> None:
     print(version("ai-review-ci"))
 
 
-def doctor_report(target: Path) -> DoctorReport:
+def doctor_report(target: Path, *, local_graphify: bool = False) -> DoctorReport:
     """Build a machine-readable doctor report for a target repository."""
     target_root = _target_root(target)
     justfile_path = _justfile_path(target_root)
@@ -341,6 +345,13 @@ def doctor_report(target: Path) -> DoctorReport:
         findings = installation
         installation_state = "exempt"
         global_status = "misconfigured" if installation else "current"
+    elif local_graphify:
+        issue = graphify_issue(target_root)
+        if issue:
+            findings.append(DoctorFinding(
+                severity="warning", surface="graphify", evidence=issue.evidence,
+                remediation_commands=(issue.repair,),
+            ))
     declaration_hash = _sha256(justfile_path) if justfile_path.is_file() else ""
     return DoctorReport(
         schema_version=SCHEMA_VERSION,
