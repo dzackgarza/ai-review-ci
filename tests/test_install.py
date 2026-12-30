@@ -191,7 +191,8 @@ def installed_wheel(tmp_path_factory: pytest.TempPathFactory) -> pathlib.Path:
 @pytest.mark.parametrize("profile", PACKAGED_PROFILES)
 def test_installed_wheel_writes_the_scaffold_that_the_recipe_copies(tmp_path: pathlib.Path, installed_wheel: pathlib.Path, profile: str) -> None:
     repo = _git_repo(tmp_path)
-    if profile != "haskell":  # Its scaffold creates the whole Stack project and refuses an existing one.
+    scaffold_creates_the_project = profile == "haskell"
+    if not scaffold_creates_the_project:
         write_profile_shape(repo, profile)
     recipe_target = tmp_path / "recipe-target"
     recipe_target.mkdir()

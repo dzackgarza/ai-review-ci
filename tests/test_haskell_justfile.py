@@ -13,7 +13,6 @@ from tests.test_development_tiers import git
 ROOT = Path(__file__).resolve().parents[1]
 JUSTFILE = ROOT / "justfiles" / "haskell.just"
 FIXTURE = ROOT / "tests" / "fixtures" / "haskell-qc"
-# The hooks may ask a tool whether it works; a build, a test run or a lint belongs to CI.
 TOOL = """#!/bin/sh
 case "$*" in
     --version | --numeric-version | check | "-e (1 + 1 :: Int)" | "field base import-dirs") echo "Universal Ctags" ;;
@@ -25,6 +24,7 @@ esac
 def test_haskell_hooks_check_only_the_git_candidate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """A hook may ask a tool whether it works; a build, a test run or a lint belongs to CI."""
     caller = tmp_path / "caller with spaces"
     shutil.copytree(FIXTURE, caller)
     git(caller, "init", "-q")
