@@ -375,7 +375,7 @@
         "FR-010",
         "SC-005"
       ],
-      "acceptance": "```console\n$ just test-file tests/test_declaration_lint.py; echo $?\n...\n0\n$ just test-marked \"lean_boundary or mathlib_boundary\" tests/test_local_lean.py tests/test_declaration_lint.py; echo $?\n...\n0\n$ just measure-lean-tiers tests/fixtures/mathlib-project; echo $?\n3 runs: commit tier median <s> s, push tier median <s> s; push budget <n> s\n0\n```\nThe median of the commit tier is below 60 seconds.",
+      "acceptance": "```console\n$ just test-file tests/test_declaration_lint.py; echo $?\n...\n0\n$ just _test-marked \"lean_boundary or mathlib_boundary\" tests/test_local_lean*.py tests/test_declaration_lint.py; echo $?\n...\n0\n$ just measure-lean-tiers tests/fixtures/mathlib-project; echo $?\n3 runs: commit tier median <s> s, push tier median <s> s; push budget <n> s\n0\n```\nThe median of the commit tier is below 60 seconds.",
       "expected_evidence": "Output of the acceptance commands at the commit of this task."
     },
     {

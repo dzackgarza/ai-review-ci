@@ -1,11 +1,13 @@
 """The local gates compile and lint the Lean part of a change with the real Lake."""
 
+import sys
 from pathlib import Path
 
 import pytest
 
 from tests.test_development_tiers import LOCAL_COMMIT, LOCAL_PUSH, git
 from tests.test_local_feedback import commit, gate, put
+from tests.test_measure_lean_tiers import measure
 
 pytestmark = pytest.mark.lean_boundary
 
@@ -69,3 +71,15 @@ def test_removed_module_breaks_its_importer(project: Path) -> None:
     assert status == 1, output
     assert "Demo/Near.lean" in output
     assert "bad import 'Demo.Base'" in output
+
+
+def test_a_measurement_in_pieces_numbers_its_runs(project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]) -> None:
+    (project / ".lake/packages/mathlib").mkdir(parents=True)
+    record = tmp_path / "tier-timing.tsv"
+    monkeypatch.setattr(measure, "RECORD", record)
+    monkeypatch.setattr(sys, "argv", ["measure_lean_tiers.py", str(project), "--runs", "1", "--first-run", "2"])
+    assert measure.main() == 0
+    rows = [line.split("\t") for line in record.read_text().splitlines()[1:]]
+    assert [(row[1], row[3], row[4], row[6]) for row in rows] == [("repo", "commit", "2", "result"), ("repo", "push", "2", "result")]
+    assert "\n1 run: commit tier median " in "\n" + capfd.readouterr().out
+    assert "timingProbe" not in (project / "Demo/Base.lean").read_text()

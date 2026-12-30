@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -97,12 +98,14 @@ def test_slow_build_ends_at_the_budget_and_refuses(project: Path, monkeypatch: p
     git(project, "rm", "-qf", "Demo/Wrong.lean")
     status, output = gate(project, LOCAL_COMMIT)
     print(output)
-    assert "No result: Lean: the time budget ended" in output
+    found = re.search(r"^No result: Lean: the time budget ended before Lake compiled .* \((\d+\.\d) s of 5 s\)$", output, re.MULTILINE)
+    assert found is not None, output
+    assert float(found[1]) <= 5.5, output
     assert "1 Lean step(s) without a result refuse the change" in output
     assert status == 1, output
     commit(project, {})
     status, output = gate(project, LOCAL_PUSH)
-    assert "No result: Lean: the time budget ended" in output
+    assert re.search(r"^No result: Lean: the time budget ended before Lake compiled .* \(\d+\.\d s of 5 s\)$", output, re.MULTILINE), output
     assert "1 Lean step(s) without a result refuse the change" in output
     assert status == 1, output
 
@@ -121,7 +124,7 @@ def test_held_machine_refuses(project: Path, tmp_path: Path, monkeypatch: pytest
     finally:
         holder.kill()
         holder.wait()
-    assert "No result: Lean: another heavy gate held the machine" in output
+    assert re.search(r"^No result: Lean: another heavy gate held the machine .* \(\d+\.\d s of 5 s\)$", output, re.MULTILINE), output
     assert "1 Lean step(s) without a result refuse the change" in output
     assert status == 1, output
 

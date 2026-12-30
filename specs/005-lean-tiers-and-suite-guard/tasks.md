@@ -71,14 +71,14 @@ Paths: src/ai_review_ci/local_lean.py, scripts/measure_lean_tiers.py, justfile, 
 Budget: 2h
 Focused preparation: just _prepare-mathlib-fixture
 Agent: frontier
-- [ ] T009 id = "T009"
+- [x] T009 id = "T009"
     order = 4
     prerequisites = ["T003", "T013"]
     requirements = ["FR-003", "FR-010", "SC-005"]
     evidence = {"pending": "Output of the acceptance commands at the commit of this task."}
     goals = []
     description = "Run the declaration linters on the changed modules. Role: integration. Agent: frontier. Proves: a declaration with a known fault does not reach a later task. Full text: [records/v1.2.md](records/v1.2.md), section T009. Define the composite milestone recipe _accept-005-v1-2b in justfile. It reruns the measured-tier, nested-importer and declaration-lint cases when the whole capability is ready."
-    acceptance = "```console\n$ just test-file tests/test_declaration_lint.py; echo $?\n...\n0\n$ just test-marked \"lean_boundary or mathlib_boundary\" tests/test_local_lean.py tests/test_declaration_lint.py; echo $?\n...\n0\n$ just measure-lean-tiers tests/fixtures/mathlib-project; echo $?\n3 runs: commit tier median <s> s, push tier median <s> s; push budget <n> s\n0\n```\nThe median of the commit tier is below 60 seconds."
+    acceptance = "```console\n$ just test-file tests/test_declaration_lint.py; echo $?\n...\n0\n$ just _test-marked \"lean_boundary or mathlib_boundary\" tests/test_local_lean*.py tests/test_declaration_lint.py; echo $?\n...\n0\n$ just measure-lean-tiers tests/fixtures/mathlib-project; echo $?\n3 runs: commit tier median <s> s, push tier median <s> s; push budget <n> s\n0\n```\nThe median of the commit tier is below 60 seconds."
 
 ## Milestone v1.2a: A maintainer learns when sealed tests or their guards are weakened
 Deliverable: The suite guard refuses changed sealed tests, and the scheduled watch reports removal of a guard, ruleset, suite tag, role rule or history in the four repositories.
