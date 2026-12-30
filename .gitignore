@@ -9,3 +9,4 @@ node_modules/
 .pr/REVIEW_DISPOSITIONS.md
 .mypy_cache/
 \n.qc-triage/\n
+.pytest_cache/
