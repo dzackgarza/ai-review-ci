@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from ai_review_ci.local_lean import Unavailable, pinned_toolchain
 from tests.conftest import LEAN_PROJECT as PROJECT
 from tests.test_development_tiers import LOCAL_COMMIT, LOCAL_PUSH, git
 from tests.test_local_feedback import commit, gate, published, put
@@ -84,6 +85,24 @@ def test_pinned_toolchain_is_used_instead_of_another_lake(project: Path, tmp_pat
     status, output = gate(project, LOCAL_COMMIT)
     assert status == 1, output
     assert "elan toolchain install leanprover/lean4:v4.0.1" in output
+
+
+def test_pinned_toolchain_is_found_when_one_launcher_provides_elan_and_lake(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A host can provide elan and lake as links to one launcher, for example into a container. Elan then says what is installed."""
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    launcher = tmp_path / "launcher"
+    launcher.write_text('#!/bin/sh\n[ "${0##*/} $*" = "elan toolchain list" ] && echo "leanprover/lean4:v4.99.0 (default)"\n')
+    launcher.chmod(0o755)
+    for name in ("elan", "lake"):
+        (tools / name).symlink_to(launcher)
+    monkeypatch.setenv("PATH", f"{tools}:/usr/bin:/bin")
+    monkeypatch.setenv("ELAN_HOME", str(tmp_path / "elan"))
+    (tmp_path / "lean-toolchain").write_text("leanprover/lean4:v4.99.0\n")
+    assert pinned_toolchain(tmp_path) == str(tools)
+    (tmp_path / "lean-toolchain").write_text("leanprover/lean4:v4.98.0\n")
+    with pytest.raises(Unavailable, match="elan toolchain install leanprover/lean4:v4.98.0"):
+        pinned_toolchain(tmp_path)
 
 
 def test_slow_build_ends_at_the_budget_and_refuses(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:

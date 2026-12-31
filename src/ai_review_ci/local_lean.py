@@ -265,6 +265,8 @@ def pinned_toolchain(package: Path) -> str:
     """The programs of the toolchain that lean-toolchain pins, or an empty string when nothing pins a release.
 
     Another Lean on PATH would rebuild every dependency with the wrong compiler.
+    Running the lake that Elan provides can download a release, so Elan says what it holds. That also finds the
+    release on a host where one launcher provides elan and lake, for example into a container.
     """
     pin = next((name for directory in (package, *package.parents) if (name := directory / "lean-toolchain").is_file()), None)
     toolchain = pin.read_text().strip() if pin else ""
@@ -280,6 +282,10 @@ def pinned_toolchain(package: Path) -> str:
         version = subprocess.run([found, "--version"], capture_output=True, text=True, check=False, cwd=package, timeout=5).stdout
         if f"Lean version {toolchain.rpartition(':')[2].removeprefix('v')})" in version:
             return str(Path(found).parent)
+    if elan and (Path(elan).parent / "lake").exists():
+        held = subprocess.run([elan, "toolchain", "list"], capture_output=True, text=True, check=False, cwd=package, timeout=10).stdout
+        if toolchain in (line.split()[0] for line in held.splitlines() if line.strip()):
+            return str(Path(elan).parent)
     raise Unavailable(f"the pinned Lean toolchain is not installed; install it with: elan toolchain install {toolchain}")
 
 

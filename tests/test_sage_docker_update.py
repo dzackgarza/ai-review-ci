@@ -136,3 +136,22 @@ def test_update_runs_the_release_resolver_on_the_interpreter_that_it_declares(tm
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.splitlines()[-1] == f"Active Sage release {IMAGE}"
+
+
+def test_update_links_the_lean_releases_of_the_host_into_the_new_container(tmp_path: Path) -> None:
+    sage = SageHome(tmp_path, {})
+    store = sage.home / ".local" / "share" / "elan" / "toolchains"
+    pinned, shipped = "leanprover--lean4---v4.37.0", "leanprover--lean4---v4.38.0-rc2"
+    for name in (pinned, shipped):
+        (store / name).mkdir(parents=True)
+    held = tmp_path / "container" / "toolchains"
+    (held / shipped).mkdir(parents=True)
+
+    result = sage.update()
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = sage_runtime.calls(sage.state)
+    link = next(call for call in calls if call[0] == "exec" and call[-1] == "/opt/elan/toolchains")
+    subprocess.run([*link[link.index("/bin/sh"):-1], str(held)], check=True)
+    assert (held / pinned).readlink() == store / pinned
+    assert not (held / shipped).is_symlink()

@@ -94,6 +94,19 @@ Commands started below `~/Dropbox/repos` or the Julia depot use the correspondin
 
 Document tools receive exported variables except the container's home, user, locale and shell settings. Their `PATH` is the entries of the caller's `PATH` that the container's path does not hold, then the container's path, so a tool that the caller puts first on `PATH` in the host home or `/tmp` is the one that a filter runs. A launcher link that is called inside the container runs the tool of that name from the rest of `PATH`. The launcher itself needs only `sudo` and the tool directories `/usr/local/bin`, `/usr/bin` and `/bin`. The launcher lists the variables for Sage and CAS tools in `forwarded`. Jupyter reads the host's `.jupyter` configuration. Its server listens on port 8888 inside the container and the host exposes it at `127.0.0.1:8888`. The launcher terminates the command's process group on cancellation.
 
+### Lean releases other than the one of the image
+
+The image holds one Lean release. Elan reads the `lean-toolchain` file of the working directory, and the shared Lean checks refuse a release that is not installed. Keep each other pinned release on the host, in `~/.local/share/elan`. `sage-docker-update` links the releases of that directory into `/opt/elan/toolchains` of each new container. A release that Elan installs in `/opt/elan` itself is lost with the container.
+
+Add a release (about 3.4 GB) and link it into the running container:
+
+```bash
+docker exec -e ELAN_HOME="$HOME/.local/share/elan" sage-research elan toolchain install leanprover/lean4:v4.37.0
+docker exec sage-research ln -s "$HOME/.local/share/elan/toolchains/leanprover--lean4---v4.37.0" /opt/elan/toolchains/
+```
+
+`elan toolchain list` then shows the release, and `lake --version` in a checkout that pins it prints it.
+
 ## Verified computations
 
 | Consumer | Expected result verified on the host |
@@ -104,7 +117,7 @@ Document tools receive exported variables except the container's home, user, loc
 | Oscar/Hecke | The number field defined by `x^2-2` has degree `2`; its generator squares to `2` |
 | Sage Julia bridge | `1 // 2` converts to Sage's exact rational; Oscar's `ZZ(2)^10` converts to `1024` |
 | Research session preamble | `ZZ(2)**10` is `1024` |
-| Lean and Lake | Both select the toolchain recorded in the image's `/opt/lean-image.json`. From `~/Dropbox/repos/lean-cas-dsl`, `lake env lean` imports the shared Mathlib. |
+| Lean and Lake | Both select the release that `lean-toolchain` of the checkout pins, and without a pin the one recorded in the image's `/opt/lean-image.json`. From `~/Dropbox/repos/lean-cas-dsl`, `lake env lean` imports the shared Mathlib. |
 
 ## Release verification
 
