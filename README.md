@@ -326,6 +326,20 @@ Playwright projects prove coverage through the app-boot end-to-end run instead o
 Source discovery distinguishes ripgrep's empty selection (exit 1) from actual errors.
 The slop-scan recipe places the central configuration at the scan root and evaluates its JSON output, since the scan command itself has no fail-on flag; scanner errors remain visible.
 
+### Timing archive
+
+`ai-review-ci timing-publish` moves the finalized timing runs of a checkout out of its pending stores into the archive, and no published run stays in the checkout or on a disk of the host.
+The archive is the folder `Cloud Archive/timing/OWNER/REPOSITORY/` of the Dropbox remote, written with `rclone copy --immutable` to the rclone remote `dropbox:`. `AI_REVIEW_CI_TIMING_ARCHIVE` names another rclone target.
+A host needs `rclone` and that remote. Where the archive is not reached, the command says so, exits 0 and leaves the runs pending for the next cut; a host that never reaches it keeps them in its pending stores.
+
+To read archived runs, copy them to a scratch directory and give it to the reader, which also shows the pending runs of the checkout:
+
+```bash
+history="$(mktemp -d)"
+rclone copy "dropbox:Cloud Archive/timing/OWNER/REPOSITORY" "$history"
+uv run "$HOME/ai-review-ci/tool-artifacts/scripts/pytest_history.py" "$history"
+```
+
 ### Pytest timing history
 
 Keep timing history out of Git: timings are observations of executions, not source files.

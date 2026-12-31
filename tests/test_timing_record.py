@@ -2,7 +2,7 @@
 
 Every case drives the real command boundary (``focused_test.run_logged``) or the real
 pytest producer in a fixture caller repository and reads the result back through the
-contract's reader at ``records/timing/``.
+contract's reader. Publication sends runs to a local directory in place of the Dropbox archive.
 """
 
 import json
@@ -19,9 +19,28 @@ import pytest
 
 from ai_review_ci import timing
 from ai_review_ci.focused_test import run_logged
-from tests.test_timing_history import PLUGINS, commit_all, committed_caller, git, read_history
+from tests.test_timing_history import PLUGINS, committed_caller, git, read_history, require_command
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture(autouse=True)
+def archive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A local directory as the archive of the fixture callers, in place of the Dropbox remote."""
+    place = tmp_path / "archive"
+    monkeypatch.setenv(timing.ARCHIVE_ENV, str(place))
+    return place
+
+
+def stored(archive: Path, caller: Path) -> Path:
+    """Where the archive keeps the runs of a fixture caller, which has no origin remote."""
+    return archive / "local" / caller.name
+
+
+@pytest.fixture
+def rclone() -> None:
+    """Publication sends runs with the host's rclone, so its cases are host-boundary tests."""
+    require_command("rclone")
 
 
 def run_files(caller: Path) -> list[Path]:
@@ -189,7 +208,9 @@ def test_environment_is_recorded_by_presence_and_fingerprint_only(tmp_path: Path
     assert environment["PYTEST_ADDOPTS"]["present"] is True
 
 
-def test_publication_moves_finalized_runs_once_and_keeps_live_runs_pending(tmp_path: Path) -> None:
+@pytest.mark.host_boundary
+@pytest.mark.usefixtures("rclone")
+def test_publication_moves_finalized_runs_once_and_keeps_live_runs_pending(tmp_path: Path, archive: Path) -> None:
     caller, revision = committed_caller(tmp_path / "caller")
     run_logged([sys.executable, "-c", "raise SystemExit(7)"], caller, 30, tmp_path / "a.log")
     run_logged([sys.executable, "-c", "raise SystemExit(7)"], caller, 30, tmp_path / "b.log")
@@ -200,18 +221,20 @@ def test_publication_moves_finalized_runs_once_and_keeps_live_runs_pending(tmp_p
 
         result = timing.publish(caller)
 
-        after = rows(read_history(caller, "SystemExit(7)").stdout)
-        assert len(result.published) == 2 and len(result.pending) == 1 and result.failures == []
+        after = rows(read_history(caller, "SystemExit(7)", history=stored(archive, caller)).stdout)
+        assert len(result.published) == 2 and len(result.pending) == 1 and result.failures == [] and result.unreached is None
         assert sorted(before) == sorted(after) and len(after) == 2
         assert all(revision[:12] in row and "exit 7" in row for row in after)
         assert timing.publish(caller).published == []
-        assert subprocess.run(["git", "status", "--porcelain", "--", "records"], cwd=caller, capture_output=True, text=True).stdout.startswith("??")
+        assert not (caller / "records").exists()
         assert git(caller, "diff", "--cached", "--name-only") == ""
     finally:
         owner.kill()
         owner.wait(timeout=30)
 
 
+@pytest.mark.host_boundary
+@pytest.mark.usefixtures("rclone")
 def test_runs_opened_after_the_cut_stay_pending(tmp_path: Path) -> None:
     caller, _ = committed_caller(tmp_path / "caller")
     run_logged([sys.executable, "-c", "raise SystemExit(7)"], caller, 30, tmp_path / "a.log")
@@ -221,28 +244,32 @@ def test_runs_opened_after_the_cut_stay_pending(tmp_path: Path) -> None:
 
     first = timing.publish(caller, cut)
 
-    assert len(first.published) == 1 and "SystemExit(7)" in first.published[0].read_text()
+    assert len(first.published) == 1 and "SystemExit(7)" in Path(first.published[0]).read_text()
     assert len(first.pending) == 1 and "SystemExit(8)" in first.pending[0].read_text()
     second = timing.publish(caller)
-    assert len(second.published) == 1 and "SystemExit(8)" in second.published[0].read_text()
+    assert len(second.published) == 1 and "SystemExit(8)" in Path(second.published[0]).read_text()
 
 
-def test_publication_failure_exits_nonzero_and_keeps_pending(tmp_path: Path) -> None:
+@pytest.mark.host_boundary
+@pytest.mark.usefixtures("rclone")
+def test_an_archive_that_is_not_reached_keeps_the_runs_pending(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     caller, _ = committed_caller(tmp_path / "caller")
     run_logged([sys.executable, "-c", "raise SystemExit(7)"], caller, 30, tmp_path / "a.log")
     (pending,) = run_files(caller)
-    (caller / "records").mkdir()
-    (caller / "records" / "timing").write_text("not a directory\n")
+    (tmp_path / "occupied").write_text("not a directory\n")
+    monkeypatch.setenv(timing.ARCHIVE_ENV, str(tmp_path / "occupied" / "archive"))
 
     result = subprocess.run([sys.executable, "-m", "ai_review_ci.cli", "timing-publish", "."], cwd=caller, capture_output=True, text=True, check=False)
 
-    assert result.returncode == 1
-    assert "Timing publication failed:" in result.stderr and str(pending) in result.stderr
-    assert pending.exists() and (caller / "records" / "timing").read_text() == "not a directory\n"
+    assert result.returncode == 0, result.stderr
+    assert "Timing archive not reached:" in result.stderr and "archived 0 run file(s)" in result.stdout and "1 still pending" in result.stdout
+    assert pending.exists() and not (caller / "records").exists()
     assert "SystemExit(7)" in read_history(caller, "SystemExit(7)").stdout
 
 
-def test_cut_includes_runs_recorded_in_other_worktrees(tmp_path: Path) -> None:
+@pytest.mark.host_boundary
+@pytest.mark.usefixtures("rclone")
+def test_cut_includes_runs_recorded_in_other_worktrees(tmp_path: Path, archive: Path) -> None:
     caller, revision = committed_caller(tmp_path / "caller")
     other = tmp_path / "other"
     git(caller, "worktree", "add", "-q", "--detach", str(other))
@@ -261,21 +288,23 @@ def test_cut_includes_runs_recorded_in_other_worktrees(tmp_path: Path) -> None:
     result = timing.publish(caller)
 
     assert result.failures == [] and result.pending == []
-    assert recorded.name in [path.name for path in result.published]
-    assert len(result.published) == 2 and all(path.parent == caller / timing.PUBLISHED for path in result.published)
-    assert not recorded.exists() and run_files(caller) == []
-    (command_row,) = rows(read_history(caller, "SystemExit(7)").stdout)
+    assert recorded.name in [Path(path).name for path in result.published]
+    assert len(result.published) == 2 and all(Path(path).parent == stored(archive, caller) for path in result.published)
+    assert not recorded.exists() and run_files(caller) == [] and not (caller / "records").exists()
+    (command_row,) = rows(read_history(caller, "SystemExit(7)", history=stored(archive, caller)).stdout)
     assert "exit 7" in command_row and revision[:12] in command_row
-    (row,) = rows(read_history(caller, "test_selected").stdout)
+    (row,) = rows(read_history(caller, "test_selected", history=stored(archive, caller)).stdout)
     assert revision[:12] in row
     assert timing.publish(caller).published == [] and timing.publish(other).published == []
 
 
+@pytest.mark.host_boundary
+@pytest.mark.usefixtures("rclone")
 def test_published_runs_hold_no_path_of_the_checkout_or_the_home(tmp_path: Path) -> None:
     caller, _ = committed_caller(tmp_path / "caller")
     run_logged([sys.executable, "-c", "raise SystemExit(7)", str(caller / "case.py"), str(Path.home() / "tool")], caller, 30, tmp_path / "a.log")
 
-    (published,) = timing.publish(caller).published
+    (published,) = [Path(path) for path in timing.publish(caller).published]
 
     text = published.read_text()
     assert str(caller) not in text and f"{Path.home()}/" not in text
@@ -288,17 +317,31 @@ def test_publication_fails_when_the_worktrees_cannot_be_listed(tmp_path: Path) -
         timing.publish(tmp_path)
 
 
-def test_published_history_reads_from_a_fresh_checkout(tmp_path: Path) -> None:
+@pytest.mark.host_boundary
+@pytest.mark.usefixtures("rclone")
+def test_archived_history_reads_from_a_fresh_checkout(tmp_path: Path, archive: Path) -> None:
     caller, revision = committed_caller(tmp_path / "caller")
     run_logged([sys.executable, "-c", "raise SystemExit(7)"], caller, 30, tmp_path / "a.log")
     timing.publish(caller)
-    commit_all(caller, "Publish timing history")
     fresh = tmp_path / "fresh"
     subprocess.run(["git", "clone", "-q", str(caller), str(fresh)], check=True)
 
-    (row,) = rows(read_history(fresh, "SystemExit(7)").stdout)
+    (row,) = rows(read_history(fresh, "SystemExit(7)", history=stored(archive, caller)).stdout)
 
-    assert revision[:12] in row and "exit 7" in row
+    assert revision[:12] in row and "exit 7" in row and not (fresh / "records").exists()
+
+
+@pytest.mark.host_boundary
+@pytest.mark.usefixtures("rclone")
+def test_the_archive_files_a_repository_under_its_owner_and_name(tmp_path: Path, archive: Path) -> None:
+    caller, _ = committed_caller(tmp_path / "caller")
+    git(caller, "remote", "add", "origin", "git@github.com:example-owner/example-repository.git")
+    run_logged([sys.executable, "-c", "raise SystemExit(7)"], caller, 30, tmp_path / "a.log")
+
+    (published,) = timing.publish(caller).published
+
+    assert Path(published).parent == archive / "example-owner" / "example-repository"
+    assert timing.archive_target(caller) == f"{archive}/example-owner/example-repository"
 
 
 def test_legacy_records_keep_their_actual_fields(tmp_path: Path) -> None:

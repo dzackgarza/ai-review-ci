@@ -151,10 +151,13 @@ def require_command(name: str) -> None:
         raise RuntimeError(f"{name} is not prepared on PATH")
 
 
-def read_history(caller: Path, *substrings: str) -> subprocess.CompletedProcess[str]:
-    """The contract's reader: ``pytest_history.py records/timing/ [SUBSTRING...]`` at the caller."""
+def read_history(caller: Path, *substrings: str, history: str | Path = "records/timing/") -> subprocess.CompletedProcess[str]:
+    """The contract's reader: ``pytest_history.py HISTORY_DIR [SUBSTRING...]`` at the caller.
+
+    It shows the pending runs of the caller and the runs in ``history``, such as a copy of the archive.
+    """
     return subprocess.run(
-        [sys.executable, str(READER), "records/timing/", *substrings],
+        [sys.executable, str(READER), str(history), *substrings],
         cwd=caller,
         capture_output=True,
         text=True,

@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 
 from ai_review_ci.push_proof import RECORDS, Contents
-from ai_review_ci.timing import PUBLISHED
 from tests.test_development_tiers import LOCAL_COMMIT, LOCAL_PUSH, git
 
 IDENTITY = ("-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "core.hooksPath=/dev/null")

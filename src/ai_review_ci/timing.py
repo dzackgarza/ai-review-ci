@@ -16,15 +16,16 @@ collector or a second store:
   same file under the propagated parent instead of starting another run. A child in another
   checkout records its own run there, under the same parent, with ``parent_run``.
 * Every event carries ``run`` and a stable ``event`` id, so the reader shows a run once
-  whether it is still pending locally or already published under ``records/timing/``.
+  whether it is still pending locally or already in the archive.
 * Context: source revision, dirty state and input fingerprint, tool versions, the owning
   process, the operation argv/cwd/executable and selected environment names as presence
   plus SHA-256 of the value. Raw environment values are never written.
 * A failed write is collected in ``Recorder.failures`` and marks the capture incomplete;
   it never changes the measured operation or its native result.
 
-``publish`` moves finalized runs into the caller's tracked ``records/timing/`` at an
-evidence cut. It never stages or commits.
+``publish`` moves finalized runs into the archive at an evidence cut. The archive is an
+rclone target outside every checkout, by default a folder of the Dropbox remote, so a
+published run stays on no disk of the host. It never stages or commits.
 """
 
 import hashlib
@@ -35,6 +36,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -50,12 +52,11 @@ from opentelemetry.sdk.trace import ReadableSpan, Span, SpanProcessor, TracerPro
 from opentelemetry.sdk.trace.sampling import ALWAYS_ON
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
-from ai_review_ci import push_proof
-
 SCHEMA = 2
 RUN_ENV = "AI_REVIEW_CI_TIMING_RUN"
 PENDING = Path("ai-review-ci/timing/pending")
-PUBLISHED = Path(push_proof.RECORDS)
+ARCHIVE_ENV = "AI_REVIEW_CI_TIMING_ARCHIVE"
+ARCHIVE = "dropbox:Cloud Archive/timing"
 LEGACY_STORES = (Path(".ai-review-ci/python/pytest-history"), Path(".ai-review-ci/sage/pytest-history"))
 SELECTED_ENVIRONMENT = (
     "PATH",
@@ -318,12 +319,13 @@ def wait_result(status: int) -> dict[str, Any]:
 
 @dataclass
 class Publication:
-    """Outcome of one evidence cut: moved files, runs left pending, and failures."""
+    """Outcome of one evidence cut: archived runs, runs left pending, failures, and why the archive was not reached."""
 
     cut: str
-    published: list[Path] = field(default_factory=list)
+    published: list[str] = field(default_factory=list)
     pending: list[Path] = field(default_factory=list)
     failures: list[str] = field(default_factory=list)
+    unreached: str | None = None
 
 
 def _opened_at(path: Path) -> str | None:
@@ -350,46 +352,68 @@ def portable(text: str, trees: Sequence[Path]) -> str:
     return text
 
 
+def archive_target(cwd: Path) -> str:
+    """The directory of this repository in the archive: ``ARCHIVE/OWNER/REPOSITORY``.
+
+    ``AI_REVIEW_CI_TIMING_ARCHIVE`` names another rclone target than the Dropbox folder.
+    A repository with no ``origin`` remote is filed under ``local`` by the name of its directory.
+    """
+    origin = _git(cwd, "remote", "get-url", "origin") or ""
+    named = re.search(r"[:/]([^/:]+)/([^/]+?)(?:\.git)?/?$", origin)
+    place = f"{named[1]}/{named[2]}" if named else f"local/{cwd.resolve().name}"
+    return f"{os.environ.get(ARCHIVE_ENV, ARCHIVE).rstrip('/')}/{place}"
+
+
 def publish(cwd: Path, cut: datetime | None = None) -> Publication:
-    """Move the finalized runs of an evidence cut into ``records/timing/``.
+    """Move the finalized runs of an evidence cut into the archive.
 
     The pending stores are the clone's: its Git-common-directory store and the ignored run
     stores of every worktree. The cut is the moment of the call unless given. A run belongs
     to it when it opened at or before the cut and every recording process has closed or is
     gone; a still-live run, or one opened after the cut (such as the checkpoint's own hooks),
-    stays pending for the next cut. Each file is written to a temporary name beside its destination and renamed,
-    then the pending source is removed, so a failure leaves the source in its pending store
-    and no partial file under ``records/timing/``. Nothing is staged or committed.
+    stays pending for the next cut. The runs of the cut are sent to the archive in one
+    ``rclone copy --immutable``, and a pending source is removed only after that copy succeeded.
+    When the archive is not reached, every run of the cut stays pending for the next cut and
+    ``unreached`` holds the reason. Nothing is written into the checkout, staged or committed.
     """
     moment = (cut or datetime.now(UTC)).astimezone(UTC)
     root = Path(_git(cwd, "rev-parse", "--show-toplevel") or cwd)
-    destination = root / PUBLISHED
+    target = archive_target(root)
     result = Publication(cut=moment.isoformat())
     trees = worktrees(cwd)
     candidates = sorted(pending_dir(cwd).glob("*.jsonl")) + [path for tree in trees for store in LEGACY_STORES for path in sorted((tree / store).glob("*.jsonl"))]
-    for path in candidates:
-        try:
-            opened = _opened_at(path)
-            if (opened is not None and datetime.fromisoformat(opened).astimezone(UTC) > moment) or not finalized(path):
-                result.pending.append(path)
-                continue
-            destination.mkdir(parents=True, exist_ok=True)
-            target = destination / path.name
-            segment = 1
-            while target.exists():
-                target = destination / f"{path.stem}.{segment}.jsonl"
-                segment += 1
-            staging = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+    with tempfile.TemporaryDirectory(prefix="timing-cut-") as held:
+        outgoing: list[tuple[Path, Path]] = []
+        for path in candidates:
             try:
-                staging.write_text(portable(path.read_text(), trees))
-                os.replace(staging, target)
-            finally:
-                staging.unlink(missing_ok=True)
+                opened = _opened_at(path)
+                if (opened is not None and datetime.fromisoformat(opened).astimezone(UTC) > moment) or not finalized(path):
+                    result.pending.append(path)
+                    continue
+                copy = Path(held) / path.name
+                segment = 1
+                while copy.exists():
+                    copy = Path(held) / f"{path.stem}.{segment}.jsonl"
+                    segment += 1
+                copy.write_text(portable(path.read_text(), trees))
+                outgoing.append((path, copy))
+            except (OSError, ValueError) as error:
+                result.pending.append(path)
+                result.failures.append(f"{path}: {error}")
+        if not outgoing:
+            return result
+        try:
+            sent = subprocess.run(["rclone", "copy", "--immutable", held, target], capture_output=True, text=True, check=False)
+            refusal = None if sent.returncode == 0 else (sent.stderr.strip().splitlines() or [f"rclone exited {sent.returncode}"])[-1]
+        except OSError as error:
+            refusal = str(error)
+        if refusal is not None:
+            result.unreached = f"{target}: {refusal}"
+            result.pending.extend(path for path, _ in outgoing)
+            return result
+        for path, copy in outgoing:
             path.unlink()
-            result.published.append(target)
-        except (OSError, ValueError) as error:
-            result.pending.append(path)
-            result.failures.append(f"{path}: {error}")
+            result.published.append(f"{target}/{copy.name}")
     return result
 
 
@@ -408,16 +432,19 @@ def finalized(path: Path) -> bool:
 
 
 def timing_publish(repo: Path = Path()) -> None:
-    """Move this checkout's finalized timing runs into tracked records/timing/; nothing is staged or committed.
+    """Move this checkout's finalized timing runs into the archive, off the disks of the host; nothing is staged or committed.
 
-    Prints one published path per line after a summary. Exits 1 with each failure on stderr
-    when any run of the cut could not be published; those runs stay pending.
+    Prints one archived run per line after a summary. Exits 1 with each failure on stderr
+    when a run of the cut could not be read; those runs stay pending. An archive that is not
+    reached is reported on stderr and exits 0: the runs stay pending and go with the next cut.
     """
     result = publish(repo)
     revision = _git(repo, "rev-parse", "HEAD") or "unversioned"
-    print(f"Evidence cut {result.cut} at {revision}: published {len(result.published)} run file(s) into {PUBLISHED}/; {len(result.pending)} still pending.")
+    print(f"Evidence cut {result.cut} at {revision}: archived {len(result.published)} run file(s) in {archive_target(Path(_git(repo, 'rev-parse', '--show-toplevel') or repo))}/; {len(result.pending)} still pending.")
     for path in result.published:
         print(f"  {path}")
+    if result.unreached:
+        print(f"Timing archive not reached: {result.unreached}", file=sys.stderr)
     if result.failures:
         for failure in result.failures:
             print(f"Timing publication failed: {failure}", file=sys.stderr)

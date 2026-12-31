@@ -24,7 +24,7 @@ Subcommands:
 - rust-sweep       — prune stale Cargo build units and cap target disk usage
 - repo-sweep       — remove stale scratch, cache and build output that Git ignores
 - check-rust-build-cleanup — fail if Rust build recipes omit central cleanup
-- timing-publish   — move finalized timing runs into tracked records/timing/
+- timing-publish   — move finalized timing runs into the Dropbox archive, off the host's disks
 """
 
 from cyclopts import App

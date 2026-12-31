@@ -96,7 +96,7 @@ _prepare-test: _check-venv
 test-commit:
     set -euo pipefail
     just -f {{repo}}/justfiles/qc-tooling.just -d . test-commit
-    guarded=$(printf '%s\n' scripts/sage-docker scripts/sage-cloud.py scripts/check_open_run.py repo-hooks/pre-commit; git grep -l 'pytest.mark.host_boundary' -- tests || true)
+    guarded=$(printf '%s\n' scripts/sage-docker scripts/sage-cloud.py scripts/check_open_run.py repo-hooks/pre-commit src/ai_review_ci/timing.py; git grep -l 'pytest.mark.host_boundary' -- tests || true)
     if git diff --cached --name-only | grep -qxF "$guarded"; then
         just -f {{repo}}/justfile -d . test-host-boundary
     fi

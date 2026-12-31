@@ -25,7 +25,6 @@ DEFINITION = re.compile(r"(?:export\s+)?(?:async\s+)?(?:def|class|function\*?|co
 TITLED = re.compile(r"""(?P<indent>[ \t]*)(?:(?P<group>describe|suite|context)|test|it)\(\s*(?P<quote>["'`])(?P<title>(?:(?!(?P=quote))[^\\\n]|(?!\$\{)\$)+)(?P=quote)\s*,""")
 TEST_PATHS = ("test_*.py", "*/test_*.py", "*_test.py", "*.test.*", "*.spec.*")
 TEST_NAME = re.compile(r"(^test_.*\.py|_test\.py|\.(test|spec)\.[cm]?[jt]sx?)$")
-# `timing.PUBLISHED` reads this constant; the local gates import only the standard library, so they cannot read it from `timing`, which needs OpenTelemetry.
 RECORDS = PurePosixPath("records/timing")
 
 PROSE = re.compile(r""""(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|(?:#|//).*|^[+-]?\s*/?\*.*""", re.MULTILINE)
@@ -62,8 +61,9 @@ def is_test(path: str) -> bool:
 def supports_tests(path: str) -> bool:
     """A file that a push of tests alone may carry: a test, a file of a test directory, Markdown, or a published timing record.
 
-    A workflow checkpoint publishes the timing records of its evidence cut with the commit (`timing.publish`).
-    A record reports runs and changes no behaviour, so it does not make a red reproduction more than tests.
+    Until 31 December 2026 a workflow checkpoint committed the timing records of its evidence cut below `records/timing/`.
+    Such a record reports runs and changes no behaviour, so it does not make a red reproduction more than tests.
+    New records go to the archive (`timing.publish`) and enter no commit.
     Any other file of that directory can hold code, so it counts as an ordinary change.
     """
     file = PurePosixPath(path)
