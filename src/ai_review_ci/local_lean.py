@@ -230,7 +230,7 @@ def checked_out(repository: Path, package: Path) -> tuple[str, bool]:
 
     The Git variables of the hook name the calling repository, so the question leaves them out.
     A host can provide elan and lake as links to one launcher, for example into a container. A checkout can then be
-    a link that only the launcher resolves. Elan asks the question where Lake runs, for a toolchain that it holds.
+    a link that only the launcher resolves. When Lake runs through that launcher, Elan asks the question there.
     """
     environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     if repository.is_dir():
@@ -238,7 +238,7 @@ def checked_out(repository: Path, package: Path) -> tuple[str, bool]:
         revision = subprocess.run(command, env=environment, capture_output=True, text=True, check=False).stdout.strip()
         return revision, (repository / ".lake/build/lib").is_dir()
     elan = shutil.which("elan")
-    if not (repository.is_symlink() and elan and pinned_toolchain(package)):
+    if not (repository.is_symlink() and elan and pinned_toolchain(package) == str(Path(elan).parent)):
         return "", False
     command = [elan, "run", toolchain_pin(package), "sh", "-c", PROBE, "probe", repository.name]
     try:
@@ -291,25 +291,32 @@ def pinned_toolchain(package: Path) -> str:
 
     Another Lean on PATH would rebuild every dependency with the wrong compiler.
     Running the lake that Elan provides can download a release, so Elan says what it holds. That also finds the
-    release on a host where one launcher provides elan and lake, for example into a container.
+    release on a host where one launcher provides elan and lake, for example into a container. Such a launcher
+    comes first when it holds the release: the builds of the host run there, and so do its prepared dependencies.
     """
     toolchain = toolchain_pin(package)
     if not re.search(r":(?:v\d|nightly-\d)", toolchain):
         return ""
+    found = shutil.which("lake")
+    elan = shutil.which("elan")
+
+    def held() -> bool:
+        listed = subprocess.run([str(elan), "toolchain", "list"], capture_output=True, text=True, check=False, cwd=package, timeout=10).stdout
+        return toolchain in (line.split()[0] for line in listed.splitlines() if line.strip())
+
+    launcher = bool(found and elan and Path(found).samefile(elan))
+    if launcher and held():
+        return str(Path(str(found)).parent)
     home = Path(os.environ.get("ELAN_HOME") or Path.home() / ".elan")
     programs = home / "toolchains" / toolchain.replace("/", "--").replace(":", "---") / "bin"
     if (programs / "lake").is_file():
         return str(programs)
-    found = shutil.which("lake")
-    elan = shutil.which("elan")
-    if found and not (elan and Path(found).samefile(elan)):
+    if found and not launcher:
         version = subprocess.run([found, "--version"], capture_output=True, text=True, check=False, cwd=package, timeout=5).stdout
         if f"Lean version {toolchain.rpartition(':')[2].removeprefix('v')})" in version:
             return str(Path(found).parent)
-    if elan and (Path(elan).parent / "lake").exists():
-        held = subprocess.run([elan, "toolchain", "list"], capture_output=True, text=True, check=False, cwd=package, timeout=10).stdout
-        if toolchain in (line.split()[0] for line in held.splitlines() if line.strip()):
-            return str(Path(elan).parent)
+    if elan and not launcher and (Path(elan).parent / "lake").exists() and held():
+        return str(Path(elan).parent)
     raise Unavailable(f"the pinned Lean toolchain is not installed; install it with: elan toolchain install {toolchain}")
 
 
