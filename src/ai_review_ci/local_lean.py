@@ -222,13 +222,31 @@ def packages_directory(package: Path) -> tuple[Path, list[dict[str, str]]]:
     return Path(content.get("packagesDir") or ".lake/packages"), content.get("packages", [])
 
 
-def checked_out(repository: Path) -> str:
-    """The commit of a dependency checkout; the Git variables of the hook name the calling repository."""
-    if not repository.is_dir():
-        return ""
+PROBE = 'git -c safe.directory=* -C "$1" rev-parse HEAD && test -d "$1/.lake/build/lib" && echo built'
+
+
+def checked_out(repository: Path, package: Path) -> tuple[str, bool]:
+    """The commit of a dependency checkout, and whether it holds built files.
+
+    The Git variables of the hook name the calling repository, so the question leaves them out.
+    A host can provide elan and lake as links to one launcher, for example into a container. A checkout can then be
+    a link that only the launcher resolves. Elan asks the question where Lake runs, for a toolchain that it holds.
+    """
     environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-    command = ["git", "-c", "safe.directory=*", "-C", str(repository), "rev-parse", "HEAD"]
-    return subprocess.run(command, env=environment, capture_output=True, text=True, check=False).stdout.strip()
+    if repository.is_dir():
+        command = ["git", "-c", "safe.directory=*", "-C", str(repository), "rev-parse", "HEAD"]
+        revision = subprocess.run(command, env=environment, capture_output=True, text=True, check=False).stdout.strip()
+        return revision, (repository / ".lake/build/lib").is_dir()
+    elan = shutil.which("elan")
+    if not (repository.is_symlink() and elan and pinned_toolchain(package)):
+        return "", False
+    command = [elan, "run", toolchain_pin(package), "sh", "-c", PROBE, "probe", repository.name]
+    try:
+        asked = subprocess.run(command, cwd=repository.parent.resolve(), env=environment, capture_output=True, text=True, check=False, timeout=30)
+    except subprocess.TimeoutExpired:
+        return "", False
+    lines = asked.stdout.split()
+    return (lines[0] if lines else ""), "built" in lines[1:]
 
 
 def require_dependencies(tree: Path, package: str) -> None:
@@ -244,9 +262,10 @@ def require_dependencies(tree: Path, package: str) -> None:
         checkout = tree / package / directory / dependency["name"]
         if dependency["type"] != "git":
             continue
-        if checked_out(checkout) != dependency["rev"]:
+        revision, built = checked_out(checkout, tree / package)
+        if revision != dependency["rev"]:
             missing.append(f"{dependency['name']} is not checked out at the locked revision")
-        elif dependency["name"] == "mathlib" and not (checkout / ".lake/build/lib").is_dir():
+        elif dependency["name"] == "mathlib" and not built:
             missing.append("mathlib has no prebuilt files")
     if missing:
         where = "" if package == "." else f" of {package}"
@@ -261,6 +280,12 @@ def lock_script() -> Path:
     return packaged if packaged.is_file() else Path(__file__).resolve().parents[2] / "tool-artifacts/scripts/heavy-gate-lock.sh"
 
 
+def toolchain_pin(package: Path) -> str:
+    """The release that the nearest lean-toolchain names, or an empty string."""
+    pin = next((name for directory in (package, *package.parents) if (name := directory / "lean-toolchain").is_file()), None)
+    return pin.read_text().strip() if pin else ""
+
+
 def pinned_toolchain(package: Path) -> str:
     """The programs of the toolchain that lean-toolchain pins, or an empty string when nothing pins a release.
 
@@ -268,8 +293,7 @@ def pinned_toolchain(package: Path) -> str:
     Running the lake that Elan provides can download a release, so Elan says what it holds. That also finds the
     release on a host where one launcher provides elan and lake, for example into a container.
     """
-    pin = next((name for directory in (package, *package.parents) if (name := directory / "lean-toolchain").is_file()), None)
-    toolchain = pin.read_text().strip() if pin else ""
+    toolchain = toolchain_pin(package)
     if not re.search(r":(?:v\d|nightly-\d)", toolchain):
         return ""
     home = Path(os.environ.get("ELAN_HOME") or Path.home() / ".elan")
