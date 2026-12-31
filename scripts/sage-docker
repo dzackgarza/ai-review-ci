@@ -180,7 +180,6 @@ if [[ "$mode" == sage-docker-update ]]; then
                 git config --global --fixed-value --replace-all safe.directory "$project" "$project"
             done
         '
-        # /opt/elan belongs to the container and goes with it. The host keeps the other pinned releases.
         "${runtime[@]}" exec --user 0:0 "$candidate" /bin/sh -ec '
             for toolchain in "$1"/*/; do
                 toolchain=${toolchain%/}
@@ -307,8 +306,8 @@ exec 3<&0
         file=$1
         shift
         mkdir -p "${file%/*}" && echo $$ > "$file" || exit 1
+        if [ -n "${TMPDIR:-}" ] && [ ! -d "$TMPDIR" ]; then unset TMPDIR; fi
         exec "$@"
     ' _ \
     "$pid_file" "${command[@]}" <&3 &
-# Docker and setsid -w propagate the command's exit status.
 wait "$!"
