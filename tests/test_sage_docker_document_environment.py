@@ -89,6 +89,29 @@ def test_launcher_forwards_the_callers_exported_environment_to_the_document_tool
     assert not [entry for entry in run if entry.startswith("HOME=")]
 
 
+def test_launcher_drops_a_temporary_directory_that_the_container_does_not_hold(tmp_path: Path) -> None:
+    bin_dir = tmp_path / "bin"
+    sage_runtime.install(bin_dir, tmp_path / "runtime", RUNNING)
+    tool = bin_dir / "pandoc"
+    tool.write_text('#!/bin/sh\nprintf "%s\\n" "${TMPDIR:-unset}"\n')
+    tool.chmod(0o755)
+    pandoc = tmp_path / "pandoc"
+    pandoc.symlink_to(ROOT / "scripts" / "sage-docker")
+    held = tmp_path / "held"
+    held.mkdir()
+
+    def temporary(directory: Path) -> str:
+        result = subprocess.run(
+            [str(pandoc)], cwd=tmp_path, text=True, capture_output=True, check=False, timeout=60,
+            env=dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", TMPDIR=str(directory)),
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        return result.stdout
+
+    assert temporary(held) == f"{held}\n"
+    assert temporary(tmp_path / "absent") == "unset\n"
+
+
 def test_installed_link_runs_the_tool_in_the_sage_namespace_container(tmp_path: Path) -> None:
     home = tmp_path / "home"
     bin_dir = tmp_path / "bin"
