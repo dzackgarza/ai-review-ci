@@ -334,9 +334,11 @@ def test_push_runs_a_moved_or_repeated_test_line_once(tmp_path: Path) -> None:
     assert output.count("Not run: tests/test_part_") == 3, output
 
 
-def test_a_helper_method_of_a_test_class_belongs_to_the_cases_that_call_it() -> None:
+@pytest.mark.parametrize("base", ["unittest.TestCase", "StoreFixture"])
+def test_a_helper_method_of_a_test_class_belongs_to_the_cases_that_call_it(base: str) -> None:
     source = (
-        "import unittest\n\n\nclass StoreTest(unittest.TestCase):\n"
+        "import unittest\nfrom fixtures import StoreFixture\n\n\n"
+        f"class StoreTest({base}):\n"
         "    def opened(self):\n        return len('helper line')\n\n"
         "    def test_opens(self):\n        self.opened()\n\n"
         "    def test_other(self):\n        assert True\n"

@@ -80,7 +80,11 @@ def python_functions(source: str, tests: bool) -> Iterator[tuple[str, int, int]]
         (node.body, f"{node.name}::")
         for node in body
         if isinstance(node, ast.ClassDef)
-        and (node.name.startswith("Test") or any(ast.unparse(base).split(".")[-1] == "TestCase" for base in node.bases))
+        and (
+            node.name.startswith("Test")
+            or (node.bases and node.name.endswith(("Test", "Tests")))
+            or any(ast.unparse(base).split(".")[-1] == "TestCase" for base in node.bases)
+        )
     ]
     for nodes, prefix in [(body, ""), *classes] if tests else classes:
         for node in nodes:
