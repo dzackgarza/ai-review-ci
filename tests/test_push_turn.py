@@ -139,6 +139,26 @@ def test_the_turn_of_a_killed_push_ends_by_itself(clones: Clones) -> None:
     assert clones.landed() == ["two", "base"]
 
 
+def test_a_stopped_wait_counts_at_the_next_try(clones: Clones) -> None:
+    clones.open()
+    clones.commit(clones.first, "one")
+    clones.commit(clones.second, "two")
+    gone = clones.push(clones.first, lasts="60")
+    clones.until("first starts")
+    os.killpg(gone.pid, signal.SIGKILL)
+    gone.communicate(timeout=60)
+    waits = clones.push(clones.second)
+    assert "waits for its turn" in waits.stderr.readline()
+    os.killpg(waits.pid, signal.SIGKILL)
+    waits.communicate(timeout=60)
+    time.sleep(3)
+    again = clones.push(clones.second)
+    told = again.communicate(timeout=60)[1]
+    assert again.returncode == 0, told
+    assert "waits for its turn" not in told
+    assert clones.landed() == ["two", "base"]
+
+
 def test_a_long_check_keeps_its_turn(clones: Clones) -> None:
     clones.open()
     clones.commit(clones.first, "one")

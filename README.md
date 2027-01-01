@@ -164,7 +164,7 @@ The checks of a push take a while, and a push that lands meanwhile makes Git ref
 A repository opts in with a branch `push-turn` on its remote: `python3 scripts/push_turn.py open origin`, run in a clone of that repository, makes it.
 From then on the pre-push hook takes the turn before the checks of a push to main and gives it back after them, also when they fail.
 A push that finds the turn taken waits. When main moved meanwhile, the hook runs no check, keeps the turn for that clone, and names the commands that bring it up to date.
-The turn is the one commit of that branch, and Git's `--force-with-lease` lets one of two clones replace it. The holder renews it while its checks run, so the turn of a process that is gone ends by itself.
+The turn is the one commit of that branch, and Git's `--force-with-lease` lets one of two clones replace it. The holder renews it while its checks run, so the turn of a process that is gone ends by itself. A clone remembers when it first saw the commit of a turn, so a push that was stopped while it waited counts that wait at its next try.
 A program that pushes without this hook takes a turn with `python3 scripts/push_turn.py run origin COMMAND`.
 
 ### Conflicts in generated files

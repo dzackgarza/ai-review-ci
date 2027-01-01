@@ -7,7 +7,9 @@ the one commit of that branch, which Git accepts from one of two clones that try
 repository without that branch has no turns. `push_turn.py open REMOTE` makes it.
 
 The holder writes the commit again and again while its command runs. A clone that sees the same commit for
-as long as the commit says takes the turn, so the turn of a process that is gone ends by itself.
+as long as the commit says takes the turn, so the turn of a process that is gone ends by itself. The clone
+keeps the time of its first sight of a commit in its Git directory, so a push that is stopped while it
+waits counts that wait at its next try.
 """
 
 import argparse
@@ -58,7 +60,18 @@ class Turn:
     def __init__(self, remote: str) -> None:
         self.remote = remote
         self.clone = own_name(Path(out("rev-parse", "--git-path", "push-turn-clone")))
+        self.memory = Path(out("rev-parse", "--git-path", "push-turn-seen"))
         self.tip = ABSENT
+
+    def first_seen(self) -> float:
+        """When this clone first saw the present commit. A later try of the clone counts from then, so a push that was stopped while it waited does not wait anew."""
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+            kept = json.loads(self.memory.read_text())
+            if kept["tip"] == self.tip:
+                return float(kept["since"])
+        now = time.time()
+        self.memory.write_text(json.dumps({"tip": self.tip, "since": now}))
+        return now
 
     def look(self) -> dict | None:
         """What the branch says now, or None when the repository has no turns."""
@@ -91,12 +104,10 @@ class Turn:
 
     def take(self) -> bool:
         """Wait for the turn and take it. False when the repository has no turns."""
-        seen, since, told = "", time.monotonic(), False
+        told = False
         while (facts := self.look()) is not None:
-            if self.tip != seen:
-                seen, since = self.tip, time.monotonic()
             holder = facts.get("holder", "")
-            over = time.monotonic() - since > facts.get("patience", 0)
+            over = time.time() - self.first_seen() > facts.get("patience", 0)
             if (holder in ("", self.clone) or over or self.landed(facts.get("landing", ""))) and self.write(HELD):
                 return True
             if not told:
