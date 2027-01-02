@@ -6,7 +6,7 @@ docstrings.
 
 Subcommands:
 - install          — write the QC scaffold and push-triggered diagnostics workflows
-- red-commit        — verify a staged behavioral failure and commit with active hooks
+- red-commit        — commit a verified regression and publish on the owner's main
 - local-check       — check the staged or outgoing change within the time budget of the fast loop
 - install-labels    — create/update the canonical label taxonomy on a target repo
 - check-profile    — fail if a target repo does not match its curated profile

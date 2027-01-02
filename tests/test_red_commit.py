@@ -7,6 +7,7 @@ import sys
 
 import pytest
 
+from ai_review_ci.red_commit import _publish
 from tests.test_hooks import write_open_run
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -159,3 +160,22 @@ def test_real_red_proof_commits_when_syntax_hook_passes(repo: pathlib.Path) -> N
     assert result.returncode == 0, result.stdout + result.stderr
     assert _git(repo, "show", "HEAD:test_red.py").stdout == source
     assert "Red-Proof: #222" in _git(repo, "log", "-1", "--pretty=%B").stdout
+
+
+def test_publication_delivers_the_checked_tree_through_the_installed_push_hook(repo: pathlib.Path) -> None:
+    origin = repo.parent / "origin.git"
+    _git(repo, "init", "--bare", "-q", "-b", "main", str(origin))
+    _git(repo, "remote", "add", "origin", str(origin))
+    _git(repo, "push", "-q", "origin", "HEAD:main")
+    parent = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    _stage_test(repo)
+    tree = _git(repo, "write-tree").stdout.strip()
+    _git(repo, "commit", "-qm", "Record the regression")
+    hook = repo / ".git/hooks/pre-push"
+    hook.write_text('#!/bin/sh\nprintf "%s" "$AI_REVIEW_CI_TEST_PYTHON" > .git/interpreter\n')
+    hook.chmod(0o755)
+    command = ["env", f"AI_REVIEW_CI_TEST_PYTHON={sys.executable}", "just", "test-file", "test_red.py"]
+    published = _publish(repo, str(origin), parent, tree, command)
+    assert _git(origin, "rev-parse", "main").stdout.strip() == published
+    assert _git(origin, "rev-parse", "main^{tree}").stdout.strip() == tree
+    assert (repo / ".git/interpreter").read_text() == sys.executable

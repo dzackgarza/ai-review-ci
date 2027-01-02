@@ -14,7 +14,10 @@ owns environment preparation.
 
 ## Choose the required feedback
 
-Development is the default phase. Establish the requested behavior with its smallest
+For cleanup, remove the disposable material and the code producing it directly.
+Skip the failing-test step and verify the retained operation.
+
+For a defect in a retained capability, establish the requested behavior with its smallest
 real failing test, commit that regression, repair it, and run the selected case again.
 Use one literal case or one file. The shared runner defaults to a 60-second process
 budget, preserves the full output and native JUnit report, rejects zero-test selections,
@@ -148,8 +151,11 @@ A verified proof gets an issue trailer and the actual command/result, then uses
 ordinary `git commit` with hooks active. Proof-time mutations stay in the
 temporary worktree. HEAD and the staged tree must still match the verified
 candidate. Full logs and native reports stay under Git metadata.
-Land the green fix next. In a Spec Kit run, the workflow makes the red commit at
-`red_verified` and the agent does not. Do not invent an issue or bypass hooks.
+On the owner's GitHub projects `red-commit` pushes the verified revision to
+`origin/main` and checks remote history. If publication fails, finish the push
+of that same commit before continuing. Use `red_committed` for a published
+checkpoint. In a repository using native Git stages, choose `red_verified`
+instead and leave the commit and push to Spec Kit. Land the fix next.
 
 ## Wire a project
 

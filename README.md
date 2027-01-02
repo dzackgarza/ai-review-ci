@@ -213,6 +213,10 @@ The validator requires actual native test records and rejects file errors or dis
 Both reports must be fresh and are retained with the complete command output.
 
 A successful proof records the issue, command and result, then runs ordinary `git commit` with the installed hooks active.
+On a project with an owned GitHub `origin` under `dzackgarza`, start from published `main`.
+The command pushes the verified revision with the ordinary hooks and checks its ancestry on remote `main`.
+If a push fails, finish publishing the existing commit before continuing. A standalone
+repository or a third-party remote receives no automatic push.
 Proof-time writes stay in the temporary worktree; unstaged source and the original index are preserved.
 The complete log and JUnit report remain under `<git-common-dir>/ai-review-ci/red-commit/`. A failure of the commit gate still blocks the commit.
 Land the green fix next.

@@ -1,4 +1,4 @@
-"""Commit a verified failing test with the normal syntax hooks still active."""
+"""Commit a verified regression and publish its checkpoint on the owner's main."""
 
 import math
 import os
@@ -13,6 +13,7 @@ from typing import Annotated, NoReturn
 
 from cyclopts import Parameter
 
+from ai_review_ci.doctor import _github_repo
 from ai_review_ci.focused_test import git_path, junit_counts, run_logged
 
 RED_PROOF_TRAILER = "Red-Proof"
@@ -110,6 +111,41 @@ def _head(target: Path) -> str:
     return result.stdout.strip()
 
 
+def _publication(target: Path, head: str) -> str:
+    """Only the owner's existing main can receive an automatic checkpoint."""
+    if "origin" not in _git_output(target, "remote").splitlines():
+        return ""
+    urls = _git_output(target, "remote", "get-url", "--push", "--all", "origin").splitlines()
+    if not any(_github_repo(url).startswith("dzackgarza/") for url in urls):
+        return ""
+    if len(urls) != 1 or _git_output(target, "branch", "--show-current") != "main":
+        _reject("Use main with one owned push destination for the checkpoint.")
+    url = urls[0]
+    tip = _git_output(target, "ls-remote", "--heads", url, "refs/heads/main").split()
+    if not head or tip != [head, "refs/heads/main"]:
+        _reject("Reconcile main with its published head before starting another checkpoint.")
+    return url
+
+
+def _publish(target: Path, url: str, parent: str, tree: str, command: list[str]) -> str:
+    revision = _head(target)
+    if _git_output(target, "log", "-1", "--format=%P %T", revision).split() != [parent, tree]:
+        _reject("The checkpoint changed during the commit. Reconcile it before continuing.")
+    env = os.environ.copy()
+    if command[0] == "env":
+        for word in command[1:]:
+            if "=" not in word:
+                break
+            if word.startswith("AI_REVIEW_CI_TEST_PYTHON="):
+                env["AI_REVIEW_CI_TEST_PYTHON"] = word.split("=", 1)[1]
+    if _git_output(target, "remote", "get-url", "--push", "--all", "origin") != url:
+        _reject("The push destination changed during the proof. Reconcile the checkpoint.")
+    subprocess.run(["git", "push", "origin", f"{revision}:refs/heads/main"], cwd=target, env=env, check=True)
+    _git_output(target, "fetch", "--no-tags", "--quiet", url, "refs/heads/main")
+    _git_output(target, "merge-base", "--is-ancestor", revision, "FETCH_HEAD")
+    return revision
+
+
 def red_commit(
     *,
     issue: int,
@@ -119,7 +155,7 @@ def red_commit(
     timeout: float = 60,
     target: Path = Path("."),
 ) -> None:
-    """Verify a behavioral red proof in the staged snapshot, then commit normally.
+    """Verify and commit a red proof, publishing it on the owner's main.
 
     The focused command runs without a shell in an isolated staged worktree.
     It must exit 1 and produce a fresh native JUnit report with an actual failing
@@ -149,6 +185,7 @@ def red_commit(
     _require_managed_gate(target)
     tree = _git_output(target, "write-tree")
     head = _head(target)
+    destination = _publication(target, head)
     base = head or _git_output(
         target, "commit-tree", _git_output(target, "mktree", stdin=""),
         "-m", "Temporary empty baseline for red proof",
@@ -162,4 +199,8 @@ def red_commit(
         f"Red-Result: {failures} failing test case(s); zero runner errors; native exit 1."
     )
     subprocess.run(["git", "commit", "-m", body], cwd=target, check=True)
+    if destination:
+        revision = _publish(target, destination, head, tree, command)
+        print(f"Published {revision} on main for issue #{issue}. Land the green fix next.")
+        return
     print(f"Red proof committed for issue #{issue} with the ordinary hooks active. Land the green fix next.")
