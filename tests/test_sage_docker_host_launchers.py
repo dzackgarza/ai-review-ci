@@ -2,7 +2,6 @@
 
 import os
 from pathlib import Path
-import shutil
 import subprocess
 
 import pytest
@@ -22,10 +21,9 @@ def test_host_sage_uses_host_side_executable(
     tmp_path: Path, recipe: str, target: str
 ) -> None:
     fake_home = tmp_path / "home"
-    scripts = fake_home / "ai-review-ci" / "scripts"
-    scripts.mkdir(parents=True)
-    launcher = scripts / "sage-docker"
-    shutil.copy2(ROOT / "scripts" / "sage-docker", launcher)
+    fake_home.mkdir()
+    (fake_home / "ai-review-ci").symlink_to(ROOT, target_is_directory=True)
+    launcher = fake_home / "ai-review-ci" / "scripts" / "sage-docker"
     bindir = fake_home / ".local" / "bin"
     bindir.mkdir(parents=True)
     for name in ("sage", "sage-docker-python", "sage-docker-preparse"):

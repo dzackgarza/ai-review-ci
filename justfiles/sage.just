@@ -238,7 +238,7 @@ _sage-python:
 		exit 0
 	fi
 	sage_bin="$(just --justfile {{justfile()}} -d . _sage-bin)"
-	if [ "$(readlink -f "$sage_bin")" = "${HOME}/ai-review-ci/scripts/sage-docker" ]; then
+	if [ "$sage_bin" -ef "${HOME}/ai-review-ci/scripts/sage-docker" ]; then
 		printf '%s\n' "${HOME}/.local/bin/sage-docker-python"
 		exit 0
 	fi
